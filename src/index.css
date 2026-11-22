@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    user-select: none;
+    overflow: hidden;
+    background-color: #0b0f19;
+    font-family: 'Outfit', sans-serif;
+  }
+}
+
+.font-comic {
+  font-family: 'Bangers', cursive, sans-serif;
+  letter-spacing: 0.05em;
+}
+
+/* Comic dot pattern (Halftone) */
+.bg-comic-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.15) 1.5px, transparent 1.5px);
+  background-size: 8px 8px;
+}
+
+/* Comic book text stroke effect */
+.text-stroke-black {
+  -webkit-text-stroke: 1.5px #000;
+  text-shadow: 2px 2px 0px #000;
+}
+
+.text-stroke-thick {
+  -webkit-text-stroke: 2.5px #000;
+  text-shadow: 3px 3px 0px #000;
+}
+
+/* Aerodynamic Radial Wind Speedlines */
+@keyframes speedlines {
+  0% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.035) rotate(1.5deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.animate-speedlines {
+  animation: speedlines 0.35s ease-in-out infinite;
+}
+
+.ninja-speedlines-radial {
+  background-image: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(226, 232, 240, 0.22) 0deg 1.1deg,
+    transparent 1.1deg 7.5deg,
+    rgba(56, 189, 248, 0.14) 7.5deg 8.2deg,
+    transparent 8.2deg 15deg
+  );
+  -webkit-mask-image: radial-gradient(circle at center, transparent 42%, rgba(0, 0, 0, 0.85) 85%, #000 100%);
+  mask-image: radial-gradient(circle at center, transparent 42%, rgba(0, 0, 0, 0.85) 85%, #000 100%);
+}
+

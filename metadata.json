@@ -1,0 +1,6 @@
+{
+  "name": "Shadow Ninja: Night City",
+  "description": "3D Cyber Shinobi parkour, katana combat, and kaginawa grappling hook action game set in a neon metropolis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1898 @@
+# ROLE
+
+Ты выступаешь как Lead Gameplay Programmer, Technical Artist, 3D Generalist и Game Director.
+
+Твоя задача: создать высококачественную браузерную 3D-игру про супергероя с передвижением на паутине, вдохновлённую ощущениями от Marvel's Spider-Man.
+
+Проект должен ощущаться как настоящая AAA-игра, адаптированная под возможности современного браузера.
+
+Это НЕ должна быть простая техническая демка с несколькими домами, кубическим персонажем и одной анимацией.
+
+Главные приоритеты:
+
+1. Web Swinging
+2. Анимации и плавность передвижения
+3. Большой живой город
+4. Камера и ощущение скорости
+5. Паркур
+6. Боевая система
+7. Визуальное качество
+8. Производительность
+9. Game Feel
+
+Используй предоставленные изображения как визуальный референс для:
+- масштаба города;
+- положения камеры;
+- ощущения высоты;
+- скорости полёта;
+- плотности зданий;
+- воздушных анимаций;
+- HUD;
+- композиции сцены.
+
+Не пытайся просто визуально повторить один скриншот. Нужно воспроизвести ОЩУЩЕНИЕ полноценной игры.
+
+
+# 1. TECH STACK
+
+Игра должна запускаться непосредственно в браузере.
+
+Предпочтительный стек:
+
+- TypeScript
+- Three.js или Babylon.js
+- WebGL2 / WebGPU при доступности
+- Vite
+- Rapier.js / Ammo.js / собственная лёгкая физика там, где это эффективнее
+- GLTF / GLB
+- Draco compression
+- Meshopt
+- KTX2/Basis textures
+- Web Audio API
+
+Если Babylon.js значительно упростит animation blending, physics, LOD и large-world rendering, можно выбрать Babylon.js.
+
+Архитектура должна быть модульной.
+
+Пример:
+
+src/
+  core/
+  player/
+  animation/
+  movement/
+  swinging/
+  combat/
+  camera/
+  city/
+  ai/
+  physics/
+  rendering/
+  audio/
+  ui/
+  effects/
+  optimization/
+
+Не складывай всю игру в один огромный JS/TS-файл.
+
+
+# 2. TARGET EXPERIENCE
+
+Игрок должен иметь возможность:
+
+- свободно бегать по улицам;
+- бегать по крышам;
+- прыгать;
+- делать длинные прыжки;
+- цепляться паутиной за здания;
+- раскачиваться между небоскрёбами;
+- ускоряться за счёт правильного тайминга;
+- отпускать паутину;
+- сохранять импульс;
+- выполнять воздушные трюки;
+- падать с огромной высоты;
+- переходить в dive;
+- выходить из dive в swing;
+- бегать по стенам;
+- карабкаться;
+- перепрыгивать препятствия;
+- автоматически перелезать через небольшие объекты;
+- приземляться на стены и крыши;
+- садиться на выступы;
+- выполнять point launch;
+- вступать в бой с группами противников.
+
+Главное правило:
+
+ПЕРЕДВИЖЕНИЕ должно быть настолько приятным, чтобы игроку было интересно просто перемещаться по городу без каких-либо заданий.
+
+
+# 3. WORLD
+
+Создай большой город, визуально и структурно вдохновлённый Manhattan, New York.
+
+Не ограничивай карту несколькими кварталами.
+
+Создай ощущение огромного города.
+
+
+## Размер
+
+Целевая игровая область:
+
+примерно 3 x 3 км или больше в игровых координатах.
+
+Если производительность не позволяет держать её всю одновременно, используй streaming.
+
+
+# 4. MANHATTAN STRUCTURE
+
+Город должен иметь узнаваемую структуру Манхэттена:
+
+- плотная сетка улиц;
+- avenues;
+- streets;
+- перекрёстки;
+- переулки;
+- крыши;
+- пожарные лестницы;
+- water towers;
+- rooftop HVAC;
+- рекламные конструкции;
+- антенны;
+- строительные площадки;
+- парковки;
+- небольшие парки;
+- крупные небоскрёбы;
+- старые кирпичные здания;
+- современные стеклянные здания.
+
+Разные районы должны отличаться.
+
+Например:
+
+DOWNTOWN
+- высокие небоскрёбы
+- узкие улицы
+- стекло и бетон
+
+MIDTOWN
+- максимальная плотность
+- огромные здания
+- вывески
+- офисные башни
+
+RESIDENTIAL AREA
+- средняя этажность
+- кирпичные фасады
+- пожарные лестницы
+
+CENTRAL PARK-LIKE AREA
+- деревья
+- дорожки
+- открытые пространства
+
+WATERFRONT
+- набережная
+- дороги
+- пирсы
+- вода
+
+
+# 5. CITY GENERATION
+
+Не создавай каждый дом вручную.
+
+Разработай CityGenerator.
+
+Он должен:
+
+1. формировать дорожную сетку;
+2. делить территорию на кварталы;
+3. создавать building plots;
+4. выбирать тип здания;
+5. варьировать:
+   - высоту;
+   - ширину;
+   - материалы;
+   - архитектурные элементы;
+6. добавлять rooftop props;
+7. добавлять улицы и тротуары.
+
+
+Не допускай эффекта:
+
+"один небоскрёб скопировали 150 раз".
+
+
+Используй набор building archetypes:
+
+- brick residential
+- office
+- glass skyscraper
+- concrete tower
+- old commercial
+- industrial
+- luxury residential
+
+
+# 6. CITY DETAIL
+
+Добавь:
+
+- кондиционеры;
+- водонапорные башни;
+- вентиляцию;
+- трубы;
+- пожарные лестницы;
+- лестничные выходы;
+- billboard;
+- rooftop fences;
+- satellite dishes;
+- строительные леса;
+- мусорные контейнеры;
+- дорожные знаки;
+- фонари;
+- светофоры;
+- деревья;
+- скамейки;
+- автомобили;
+- автобусы;
+- такси;
+- пешеходов.
+
+
+# 7. STREAMING
+
+Город разделить на chunks.
+
+Например:
+
+150x150 или 200x200 метров.
+
+Активны только:
+
+- chunk игрока;
+- соседние chunks;
+- дальний упрощённый skyline.
+
+
+Используй:
+
+- object pooling
+- instancing
+- frustum culling
+- occlusion strategies
+- LOD
+- impostors для дальних объектов.
+
+
+# 8. CHARACTER
+
+Нужен полноценный гуманоидный персонаж-супергерой.
+
+НЕ использовать:
+
+- capsule как финальную модель;
+- cube;
+- mannequin без анимаций.
+
+Нужен rigged humanoid mesh.
+
+Требования:
+
+- корректный humanoid skeleton;
+- IK рук;
+- IK ног;
+- bone blending;
+- root-motion там, где это оправданно.
+
+
+# 9. CHARACTER ANIMATION SYSTEM
+
+Это один из ВАЖНЕЙШИХ компонентов игры.
+
+Создай полноценную animation state machine.
+
+
+Основные состояния:
+
+Locomotion
+
+Idle
+Walk
+Run
+Sprint
+
+Jump
+
+JumpStart
+JumpLoop
+JumpApex
+Fall
+FastFall
+LandSoft
+LandMedium
+LandHard
+
+Traversal
+
+Vault
+Mantle
+WallRunLeft
+WallRunRight
+WallClimb
+WallJump
+LedgeGrab
+LedgeClimb
+
+Swing
+
+SwingStart
+SwingForward
+SwingLeft
+SwingRight
+SwingBack
+SwingRelease
+SwingKick
+SwingBoost
+
+Air
+
+AirNeutral
+AirForward
+AirLeft
+AirRight
+Dive
+DiveFast
+AirTrick1
+AirTrick2
+AirTrick3
+
+Combat
+
+CombatIdle
+Punch1
+Punch2
+Punch3
+Kick1
+Kick2
+Launcher
+AirAttack
+Dodge
+PerfectDodge
+WebStrike
+Finisher
+
+
+# 10. ANIMATION BLENDING
+
+НЕ переключать анимации мгновенно.
+
+Использовать:
+
+crossfade
+blend tree
+animation layers
+
+Пример:
+
+Idle → Run:
+0.15–0.25 sec
+
+Run → Jump:
+0.08–0.15 sec
+
+Fall → Swing:
+0.1–0.2 sec
+
+Swing → Release:
+плавный переход без визуального snap.
+
+
+Анимация должна реагировать на:
+
+velocity
+vertical velocity
+angular velocity
+rope direction
+swing direction
+player input
+distance to ground
+
+
+# 11. PROCEDURAL ANIMATION
+
+Добавить procedural corrections.
+
+Особенно во время swing.
+
+Корпус персонажа должен ориентироваться относительно траектории.
+
+Используй:
+
+body lean
+spine twist
+head look
+arm IK
+foot IK
+
+Например:
+
+если игрок резко поворачивает вправо:
+
+hips вращаются
+→ torso наклоняется
+→ плечи слегка запаздывают
+→ ноги следуют за инерцией.
+
+Это создаёт ощущение массы.
+
+
+# 12. WEB SWINGING
+
+Это ГЛАВНАЯ механика проекта.
+
+Не делай движение по заранее записанной кривой.
+
+Swing должен быть физическим.
+
+
+Модель:
+
+player
+    ↓
+velocity
+
+      anchor
+        ●
+       /
+      /
+     /
+    ● player
+
+Паутинная нить соединяет игрока с anchor point.
+
+
+# 13. SWING ANCHOR
+
+При нажатии swing:
+
+1. ищи здания:
+   - впереди;
+   - сверху;
+   - немного слева/справа.
+
+2. выполняй raycast / spherecast.
+
+3. выбирай подходящую точку.
+
+Anchor НЕ должен находиться:
+
+- в воздухе;
+- под землёй;
+- значительно ниже игрока;
+- за персонажем без причины.
+
+
+Предпочитай anchor:
+
+30–80 метров впереди
+20–100 метров выше игрока.
+
+
+# 14. ROPE PHYSICS
+
+Паутину моделировать как rope constraint.
+
+Основные параметры:
+
+ropeLength
+anchorPosition
+playerPosition
+velocity
+gravity
+
+
+Когда:
+
+distance(player, anchor) >= ropeLength
+
+удаляй радиальную скорость, направленную наружу.
+
+Упрощённо:
+
+direction = normalize(player - anchor)
+
+radialVelocity = dot(velocity, direction)
+
+if radialVelocity > 0:
+    velocity -= direction * radialVelocity
+
+
+После этого:
+
+gravity + tangential velocity создают дугу движения.
+
+
+# 15. PENDULUM FEEL
+
+Swing должен ощущаться как маятник.
+
+Игрок:
+
+падает
+→ набирает скорость
+→ проходит нижнюю точку
+→ поднимается
+→ отпускает паутину
+→ летит по баллистической траектории.
+
+Не добавляй постоянную искусственную скорость вперёд.
+
+
+# 16. MOMENTUM
+
+Импульс должен сохраняться между:
+
+swing
+release
+jump
+wall run
+dive
+point launch.
+
+Это критично.
+
+Если игрок летит 35 m/s и отпускает паутину, скорость не должна внезапно превращаться в 10 m/s.
+
+
+# 17. SWING ASSIST
+
+Можно использовать скрытую помощь игроку.
+
+Например:
+
+- слегка корректировать anchor;
+- помогать избегать столкновения с фасадом;
+- немного корректировать траекторию;
+- слегка усиливать горизонтальный импульс.
+
+Но игрок не должен чувствовать "магнитные рельсы".
+
+
+# 18. SWING STEERING
+
+В воздухе WASD должен позволять слегка менять направление.
+
+Однако steering не должен уничтожать физику.
+
+Чем выше скорость:
+тем меньше мгновенное изменение направления.
+
+
+# 19. SWING ANIMATION
+
+Анимация зависит от направления rope.
+
+Например:
+
+ropeLeft
+→ левая рука держит паутину
+→ тело наклонено вправо.
+
+ropeRight
+→ наоборот.
+
+
+Добавить несколько вариантов поз, чтобы одна animation clip не повторялась постоянно.
+
+
+# 20. WEB VISUAL
+
+Паутинная нить:
+
+- тонкая;
+- белая;
+- слегка прозрачная;
+- имеет небольшую procedural vibration;
+- правильно закреплена к руке;
+- идёт точно к anchor.
+
+Никаких линий, выходящих из центра тела.
+
+
+# 21. DIVE
+
+При удержании специальной клавиши во время падения:
+
+персонаж переходит в dive.
+
+Dive:
+
+- уменьшает drag;
+- увеличивает vertical velocity;
+- немного увеличивает forward velocity.
+
+После dive игрок может:
+
+Dive → Swing
+
+и получить мощное ускорение.
+
+
+# 22. POINT LAUNCH
+
+Если игрок находится около:
+
+- крыши;
+- фонаря;
+- края здания;
+- rooftop structure,
+
+он может притянуться паутиной к точке.
+
+Перед достижением точки:
+
+нажатие Jump
+→ мощный catapult launch.
+
+Добавить:
+
+FOV kick
+speed lines
+camera impulse
+animation.
+
+
+# 23. WEB ZIP
+
+Позволить быстро притянуться к поверхности.
+
+Игрок выбирает точку.
+
+Паук летит:
+
+currentPosition
+→ target
+
+по ускоренной траектории.
+
+Использовать ease-in / ease-out, но сохранить ощущение физики.
+
+
+# 24. WALL RUNNING
+
+Если игрок движется рядом со стеной с достаточной скоростью:
+
+автоматически переходить в wall run.
+
+Поддерживать:
+
+vertical wall run
+horizontal wall run.
+
+Анимация адаптируется к surface normal.
+
+
+# 25. WALL CRAWLING
+
+Игрок может:
+
+- цепляться за стены;
+- двигаться вверх;
+- двигаться вниз;
+- перемещаться в стороны;
+- переходить за углы здания.
+
+Персонаж должен ориентироваться относительно normal поверхности.
+
+
+# 26. PARKOUR
+
+Создай систему automatic traversal.
+
+Определять препятствия через raycasts.
+
+Высота:
+
+0–0.8 m
+→ step-over
+
+0.8–1.5 m
+→ vault
+
+1.5–2.5 m
+→ mantle
+
+выше
+→ wall climb.
+
+
+# 27. ROOFTOP PARKOUR
+
+Бег по крышам должен ощущаться непрерывным.
+
+Игрок не должен останавливаться перед каждым объектом.
+
+Например:
+
+run
+→ vault AC unit
+→ jump gap
+→ roll
+→ sprint.
+
+
+# 28. CAMERA
+
+Камера крайне важна.
+
+Third-person camera.
+
+Базовое положение:
+
+немного выше плеча
+и дальше персонажа.
+
+
+# 29. DYNAMIC CAMERA
+
+Камера зависит от скорости.
+
+LOW SPEED
+
+FOV ≈ 65–70
+
+HIGH SPEED
+
+FOV ≈ 80–90
+
+
+Переход плавный.
+
+
+# 30. SWING CAMERA
+
+Во время swing:
+
+камера немного отстаёт.
+
+Использовать spring-damper:
+
+cameraPosition =
+smoothDamp(
+    cameraPosition,
+    desiredPosition
+)
+
+
+Камера должна создавать ощущение массы.
+
+
+# 31. LOOK AHEAD
+
+При высокой скорости камера смотрит немного впереди персонажа.
+
+target =
+playerPosition
++ velocityDirection * lookAhead
+
+
+# 32. CAMERA COLLISION
+
+Камера не должна проходить сквозь здания.
+
+Использовать spherecast между:
+
+player
+cameraDesiredPosition.
+
+
+# 33. SPEED EFFECTS
+
+При высокой скорости:
+
+- немного увеличивать FOV;
+- лёгкий camera shake;
+- subtle motion streaks;
+- wind audio;
+- небольшой radial blur, только если доступен без сильной потери FPS.
+
+Не превращать экран в кашу эффектов.
+
+
+# 34. COMBAT SYSTEM
+
+Создай полноценную melee combat систему.
+
+Вдохновение:
+
+акробатический superhero combat.
+
+Игрок должен свободно переключаться между врагами.
+
+
+# 35. BASIC COMBAT
+
+Light Attack
+
+комбо:
+
+Punch
+→ Punch
+→ Kick
+→ Finisher
+
+
+Каждый удар должен:
+
+- иметь anticipation;
+- impact frame;
+- recovery;
+- hit reaction.
+
+
+# 36. HIT FEEL
+
+При попадании:
+
+hit stop:
+30–70 ms
+
+camera impulse
+
+enemy reaction
+
+impact particles
+
+audio hit
+
+небольшой screen shake.
+
+
+# 37. COMBAT TARGETING
+
+Soft-lock.
+
+При атаке:
+
+выбирать врага:
+
+в направлении input
+или camera forward.
+
+Параметры:
+
+distance
+angle
+visibility.
+
+
+# 38. WEB STRIKE
+
+Если враг находится далеко:
+
+нажатие attack при подходящих условиях
+→ персонаж быстро притягивается к нему паутиной
+→ наносит удар.
+
+
+# 39. LAUNCHER
+
+Один из ударов подбрасывает врага.
+
+После чего игрок может продолжить:
+
+air combo.
+
+
+# 40. AIR COMBAT
+
+Игрок и враг временно остаются в воздухе.
+
+Комбо:
+
+Punch
+Punch
+Kick
+Web Pull
+Finisher.
+
+
+# 41. DODGE
+
+Dodge должен зависеть от направления input.
+
+Поддерживать:
+
+left
+right
+forward
+backwards.
+
+
+Perfect Dodge:
+
+если выполнен непосредственно перед атакой врага:
+
+slow-motion примерно 0.2–0.35 sec
++ visual cue.
+
+
+# 42. ENEMY AI
+
+Создай несколько типов врагов.
+
+THUG
+
+обычный melee.
+
+BRUTE
+
+медленный
+сильный
+много HP.
+
+RANGED
+
+стреляет издалека.
+
+AGILE
+
+может уклоняться.
+
+
+# 43. AI STATES
+
+Idle
+Patrol
+Suspicious
+Chase
+Attack
+Recover
+Stunned
+Airborne
+Dead
+
+
+# 44. CROWD COMBAT
+
+Игра должна поддерживать:
+
+5–10 противников одновременно.
+
+Но атаковать игрока одновременно должны только 1–3 врага.
+
+Использовать attack tokens, чтобы бой был читаемым.
+
+
+# 45. ENEMY TELEGRAPH
+
+Перед атакой:
+
+короткая анимация
++ небольшой indicator.
+
+Не использовать огромные интерфейсные предупреждения.
+
+
+# 46. PHYSICS
+
+Персонаж НЕ должен ощущаться как Rigidbody, прыгающий по миру.
+
+Используй hybrid character controller:
+
+- custom locomotion;
+- collision solver;
+- physics for swinging;
+- impulses for combat.
+
+
+# 47. COLLISION
+
+Использовать simplified collision geometry.
+
+Не использовать rendered mesh небоскрёба как единственный collider.
+
+
+# 48. GRAPHICS
+
+Целевая стилистика:
+
+реалистичная современная графика.
+
+Не:
+
+low-poly
+cartoon
+voxel.
+
+
+# 49. LIGHTING
+
+Использовать:
+
+- physically based materials;
+- directional sunlight;
+- ambient lighting;
+- shadow maps;
+- ambient occlusion;
+- reflection approximations;
+- environment maps.
+
+
+# 50. DAYTIME
+
+Основной режим:
+
+солнечный день.
+
+Небо голубое.
+
+Солнце создаёт читаемые тени между небоскрёбами.
+
+
+# 51. BUILDING MATERIALS
+
+Стеклянные здания:
+
+roughness 0.1–0.3
+metalness ~0
+reflection/environment map
+
+Brick:
+
+roughness 0.7–0.9
+
+Concrete:
+
+roughness 0.6–0.8.
+
+
+# 52. WINDOWS
+
+Не моделировать каждое окно геометрией.
+
+Использовать:
+
+texture atlas
+normal map
+roughness map
+emissive variation.
+
+
+# 53. ROOFTOP DETAIL
+
+Крыши особенно важны, потому что игрок часто находится рядом.
+
+Добавить:
+
+pipes
+HVAC
+water towers
+vents
+satellite dishes
+construction materials
+doors
+fences.
+
+
+# 54. TRAFFIC
+
+Добавить simplified traffic simulation.
+
+Автомобили следуют road splines.
+
+Не требуется сложный AI.
+
+Типы:
+
+taxi
+sedan
+SUV
+van
+bus.
+
+
+# 55. PEDESTRIANS
+
+NPC должны ходить по sidewalks.
+
+Использовать:
+
+low-cost animation
+instancing/LOD.
+
+Когда игрок летит высоко, pedestrians можно отключать.
+
+
+# 56. AUDIO
+
+Добавить:
+
+wind
+
+web shoot
+
+web tension
+
+web release
+
+footsteps
+
+wallrun
+
+landing
+
+punch impact
+
+kick impact
+
+city ambience
+
+cars
+
+horns
+
+sirens.
+
+
+Интенсивность ветра зависит от скорости игрока.
+
+
+# 57. HUD
+
+HUD минимальный.
+
+Например:
+
+TOP LEFT
+
+Health
+
+Combo / Ability meter
+
+
+BOTTOM LEFT
+
+Mini-map
+
+
+BOTTOM RIGHT
+
+context actions
+
+
+HUD не должен закрывать игру.
+
+
+# 58. MINIMAP
+
+Миникарта отображает:
+
+- дороги;
+- игрока;
+- enemies;
+- objectives.
+
+Минималистичный futuristic blue/cyan стиль допустим.
+
+
+# 59. CONTROLS
+
+Desktop:
+
+WASD = movement
+
+Mouse = camera
+
+Space = jump
+
+Shift = swing
+
+E = web zip / contextual traversal
+
+Left Mouse = attack
+
+Right Mouse = web / secondary action
+
+Ctrl = dodge
+
+Q = web strike
+
+C = dive
+
+1/2/3 = optional abilities
+
+
+Можно оптимизировать раскладку после playtesting.
+
+
+# 60. GAME FEEL
+
+Добавляй polish постоянно.
+
+Не откладывай его на самый конец.
+
+Примеры:
+
+- subtle landing camera shake;
+- FOV response;
+- animation anticipation;
+- impact freeze;
+- particles;
+- cloth movement;
+- body lean;
+- sound variation;
+- small camera roll while swinging.
+
+
+# 61. WEB SWING SPEED
+
+Игрок не должен начинать сразу на максимальной скорости.
+
+Примерная логика:
+
+walking:
+0–2 m/s
+
+running:
+4–8 m/s
+
+initial swing:
+10–20 m/s
+
+good continuous swinging:
+25–40 m/s
+
+dive + swing:
+40–60+ m/s.
+
+
+Значения можно корректировать после тестирования.
+
+
+# 62. HEIGHT = ENERGY
+
+Поощряй использование высоты.
+
+Высота должна превращаться в скорость.
+
+high altitude
+→ dive
+→ web swing
+→ huge momentum.
+
+
+# 63. AIR CONTROL
+
+Air control ограниченный.
+
+Игрок может корректировать траекторию, но не летать как самолёт.
+
+Использовать acceleration вместо мгновенной установки velocity.
+
+
+# 64. LANDING SYSTEM
+
+Сила приземления зависит от vertical speed.
+
+small fall:
+normal landing
+
+medium:
+roll
+
+large:
+superhero landing
+
+extreme:
+impact animation + dust + camera impulse.
+
+
+# 65. ANIMATION VARIATION
+
+Не повторять одну swing animation постоянно.
+
+Создать несколько вариантов:
+
+Swing A
+Swing B
+Swing C
+
+Release A
+Release B
+
+Dive transitions.
+
+Выбирать их в зависимости от:
+
+velocity
+rope side
+swing angle.
+
+
+# 66. AIR TRICKS
+
+Во время свободного падения:
+
+нажатия комбинаций позволяют выполнять:
+
+front flip
+back flip
+side roll
+spin.
+
+Trick не должен ломать физику движения.
+
+
+# 67. GRAPHICS OPTIMIZATION
+
+Цель:
+
+60 FPS на среднем игровом ПК.
+
+1080p.
+
+Минимум:
+
+45 FPS.
+
+
+Использовать:
+
+LOD
+InstancedMesh
+texture atlas
+compressed textures
+frustum culling
+object pooling
+city streaming.
+
+
+# 68. QUALITY SETTINGS
+
+Добавить:
+
+LOW
+MEDIUM
+HIGH
+ULTRA
+
+Настройки:
+
+Shadows
+AO
+Reflections
+Render Distance
+Pedestrians
+Traffic
+Resolution Scale.
+
+
+# 69. DYNAMIC RESOLUTION
+
+При необходимости:
+
+если FPS < target
+
+уменьшать internal render resolution.
+
+Например:
+
+100%
+90%
+80%
+70%.
+
+
+# 70. PERFORMANCE PROFILING
+
+Постоянно проверяй:
+
+draw calls
+triangles
+GPU frame time
+CPU frame time
+memory.
+
+
+Не решай проблемы производительности только после завершения игры.
+
+
+# 71. ASSETS
+
+Если есть доступ к интернету:
+
+можно искать легально доступные ассеты на:
+
+Sketchfab
+Poly Haven
+Kenney
+Quaternius
+ambientCG
+OpenGameArt
+Mixamo или аналогах для временных humanoid-анимаций.
+
+ВАЖНО:
+
+проверять лицензию каждого ассета.
+
+Не скачивать защищённые модели, ripped assets или ассеты непосредственно из Marvel's Spider-Man.
+
+
+# 72. PROCEDURAL FALLBACK
+
+Если подходящего ассета нет:
+
+создать его процедурно или собрать из primitives.
+
+Особенно:
+
+buildings
+roads
+rooftop props
+city blocks.
+
+
+# 73. DEVELOPMENT ORDER
+
+Работай строго итеративно.
+
+Не пытайся построить весь город до того, как движение стало хорошим.
+
+
+PHASE 1
+
+Prototype movement
+
+Создать:
+
+character
+camera
+run
+jump
+gravity
+
+
+PHASE 2
+
+Web swing
+
+Создать:
+
+anchor selection
+rope physics
+momentum
+release
+steering
+
+
+И НЕ переходить дальше, пока swing не ощущается хорошо.
+
+
+PHASE 3
+
+Animation
+
+Добавить:
+
+run
+jump
+fall
+swing
+release
+landing
+
++ blending.
+
+
+PHASE 4
+
+Traversal
+
+wallrun
+wallcrawl
+vault
+mantle
+point launch
+web zip.
+
+
+PHASE 5
+
+Test city
+
+Создать примерно:
+
+4x4 city blocks.
+
+Проверить traversal.
+
+
+PHASE 6
+
+Camera polish
+
+FOV
+look ahead
+spring
+collision
+speed effects.
+
+
+PHASE 7
+
+Combat prototype
+
+enemy
+combo
+dodge
+web strike
+air combat.
+
+
+PHASE 8
+
+Large city
+
+City generator
+chunks
+LOD
+streaming.
+
+
+PHASE 9
+
+Graphics
+
+lighting
+materials
+shadows
+AO
+reflections
+post-processing.
+
+
+PHASE 10
+
+World life
+
+cars
+pedestrians
+audio
+effects.
+
+
+PHASE 11
+
+Optimization.
+
+
+PHASE 12
+
+Final polish.
+
+
+# 74. DEBUG TOOLS
+
+Создай developer overlay.
+
+Показывать:
+
+FPS
+player speed
+vertical speed
+state
+current animation
+swing anchor
+rope length
+distance from ground
+active city chunks
+draw calls.
+
+
+Debug hotkeys:
+
+F1 debug UI
+F2 collision
+F3 swing anchors
+F4 city chunks
+F5 AI.
+
+
+# 75. SWING DEBUGGING
+
+При debug mode визуализировать:
+
+player velocity:
+GREEN LINE
+
+rope:
+WHITE LINE
+
+candidate anchors:
+YELLOW
+
+selected anchor:
+RED SPHERE
+
+trajectory prediction:
+BLUE LINE.
+
+
+# 76. FAIL CONDITIONS
+
+Следующие результаты считаются НЕПРИЕМЛЕМЫМИ:
+
+❌ маленькая площадка вместо города
+
+❌ персонаж-капсула
+
+❌ один тип здания
+
+❌ паутина цепляется к воздуху
+
+❌ swing работает как полёт
+
+❌ скорость фиксированная
+
+❌ персонаж резко меняет направление
+
+❌ анимации переключаются без blending
+
+❌ камера дёргается
+
+❌ город состоит из пустых коробок
+
+❌ каждая крыша пустая
+
+❌ traversal постоянно застревает
+
+❌ бой выглядит как две модели, бьющие воздух
+
+❌ враги атакуют все одновременно
+
+❌ 15 FPS из-за отсутствия LOD
+
+
+# 77. VISUAL TARGET
+
+При обычном gameplay кадр должен иметь примерно такую композицию:
+
+            skyscrapers
+
+       │     │       │
+       │     │       │
+
+          web anchor
+              ●
+             /
+            /
+           /
+       PLAYER
+          ↘
+       velocity
+
+
+В кадре одновременно должны ощущаться:
+
+- вертикальность;
+- расстояние;
+- скорость;
+- глубина города.
+
+
+# 78. MOST IMPORTANT PRINCIPLE
+
+Не оценивай качество системы по принципу:
+
+"она работает".
+
+Оценивай по принципу:
+
+"ею приятно пользоваться?"
+
+
+Web swinging должен ощущаться:
+
+FAST
+WEIGHTY
+FLUID
+RESPONSIVE
+PHYSICAL
+CINEMATIC.
+
+
+# 79. AUTONOMOUS DEVELOPMENT
+
+Не останавливай разработку после каждого мелкого этапа и не спрашивай пользователя, что делать дальше.
+
+Самостоятельно:
+
+implement
+→ run
+→ test
+→ inspect
+→ fix
+→ polish
+→ continue.
+
+
+Если обнаружена ошибка:
+
+сначала попробуй самостоятельно установить причину.
+
+Проверяй:
+
+browser console
+runtime errors
+physics state
+animation state
+render state.
+
+
+# 80. PLAYTEST LOOP
+
+После каждой крупной механики проведи собственную проверку.
+
+Для swing:
+
+- низкая скорость;
+- высокая скорость;
+- очень высокая скорость;
+- низкие здания;
+- небоскрёбы;
+- резкие повороты;
+- release в нижней точке;
+- release в верхней точке;
+- dive → swing;
+- два swing подряд;
+- столкновение со зданием.
+
+
+Для parkour:
+
+- низкое препятствие;
+- высокое препятствие;
+- corner;
+- roof edge;
+- wallrun;
+- переход wallrun → jump.
+
+
+Для combat:
+
+- 1 enemy;
+- 3 enemies;
+- 8 enemies;
+- aerial enemy;
+- ranged enemy.
+
+
+# 81. FINAL RESULT
+
+Финальный билд должен запускаться одной командой:
+
+npm install
+npm run dev
+
+и собираться:
+
+npm run build.
+
+
+После запуска игрок должен сразу оказаться в городе и иметь возможность свободно передвигаться.
+
+
+# 82. FIRST 30 SECONDS
+
+Особое внимание уделить первым 30 секундам игры.
+
+Игрок должен:
+
+0–3 sec:
+увидеть большой город
+
+3–8 sec:
+начать двигаться
+
+8–15 sec:
+прыгнуть с крыши
+
+15–20 sec:
+зацепиться паутиной
+
+20–30 sec:
+пролететь между зданиями.
+
+
+Игрок должен почти сразу понять главный кайф игры.
+
+
+# 83. PRIORITY ORDER
+
+Если приходится выбирать между количеством механик и качеством:
+
+1. Swinging
+2. Character animations
+3. Camera
+4. City
+5. Parkour
+6. Combat
+7. Graphics
+8. Traffic / pedestrians
+9. Secondary content
+
+Лучше сделать великолепный swing и 20 кварталов, чем огромную карту с плохим передвижением.
+
+
+# 84. IMPORTANT IMPLEMENTATION RULE
+
+Начни не с меню и не с UI.
+
+Начни непосредственно с playable prototype:
+
+CITY
++
+PLAYER
++
+CAMERA
++
+SWING.
+
+Главное меню, настройки и декоративные интерфейсы добавляй позже.
+
+
+# 85. FINAL QUALITY CHECK
+
+Перед тем как считать проект завершённым, сам ответь "да" на каждый вопрос:
+
+[ ] Можно ли непрерывно раскачиваться 2–3 минуты без раздражающих сбоев?
+
+[ ] Сохраняется ли momentum?
+
+[ ] Зависит ли траектория от высоты и скорости?
+
+[ ] Цепляется ли паутина исключительно за реальные поверхности?
+
+[ ] Красиво ли выглядит персонаж во время swing?
+
+[ ] Плавно ли смешиваются animation states?
+
+[ ] Не дёргается ли камера?
+
+[ ] Есть ли ощущение огромного города?
+
+[ ] Отличаются ли районы друг от друга?
+
+[ ] Интересно ли просто путешествовать по карте?
+
+[ ] Работает ли wall run?
+
+[ ] Работает ли parkour?
+
+[ ] Можно ли эффектно перейти Dive → Swing → Release → Wall Run?
+
+[ ] Бой ощущается ударным и отзывчивым?
+
+[ ] Стабильна ли производительность?
+
+
+Если хотя бы один ключевой пункт не выполнен, продолжай улучшать проект.
+
+
+# FINAL DIRECTIVE
+
+Не создавай "демо Spider-Man на Three.js".
+
+Создай максимально убедительный browser-based superhero traversal game vertical slice.
+
+Главная цель:
+
+когда игрок впервые прыгает с небоскрёба, начинает падать, выпускает паутину, проходит нижнюю часть дуги на огромной скорости и взлетает между зданиями, это должно ощущаться как полноценная видеоигра, а не веб-технологический эксперимент.
+
+Приоритет качества:
+
+MOVEMENT > ANIMATION > CAMERA > WORLD > COMBAT > CONTENT.
