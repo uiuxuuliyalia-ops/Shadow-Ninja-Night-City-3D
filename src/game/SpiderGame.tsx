@@ -7,18 +7,59 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { NinjaCharacter as SpidermanCharacter, SuitType } from './NinjaModel';
+import { NinjaCharacter as SpidermanCharacter, NinjaBiomechanicsContext, SuitType } from './NinjaModel';
 import { CityGenerator, BuildingData } from './CityGenerator';
 import { SpiderPhysics } from './SpiderPhysics';
-import { EnemiesManager } from './EnemiesManager';
-import { soundEngine } from './SoundEngine';
+import { EnemiesManager, LootType } from './EnemiesManager';
+import { soundEngine, MusicTheme } from './SoundEngine';
 import { GameMenu, TimeOfDay, GraphicsQuality } from './GameMenu';
 import { Language, translations } from './localization';
+import { ShopModal, RewardedAdModal, CheckoutModal } from '../components/ShopModal';
+import { GameLoadingScreen } from '../components/GameLoadingScreen';
+import { TitleStartOverlay } from '../components/TitleStartOverlay';
+import { DailyRewardsModal } from '../components/DailyRewardsModal';
+import { ShinobiCrest } from '../components/ShinobiCrest';
+import {
+  DAILY_REWARD_SCHEDULE,
+  canClaimDailyToday,
+  createDefaultDailyRewards,
+  getLocalDateKey,
+  getNextClaimDay,
+  normalizeDailyRewards,
+} from './dailyRewards';
+import {
+  ARSENAL_PRICES,
+  BAG_ITEM_CONFIG,
+  ENEMY_KILL_COINS,
+  MISSION_BASE_COINS,
+  REWARDED_AD_SHOP_COINS,
+  WORLD_COIN_VALUE,
+  applyXpProgress,
+  createDefaultBag,
+  getDamageMultiplier,
+  getMaxGearStats,
+  getMaxHealth,
+  getSpeedMultiplier,
+  loadGameState,
+  resetGameProgress,
+  saveGameState,
+} from './saveSystem';
+import type {
+  BagItemKey,
+  DailyRewardsSave,
+  EnemyWeaponType,
+  ShadowNinjaSaveState,
+  ShinobiBagInventory,
+  SkillKey,
+  SkillLevels,
+  UsdCoinPack,
+} from '../types/pgf';
 import {
   ShieldAlert,
   Zap,
   Volume2,
   VolumeX,
+  Music,
   Eye,
   RotateCcw,
   Compass,
@@ -29,6 +70,14 @@ import {
   Target,
   Award,
   Activity,
+  Coins,
+  Gem,
+  Tv,
+  Trophy,
+  Shield,
+  Sword,
+  Backpack,
+  Heart,
 } from 'lucide-react';
 
 export interface CityMission {
@@ -36,8 +85,10 @@ export interface CityMission {
   type: 'syndicate_ambush' | 'hostage_rescue' | 'courier_interception';
   titleRu: string;
   titleEn: string;
+  titleZh: string;
   districtRu: string;
   districtEn: string;
+  districtZh: string;
   targetPos: THREE.Vector3;
   totalEnemies: number;
   remainingEnemies: number;
@@ -63,20 +114,43 @@ const pickSafeRoofBuilding = (buildings: BuildingData[]): BuildingData | undefin
 
 export const SpiderGame: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [initialSave] = useState<ShadowNinjaSaveState>(() => loadGameState());
 
   // Internationalization & Customization states
-  const [currentLang, setCurrentLang] = useState<Language>(() => {
-    return (localStorage.getItem('ninja_lang') as Language) || (localStorage.getItem('spidey_lang') as Language) || 'ru';
-  });
-  const [currentSuit, setCurrentSuit] = useState<SuitType>(() => {
-    return (localStorage.getItem('ninja_suit') as SuitType) || 'shadow';
-  });
-  const [currentTimeOfDay, setCurrentTimeOfDay] = useState<TimeOfDay>('sunset');
-  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() => {
-    const saved = localStorage.getItem('ninja_quality');
-    return saved === 'low' || saved === 'medium' || saved === 'high' ? saved : 'high';
-  });
+  const [currentLang, setCurrentLang] = useState<Language>(() => initialSave.lang);
+  const [currentSuit, setCurrentSuit] = useState<SuitType>(() => initialSave.activeSuit);
+  const [unlockedSuits, setUnlockedSuits] = useState<SuitType[]>(() => initialSave.unlockedSuits);
+  const [currentTimeOfDay, setCurrentTimeOfDay] = useState<TimeOfDay>(() => initialSave.timeOfDay);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() => initialSave.graphicsQuality);
+  const [screenMode, setScreenMode] = useState<'loading' | 'title' | 'playing'>('loading');
+  const [loadingProgress, setLoadingProgress] = useState<number>(8);
+  const [loadingStage, setLoadingStage] = useState<string>(() => translations[initialSave.lang].loadingStageSdk);
+  const [isLoadingFading, setIsLoadingFading] = useState<boolean>(false);
+  const [showLoadingOverlay, setShowLoadingOverlay] = useState<boolean>(true);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  // Economy, Progression, Daily Rewards & Monetization states
+  const [coins, setCoins] = useState<number>(() => initialSave.coins);
+  const [totalCoinsEarned, setTotalCoinsEarned] = useState<number>(() => initialSave.totalCoinsEarned);
+  const [highScore, setHighScore] = useState<number>(() => initialSave.highScore);
+  const [playerLevel, setPlayerLevel] = useState<number>(() => initialSave.level);
+  const [playerXp, setPlayerXp] = useState<number>(() => initialSave.xp);
+  const [missionsCompleted, setMissionsCompleted] = useState<number>(() => initialSave.missionsCompleted);
+  const [enemiesDefeatedCount, setEnemiesDefeatedCount] = useState<number>(() => initialSave.enemiesDefeated);
+  const [skills, setSkills] = useState<SkillLevels>(() => initialSave.skills);
+  const [dailyRewards, setDailyRewards] = useState<DailyRewardsSave>(() => initialSave.dailyRewards);
+  const [isDailyOpen, setIsDailyOpen] = useState(false);
+  const [isShopOpen, setIsShopOpen] = useState(false);
+  const [shopInitialTab, setShopInitialTab] = useState<'armors' | 'skills' | 'arsenal' | 'bag' | 'treasury'>('armors');
+  const [checkoutPack, setCheckoutPack] = useState<UsdCoinPack | null>(null);
+  const [adModalState, setAdModalState] = useState<{ open: boolean; secondsLeft: number; rewardLabel: string }>({
+    open: false,
+    secondsLeft: 5,
+    rewardLabel: '',
+  });
+  const [lastMissionCoins, setLastMissionCoins] = useState<number>(MISSION_BASE_COINS);
+  const [missionAdClaimed, setMissionAdClaimed] = useState<boolean>(false);
+  const [webglLost, setWebglLost] = useState<boolean>(false);
 
   // F1 Performance & Physics Telemetry Overlay State
   const [showTelemetry, setShowTelemetry] = useState(false);
@@ -94,25 +168,21 @@ export const SpiderGame: React.FC = () => {
     triangles: 0,
   });
 
-  // Camera Settings states with localStorage persistence
-  const [invertX, setInvertX] = useState<boolean>(() => {
-    return localStorage.getItem('ninja_invert_x') === 'true';
-  });
-  const [invertY, setInvertY] = useState<boolean>(() => {
-    return localStorage.getItem('ninja_invert_y') === 'true';
-  });
-  const [cameraSensitivity, setCameraSensitivity] = useState<number>(() => {
-    const val = localStorage.getItem('ninja_cam_sens');
-    return val ? parseFloat(val) : 1.0;
-  });
-  const [cameraSmoothing, setCameraSmoothing] = useState<boolean>(() => {
-    const val = localStorage.getItem('ninja_cam_smooth');
-    return val !== 'false';
-  });
+  // Camera Settings states (persisted via SafeSave v2)
+  const [invertX, setInvertX] = useState<boolean>(() => initialSave.cameraSettings.invertX);
+  const [invertY, setInvertY] = useState<boolean>(() => initialSave.cameraSettings.invertY);
+  const [cameraSensitivity, setCameraSensitivity] = useState<number>(() => initialSave.cameraSettings.sensitivity);
+  const [cameraSmoothing, setCameraSmoothing] = useState<boolean>(() => initialSave.cameraSettings.smoothing);
+
+  // Derived Max Stats from Skills
+  const maxHealth = getMaxHealth(skills);
+  const gearCaps = getMaxGearStats(skills);
 
   // HUD & Inventory States
-  const [health, setHealth] = useState(100);
-  const [webFluid, setWebFluid] = useState(6);
+  const [health, setHealth] = useState(() => getMaxHealth(initialSave.skills));
+  const [playerArmor, setPlayerArmor] = useState(0);
+  const [activeWeapon, setActiveWeapon] = useState<{ type: EnemyWeaponType; charges: number; maxCharges: number } | null>(null);
+  const [webFluid, setWebFluid] = useState(() => getMaxGearStats(initialSave.skills).maxWebFluid);
   const [combo, setCombo] = useState(0);
   const [comboRating, setComboRating] = useState('');
   const [speedKmh, setSpeedKmh] = useState(0);
@@ -122,7 +192,10 @@ export const SpiderGame: React.FC = () => {
   const [, setIsSwinging] = useState(false);
   const [, setIsWallRunning] = useState(false);
   const [banditsRemaining, setBanditsRemaining] = useState(0);
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState<boolean>(() => initialSave.isMuted);
+  const [musicVolume, setMusicVolume] = useState<number>(() => initialSave.musicVolume);
+  const [musicMuted, setMusicMuted] = useState<boolean>(() => initialSave.musicMuted);
+  const [musicTheme, setMusicTheme] = useState<MusicTheme>('menu');
   const [showControlsDock, setShowControlsDock] = useState(true);
   const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [cameraMode, setCameraMode] = useState<'dynamic' | 'cinematic'>('dynamic');
@@ -136,9 +209,10 @@ export const SpiderGame: React.FC = () => {
   // Dynamic Night Missions & Gear States
   const [currentMission, setCurrentMission] = useState<CityMission | null>(null);
   const [missionDistance, setMissionDistance] = useState<number>(0);
-  const [ninjaScore, setNinjaScore] = useState<number>(0);
-  const [shurikensCount, setShurikensCount] = useState<number>(12);
-  const [smokeCount, setSmokeCount] = useState<number>(3);
+  const [ninjaScore, setNinjaScore] = useState<number>(() => initialSave.score);
+  const [shurikensCount, setShurikensCount] = useState<number>(() => initialSave.shurikens);
+  const [smokeCount, setSmokeCount] = useState<number>(() => initialSave.smokeBombs);
+  const [bag, setBag] = useState<ShinobiBagInventory>(() => initialSave.bag ?? createDefaultBag());
   const beaconGroupRef = useRef<THREE.Group | null>(null);
   const spawnMissionRef = useRef<() => void>(() => {});
 
@@ -195,12 +269,33 @@ export const SpiderGame: React.FC = () => {
   });
 
   const comboRef = useRef(0);
-  const webFluidRef = useRef(6);
+  const webFluidRef = useRef(gearCaps.maxWebFluid);
   const cameraModeRef = useRef<'dynamic' | 'cinematic'>('dynamic');
+  const screenModeRef = useRef<'loading' | 'title' | 'playing'>('loading');
   const isMenuOpenRef = useRef(false);
-  const currentSuitRef = useRef<SuitType>('shadow');
+  const isShopOpenRef = useRef(false);
+  const isDailyOpenRef = useRef(false);
+  const isPausedRef = useRef(true);
+  const currentSuitRef = useRef<SuitType>(initialSave.activeSuit);
   const currentLangRef = useRef<Language>(currentLang);
   const graphicsQualityRef = useRef<GraphicsQuality>(graphicsQuality);
+  const skillsRef = useRef<SkillLevels>(skills);
+  const gearCapsRef = useRef(gearCaps);
+  const maxHealthRef = useRef(maxHealth);
+  const healthRef = useRef(health);
+  const shurikensCountRef = useRef(shurikensCount);
+  const smokeCountRef = useRef(smokeCount);
+  const bagRef = useRef<ShinobiBagInventory>(bag);
+  const playerArmorRef = useRef(0);
+  const activeWeaponRef = useRef<{ type: EnemyWeaponType; charges: number; maxCharges: number } | null>(null);
+  const missionCompleteTimeoutRef = useRef<number | null>(null);
+  healthRef.current = health;
+  shurikensCountRef.current = shurikensCount;
+  smokeCountRef.current = smokeCount;
+  bagRef.current = bag;
+  const playerLevelRef = useRef<number>(initialSave.level);
+  const playerXpRef = useRef<number>(initialSave.xp);
+  const trickBadgeRef = useRef<string | null>(trickBadge);
   const showTelemetryRef = useRef<boolean>(false);
   const allowWeatherRef = useRef<boolean>(true);
   const fogMultiplierRef = useRef<number>(1.0);
@@ -211,7 +306,9 @@ export const SpiderGame: React.FC = () => {
   const webPullTargetRef = useRef<{ bandit: any; timer: number } | null>(null);
   const stealthTargetRef = useRef<any>(null);
   const stealthPromptVisibleRef = useRef<boolean>(false);
-  const timeOffsetRef = useRef<number>(1440); // Initial 40% offset for cinematic sunset
+  const timeOffsetRef = useRef<number>(
+    initialSave.timeOfDay === 'day' ? 450 : initialSave.timeOfDay === 'night' ? 2520 : 1440
+  );
   const hitStopTimerRef = useRef<number>(0);
   const katanaStanceRef = useRef<number>(0);
   const lastKatanaTimeRef = useRef<number>(0);
@@ -225,6 +322,7 @@ export const SpiderGame: React.FC = () => {
     forward: THREE.Vector3;
     forwardImpulse: number;
     impactAtProgress: number;
+    weapon?: EnemyWeaponType | null;
   } | null>(null);
 
   // Camera Screen Shake & Finisher Slow-Mo Impact
@@ -235,6 +333,225 @@ export const SpiderGame: React.FC = () => {
   const slowMoScaleRef = useRef<number>(0.22);
   const airComboStepRef = useRef<number>(0);
   const cinematicFinisherTimerRef = useRef<number>(0);
+
+  // Live SafeSave v2 Snapshot Ref
+  const buildSaveSnapshot = useCallback((): ShadowNinjaSaveState => ({
+    coins,
+    totalCoinsEarned,
+    score: ninjaScore,
+    highScore: Math.max(highScore, ninjaScore),
+    level: playerLevel,
+    xp: playerXp,
+    missionsCompleted,
+    enemiesDefeated: enemiesDefeatedCount,
+    unlockedSuits,
+    activeSuit: currentSuit,
+    skills,
+    shurikens: shurikensCount,
+    smokeBombs: smokeCount,
+    bag,
+    dailyRewards,
+    lang: currentLang,
+    isMuted,
+    musicVolume,
+    musicMuted,
+    timeOfDay: currentTimeOfDay,
+    graphicsQuality,
+    cameraSettings: {
+      invertX,
+      invertY,
+      sensitivity: cameraSensitivity,
+      smoothing: cameraSmoothing,
+    },
+    savedAt: Date.now(),
+  }), [
+    coins,
+    totalCoinsEarned,
+    ninjaScore,
+    highScore,
+    playerLevel,
+    playerXp,
+    missionsCompleted,
+    enemiesDefeatedCount,
+    unlockedSuits,
+    currentSuit,
+    skills,
+    shurikensCount,
+    smokeCount,
+    bag,
+    dailyRewards,
+    currentLang,
+    isMuted,
+    musicVolume,
+    musicMuted,
+    currentTimeOfDay,
+    graphicsQuality,
+    invertX,
+    invertY,
+    cameraSensitivity,
+    cameraSmoothing,
+  ]);
+  const saveSnapshotRef = useRef<ShadowNinjaSaveState>(initialSave);
+  useEffect(() => {
+    const snap = buildSaveSnapshot();
+    saveSnapshotRef.current = snap;
+  }, [buildSaveSnapshot]);
+
+  // Debounced auto-save to SafeSave v2 + Portal Cloud
+  useEffect(() => {
+    const tId = window.setTimeout(() => {
+      saveGameState(saveSnapshotRef.current);
+    }, 650);
+    return () => window.clearTimeout(tId);
+  }, [
+    coins,
+    ninjaScore,
+    highScore,
+    playerLevel,
+    playerXp,
+    missionsCompleted,
+    enemiesDefeatedCount,
+    unlockedSuits,
+    currentSuit,
+    skills,
+    shurikensCount,
+    smokeCount,
+    bag,
+    dailyRewards,
+    currentLang,
+    isMuted,
+    musicVolume,
+    musicMuted,
+    currentTimeOfDay,
+    graphicsQuality,
+    invertX,
+    invertY,
+    cameraSensitivity,
+    cameraSmoothing,
+  ]);
+
+  // Register PGF SDK lifecycle hooks + Web Audio adaptive music initialization & visibility lifecycle
+  useEffect(() => {
+    soundEngine.setMuted(initialSave.isMuted);
+    soundEngine.setMusicVolume(initialSave.musicVolume);
+    soundEngine.setMusicMuted(initialSave.musicMuted);
+
+    const unlockAudio = () => {
+      soundEngine.unlockAndStartMusic();
+    };
+    window.addEventListener('pointerdown', unlockAudio, { once: true });
+    window.addEventListener('keydown', unlockAudio, { once: true });
+
+    const onVisibility = () => {
+      soundEngine.handleVisibilityChange(document.hidden);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    window.PGF?.registerAutoSave?.(() => saveSnapshotRef.current);
+    window.PGF?.ready?.();
+
+    const unsubLocale = window.PGF?.onLocaleChange?.((nextLang) => {
+      setCurrentLang(nextLang);
+      currentLangRef.current = nextLang;
+    });
+
+    const unsubSync = window.PGF?.onSync?.((incoming) => {
+      if (typeof incoming.coins === 'number') setCoins(incoming.coins);
+      if (typeof incoming.highScore === 'number') setHighScore(incoming.highScore);
+      if (typeof incoming.level === 'number') {
+        playerLevelRef.current = incoming.level;
+        setPlayerLevel(incoming.level);
+      }
+      if (typeof incoming.xp === 'number') {
+        playerXpRef.current = incoming.xp;
+        setPlayerXp(incoming.xp);
+      }
+      if (Array.isArray(incoming.unlockedSuits)) setUnlockedSuits(incoming.unlockedSuits);
+      if (incoming.activeSuit) {
+        setCurrentSuit(incoming.activeSuit);
+        spidermanRef.current?.setSuit(incoming.activeSuit);
+      }
+      if (incoming.skills) setSkills(incoming.skills);
+      if (incoming.dailyRewards) setDailyRewards(normalizeDailyRewards(incoming.dailyRewards));
+      if (typeof incoming.musicVolume === 'number') {
+        const vol = Math.min(1, Math.max(0, incoming.musicVolume));
+        setMusicVolume(vol);
+        soundEngine.setMusicVolume(vol);
+      }
+      if (typeof incoming.musicMuted === 'boolean') {
+        setMusicMuted(incoming.musicMuted);
+        soundEngine.setMusicMuted(incoming.musicMuted);
+      }
+    });
+
+    const unsubPurchase = window.PGF?.onPurchaseComplete?.((msg) => {
+      if (typeof msg.coins === 'number' && msg.coins > 0) {
+        setCoins((c) => c + msg.coins!);
+        setTotalCoinsEarned((tc) => tc + msg.coins!);
+        soundEngine.playPurchaseSuccess();
+      }
+    });
+
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+      document.removeEventListener('visibilitychange', onVisibility);
+      soundEngine.stopMusic();
+      unsubLocale?.();
+      unsubSync?.();
+      unsubPurchase?.();
+    };
+  }, [initialSave.isMuted, initialSave.musicVolume, initialSave.musicMuted]);
+
+  // Adaptive Story Soundtrack Switcher (Menu -> Rooftop Parkour -> Syndicate Combat)
+  const combatMusicCooldownRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (combatMusicCooldownRef.current !== null) {
+      window.clearTimeout(combatMusicCooldownRef.current);
+      combatMusicCooldownRef.current = null;
+    }
+
+    if (
+      screenMode !== 'playing' ||
+      isMenuOpen ||
+      isShopOpen ||
+      isDailyOpen ||
+      missionComplete
+    ) {
+      setMusicTheme('menu');
+      soundEngine.setMusicTheme('menu');
+      return;
+    }
+
+    if (isCombatHud) {
+      setMusicTheme('combat');
+      soundEngine.setMusicTheme('combat');
+      return;
+    }
+
+    // Hold combat energy briefly (2.6s) after last encounter before easing back to rooftop traversal
+    if (soundEngine.getMusicTheme() === 'combat') {
+      combatMusicCooldownRef.current = window.setTimeout(() => {
+        setMusicTheme('explore');
+        soundEngine.setMusicTheme('explore');
+      }, 2600);
+    } else {
+      setMusicTheme('explore');
+      soundEngine.setMusicTheme('explore');
+    }
+
+    return () => {
+      if (combatMusicCooldownRef.current !== null) {
+        window.clearTimeout(combatMusicCooldownRef.current);
+        combatMusicCooldownRef.current = null;
+      }
+    };
+  }, [screenMode, isMenuOpen, isShopOpen, isDailyOpen, missionComplete, isCombatHud]);
+
+  // Duck background music cleanly while rewarded ad plays
+  useEffect(() => {
+    soundEngine.setAdDucking(adModalState.open);
+  }, [adModalState.open]);
 
   const triggerCameraShake = useCallback((intensity = 0.14, duration = 0.12) => {
     camShakeIntensityRef.current = intensity;
@@ -252,8 +569,19 @@ export const SpiderGame: React.FC = () => {
   }, [cameraMode]);
 
   useEffect(() => {
+    screenModeRef.current = screenMode;
     isMenuOpenRef.current = isMenuOpen;
-  }, [isMenuOpen]);
+    isShopOpenRef.current = isShopOpen;
+    isDailyOpenRef.current = isDailyOpen;
+    isPausedRef.current =
+      screenMode !== 'playing' ||
+      isMenuOpen ||
+      isShopOpen ||
+      isDailyOpen ||
+      adModalState.open ||
+      checkoutPack !== null ||
+      missionComplete;
+  }, [screenMode, isMenuOpen, isShopOpen, isDailyOpen, adModalState.open, checkoutPack, missionComplete]);
 
   useEffect(() => {
     currentSuitRef.current = currentSuit;
@@ -262,6 +590,22 @@ export const SpiderGame: React.FC = () => {
   useEffect(() => {
     currentLangRef.current = currentLang;
   }, [currentLang]);
+
+  useEffect(() => {
+    trickBadgeRef.current = trickBadge;
+  }, [trickBadge]);
+
+  useEffect(() => {
+    skillsRef.current = skills;
+    gearCapsRef.current = getMaxGearStats(skills);
+    maxHealthRef.current = getMaxHealth(skills);
+    if (physicsRef.current) {
+      physicsRef.current.speedMultiplier = getSpeedMultiplier(skills);
+    }
+    if (enemiesRef.current) {
+      enemiesRef.current.damageMultiplier = getDamageMultiplier(skills);
+    }
+  }, [skills]);
 
   useEffect(() => {
     showTelemetryRef.current = showTelemetry;
@@ -324,10 +668,13 @@ export const SpiderGame: React.FC = () => {
 
   const handleSelectLang = (lang: Language) => {
     setCurrentLang(lang);
+    currentLangRef.current = lang;
+    window.PGF?.setLang?.(lang);
     localStorage.setItem('ninja_lang', lang);
   };
 
   const handleSelectSuit = (suit: SuitType) => {
+    if (!unlockedSuits.includes(suit)) return;
     setCurrentSuit(suit);
     localStorage.setItem('ninja_suit', suit);
     if (spidermanRef.current) {
@@ -342,6 +689,696 @@ export const SpiderGame: React.FC = () => {
     if (time === 'day') targetProg = 0.125;
     else if (time === 'night') targetProg = 0.70;
     timeOffsetRef.current = targetProg * cycleSeconds;
+  };
+
+  const grantXp = useCallback((gainedXp: number) => {
+    if (gainedXp <= 0) return;
+    const prevLvl = playerLevelRef.current;
+    const res = applyXpProgress(prevLvl, playerXpRef.current, gainedXp);
+    playerLevelRef.current = res.level;
+    playerXpRef.current = res.xp;
+    setPlayerXp(res.xp);
+    if (res.level > prevLvl) {
+      setPlayerLevel(res.level);
+      soundEngine.playPurchaseSuccess();
+    }
+  }, []);
+
+  const openShopModal = useCallback((tab: 'armors' | 'skills' | 'arsenal' | 'bag' | 'treasury' = 'armors') => {
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+    setShopInitialTab(tab);
+    setIsMenuOpen(false);
+    setIsShopOpen(true);
+  }, []);
+
+  const handleBuyOrEquipSuit = useCallback((suit: SuitType, price: number) => {
+    if (unlockedSuits.includes(suit)) {
+      setCurrentSuit(suit);
+      spidermanRef.current?.setSuit(suit);
+      soundEngine.playCoinPickup();
+      saveGameState({ ...saveSnapshotRef.current, activeSuit: suit });
+      return;
+    }
+    if (coins < price) return;
+    const nextCoins = coins - price;
+    const nextUnlocked = [...unlockedSuits, suit];
+    setCoins(nextCoins);
+    setUnlockedSuits(nextUnlocked);
+    setCurrentSuit(suit);
+    spidermanRef.current?.setSuit(suit);
+    soundEngine.playPurchaseSuccess();
+    saveGameState({
+      ...saveSnapshotRef.current,
+      coins: nextCoins,
+      unlockedSuits: nextUnlocked,
+      activeSuit: suit,
+    });
+  }, [coins, unlockedSuits]);
+
+  const handleUpgradeSkill = useCallback((key: SkillKey, cost: number) => {
+    const currentRank = skills[key] || 0;
+    if (currentRank >= 5 || coins < cost) return;
+    const nextCoins = coins - cost;
+    const nextSkills: SkillLevels = { ...skills, [key]: currentRank + 1 };
+    const nextMaxHp = getMaxHealth(nextSkills);
+    const nextCaps = getMaxGearStats(nextSkills);
+    setCoins(nextCoins);
+    setSkills(nextSkills);
+    if (key === 'vitality') {
+      setHealth(nextMaxHp);
+    }
+    if (key === 'gearCapacity') {
+      setWebFluid(nextCaps.maxWebFluid);
+      webFluidRef.current = nextCaps.maxWebFluid;
+    }
+    soundEngine.playPurchaseSuccess();
+    saveGameState({
+      ...saveSnapshotRef.current,
+      coins: nextCoins,
+      skills: nextSkills,
+    });
+  }, [coins, skills]);
+
+  const handleBuyShurikens = useCallback(() => {
+    const cap = gearCaps.maxShurikens;
+    if (shurikensCount >= cap || coins < ARSENAL_PRICES.shurikensPackCost) return;
+    const nextCoins = coins - ARSENAL_PRICES.shurikensPackCost;
+    const nextCount = Math.min(cap, shurikensCount + ARSENAL_PRICES.shurikensPackAmount);
+    setCoins(nextCoins);
+    setShurikensCount(nextCount);
+    soundEngine.playPurchaseSuccess();
+    saveGameState({
+      ...saveSnapshotRef.current,
+      coins: nextCoins,
+      shurikens: nextCount,
+    });
+  }, [coins, shurikensCount, gearCaps.maxShurikens]);
+
+  const handleBuySmoke = useCallback(() => {
+    const cap = gearCaps.maxSmokeBombs;
+    if (smokeCount >= cap || coins < ARSENAL_PRICES.smokePackCost) return;
+    const nextCoins = coins - ARSENAL_PRICES.smokePackCost;
+    const nextCount = Math.min(cap, smokeCount + ARSENAL_PRICES.smokePackAmount);
+    setCoins(nextCoins);
+    setSmokeCount(nextCount);
+    soundEngine.playPurchaseSuccess();
+    saveGameState({
+      ...saveSnapshotRef.current,
+      coins: nextCoins,
+      smokeBombs: nextCount,
+    });
+  }, [coins, smokeCount, gearCaps.maxSmokeBombs]);
+
+  const setSyncedActiveWeapon = useCallback(
+    (next: { type: EnemyWeaponType; charges: number; maxCharges: number } | null) => {
+      activeWeaponRef.current = next;
+      setActiveWeapon(next);
+      spidermanRef.current?.setActiveTrophyWeapon(next?.type ?? null);
+    },
+    []
+  );
+
+  const consumeActiveWeaponCharge = useCallback(() => {
+    const cur = activeWeaponRef.current;
+    if (!cur) return;
+    const nextCharges = cur.charges - 1;
+    if (nextCharges <= 0) {
+      setSyncedActiveWeapon(null);
+      triggerTrickBanner(translations[currentLangRef.current].weaponBrokenBanner);
+    } else {
+      setSyncedActiveWeapon({ ...cur, charges: nextCharges });
+    }
+  }, [setSyncedActiveWeapon]);
+
+  const getWeaponBagKey = (w: EnemyWeaponType): 'bats' | 'ninjatos' | 'rifles' | 'knuckles' =>
+    w === 'bat' ? 'bats' : w === 'ninjato' ? 'ninjatos' : w === 'rifle' ? 'rifles' : 'knuckles';
+
+  const getWeaponTitle = (w: EnemyWeaponType, tr: typeof translations['en']) =>
+    w === 'bat'
+      ? tr.bagBatTitle
+      : w === 'ninjato'
+      ? tr.bagNinjatoTitle
+      : w === 'rifle'
+      ? tr.bagRifleTitle
+      : tr.bagKnuckleTitle;
+
+  const handleUnequipWeapon = useCallback(() => {
+    const cur = activeWeaponRef.current;
+    if (!cur) return;
+    if (cur.charges >= cur.maxCharges) {
+      const k = getWeaponBagKey(cur.type);
+      const nextBag = { ...bagRef.current, [k]: bagRef.current[k] + 1 };
+      bagRef.current = nextBag;
+      setBag(nextBag);
+      saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
+    }
+    setSyncedActiveWeapon(null);
+  }, [setSyncedActiveWeapon]);
+
+  const handleUseBagItem = useCallback(
+    (item: BagItemKey) => {
+      const tr = translations[currentLangRef.current];
+      const currentBag = bagRef.current;
+      if ((currentBag[item] || 0) <= 0) return;
+
+      if (item === 'bats' || item === 'ninjatos' || item === 'rifles' || item === 'knuckles') {
+        const weaponType: EnemyWeaponType =
+          item === 'bats'
+            ? 'bat'
+            : item === 'ninjatos'
+            ? 'ninjato'
+            : item === 'rifles'
+            ? 'rifle'
+            : 'knuckle';
+        const maxCharges = BAG_ITEM_CONFIG[item].charges;
+        const nextBag = { ...currentBag, [item]: currentBag[item] - 1 };
+
+        const prev = activeWeaponRef.current;
+        if (prev && prev.charges >= prev.maxCharges) {
+          const prevKey = getWeaponBagKey(prev.type);
+          nextBag[prevKey] = (nextBag[prevKey] || 0) + 1;
+        }
+
+        bagRef.current = nextBag;
+        setBag(nextBag);
+        setSyncedActiveWeapon({ type: weaponType, charges: maxCharges, maxCharges });
+        soundEngine.playPurchaseSuccess();
+        triggerTrickBanner(`⚔️ ${tr.weaponEquippedBanner}: ${getWeaponTitle(weaponType, tr)}`);
+        saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
+        return;
+      }
+
+      if (item === 'healingElixirs') {
+        if (healthRef.current >= maxHealthRef.current) {
+          triggerTrickBanner(tr.bagHpFullHint);
+          return;
+        }
+        const nextHp = Math.min(maxHealthRef.current, healthRef.current + BAG_ITEM_CONFIG.healingElixirs.healAmount);
+        healthRef.current = nextHp;
+        setHealth(nextHp);
+        const nextBag = { ...currentBag, healingElixirs: currentBag.healingElixirs - 1 };
+        bagRef.current = nextBag;
+        setBag(nextBag);
+        soundEngine.playHealPickup();
+        triggerTrickBanner(`+${BAG_ITEM_CONFIG.healingElixirs.healAmount} ${tr.lootHeal}`);
+        saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
+        return;
+      }
+
+      if (item === 'armorPlates') {
+        if (playerArmorRef.current >= 100) {
+          triggerTrickBanner(tr.bagArmorFullHint);
+          return;
+        }
+        const nextArmor = Math.min(100, playerArmorRef.current + BAG_ITEM_CONFIG.armorPlates.armorAmount);
+        playerArmorRef.current = nextArmor;
+        setPlayerArmor(nextArmor);
+        const nextBag = { ...currentBag, armorPlates: currentBag.armorPlates - 1 };
+        bagRef.current = nextBag;
+        setBag(nextBag);
+        soundEngine.playArmorPickup();
+        triggerTrickBanner(`+${BAG_ITEM_CONFIG.armorPlates.armorAmount} ${tr.lootArmor}`);
+        saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
+        return;
+      }
+
+      if (item === 'spareShurikens') {
+        const cap = gearCapsRef.current.maxShurikens;
+        const room = Math.max(0, cap - shurikensCountRef.current);
+        if (room <= 0) {
+          triggerTrickBanner(tr.bagBeltFullHint);
+          return;
+        }
+        const moveAmt = Math.min(currentBag.spareShurikens, room);
+        const nextShurikens = shurikensCountRef.current + moveAmt;
+        const nextBag = { ...currentBag, spareShurikens: currentBag.spareShurikens - moveAmt };
+        shurikensCountRef.current = nextShurikens;
+        bagRef.current = nextBag;
+        setShurikensCount(nextShurikens);
+        setBag(nextBag);
+        soundEngine.playPurchaseSuccess();
+        triggerTrickBanner(`+${moveAmt} ${tr.lootShuriken}`);
+        saveGameState({ ...saveSnapshotRef.current, shurikens: nextShurikens, bag: nextBag });
+        return;
+      }
+
+      if (item === 'spareSmokeBombs') {
+        const cap = gearCapsRef.current.maxSmokeBombs;
+        const room = Math.max(0, cap - smokeCountRef.current);
+        if (room <= 0) {
+          triggerTrickBanner(tr.bagBeltFullHint);
+          return;
+        }
+        const moveAmt = Math.min(currentBag.spareSmokeBombs, room);
+        const nextSmoke = smokeCountRef.current + moveAmt;
+        const nextBag = { ...currentBag, spareSmokeBombs: currentBag.spareSmokeBombs - moveAmt };
+        smokeCountRef.current = nextSmoke;
+        bagRef.current = nextBag;
+        setSmokeCount(nextSmoke);
+        setBag(nextBag);
+        soundEngine.playPurchaseSuccess();
+        triggerTrickBanner(`+${moveAmt} ${tr.lootSmoke}`);
+        saveGameState({ ...saveSnapshotRef.current, smokeBombs: nextSmoke, bag: nextBag });
+      }
+    },
+    [setSyncedActiveWeapon]
+  );
+  const handleUseBagItemRef = useRef(handleUseBagItem);
+  handleUseBagItemRef.current = handleUseBagItem;
+
+  const handleQuickEquipWeapon = useCallback(() => {
+    const tr = translations[currentLangRef.current];
+    const order: ('rifles' | 'ninjatos' | 'knuckles' | 'bats')[] = ['rifles', 'ninjatos', 'knuckles', 'bats'];
+    const currentBag = bagRef.current;
+    const available = order.filter((k) => currentBag[k] > 0);
+
+    if (available.length === 0) {
+      if (activeWeaponRef.current) {
+        handleUnequipWeapon();
+      } else {
+        triggerTrickBanner(tr.bagNoWeaponsHint);
+      }
+      return;
+    }
+
+    const curKey = activeWeaponRef.current ? getWeaponBagKey(activeWeaponRef.current.type) : null;
+    const curIdx = curKey ? available.indexOf(curKey) : -1;
+    const nextKey = curIdx >= 0 ? available[(curIdx + 1) % available.length] : available[0];
+    handleUseBagItemRef.current(nextKey);
+  }, [handleUnequipWeapon]);
+  const handleQuickEquipWeaponRef = useRef(handleQuickEquipWeapon);
+  handleQuickEquipWeaponRef.current = handleQuickEquipWeapon;
+
+  const handleSellBagItem = useCallback((item: BagItemKey) => {
+    const tr = translations[currentLangRef.current];
+    const currentBag = bagRef.current;
+    if ((currentBag[item] || 0) <= 0) return;
+
+    const price = BAG_ITEM_CONFIG[item].sellPrice;
+
+    const nextBag = { ...currentBag, [item]: currentBag[item] - 1 };
+    const nextCoins = saveSnapshotRef.current.coins + price;
+    const nextTotal = saveSnapshotRef.current.totalCoinsEarned + price;
+    bagRef.current = nextBag;
+    setBag(nextBag);
+    setCoins(nextCoins);
+    setTotalCoinsEarned(nextTotal);
+    soundEngine.playCoinPickup();
+    triggerTrickBanner(`${tr.bagSoldBanner}: +${price} ${tr.lootCoins}`);
+    saveGameState({
+      ...saveSnapshotRef.current,
+      coins: nextCoins,
+      totalCoinsEarned: nextTotal,
+      bag: nextBag,
+    });
+  }, []);
+
+  const openRewardedAd = useCallback((source: 'mission_2x' | 'treasury', bonusCoins: number) => {
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+    const label = `+${bonusCoins} ${translations[currentLangRef.current].coins}`;
+    const grantBonus = () => {
+      setCoins((c) => c + bonusCoins);
+      setTotalCoinsEarned((tc) => tc + bonusCoins);
+      if (source === 'mission_2x') {
+        setMissionAdClaimed(true);
+      }
+      soundEngine.playPurchaseSuccess();
+      triggerTrickBanner(`📺 +${bonusCoins} ${translations[currentLangRef.current].coins}`);
+      saveGameState({
+        ...saveSnapshotRef.current,
+        coins: saveSnapshotRef.current.coins + bonusCoins,
+        totalCoinsEarned: saveSnapshotRef.current.totalCoinsEarned + bonusCoins,
+      });
+    };
+
+    const runSimulator = (onComplete: () => void) => {
+      setAdModalState({ open: true, secondsLeft: 5, rewardLabel: label });
+      let rem = 5;
+      const timer = window.setInterval(() => {
+        rem -= 1;
+        if (rem <= 0) {
+          window.clearInterval(timer);
+          setAdModalState({ open: false, secondsLeft: 0, rewardLabel: '' });
+          onComplete();
+        } else {
+          setAdModalState({ open: true, secondsLeft: rem, rewardLabel: label });
+        }
+      }, 1000);
+    };
+
+    if (window.PGF?.ad?.requestRewarded) {
+      window.PGF.ad.requestRewarded(
+        {
+          adFinished: grantBonus,
+          adError: () => setAdModalState({ open: false, secondsLeft: 0, rewardLabel: '' }),
+        },
+        runSimulator
+      );
+    } else {
+      runSimulator(grantBonus);
+    }
+  }, []);
+
+  const handleConfirmCheckout = useCallback(async (pack: UsdCoinPack, provider: 'stripe' | 'xsolla') => {
+    await window.PGF?.payments?.createSession?.({
+      packId: pack.id,
+      coins: pack.coins,
+      priceUsd: pack.priceUsd,
+      provider,
+    });
+    setCheckoutPack(null);
+    setCoins((c) => c + pack.coins);
+    setTotalCoinsEarned((tc) => tc + pack.coins);
+    soundEngine.playPurchaseSuccess();
+    triggerTrickBanner(`💎 +${pack.coins.toLocaleString()} ${translations[currentLangRef.current].coins}`);
+    saveGameState({
+      ...saveSnapshotRef.current,
+      coins: saveSnapshotRef.current.coins + pack.coins,
+      totalCoinsEarned: saveSnapshotRef.current.totalCoinsEarned + pack.coins,
+    });
+  }, []);
+
+  const openDailyModal = useCallback(() => {
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+    setIsMenuOpen(false);
+    setIsDailyOpen(true);
+  }, []);
+
+  const handleStartFromTitle = useCallback(() => {
+    const hasProg = missionsCompleted > 0 || highScore > 0 || ninjaScore > 0;
+    soundEngine.unlockAndStartMusic();
+    setScreenMode('playing');
+    screenModeRef.current = 'playing';
+    window.PGF?.started?.(hasProg ? 'continue' : 'play');
+    soundEngine.playCoinPickup();
+  }, [missionsCompleted, highScore, ninjaScore]);
+
+  const handleToggleMusicMuted = useCallback(() => {
+    soundEngine.unlockAndStartMusic();
+    setMusicMuted((prev) => {
+      const next = !prev;
+      soundEngine.setMusicMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeMusicVolume = useCallback((val: number) => {
+    const clamped = Math.min(1, Math.max(0, val));
+    soundEngine.unlockAndStartMusic();
+    setMusicVolume(clamped);
+    soundEngine.setMusicVolume(clamped);
+    if (clamped > 0 && musicMuted) {
+      setMusicMuted(false);
+      soundEngine.setMusicMuted(false);
+    }
+  }, [musicMuted]);
+
+  const handleClaimDailyReward = useCallback((multiplier: 1 | 2) => {
+    const applyClaim = (mult: 1 | 2) => {
+      const nowMs = Date.now();
+      if (!canClaimDailyToday(dailyRewards, getLocalDateKey(), nowMs)) return;
+
+      const todayKey = getLocalDateKey();
+      const isNewCycle = dailyRewards.streakDay >= 30;
+      const targetDay = getNextClaimDay(dailyRewards);
+      const entry = DAILY_REWARD_SCHEDULE[targetDay - 1] || DAILY_REWARD_SCHEDULE[0];
+
+      let coinsGranted = entry.coins * mult;
+      let nextUnlocked = [...unlockedSuits];
+      let nextActiveSuit = currentSuit;
+      let nextSkills = { ...skills };
+      let nextShurikens = shurikensCount;
+      let nextSmoke = smokeCount;
+      let milestoneNote = '';
+      const caps = getMaxGearStats(nextSkills);
+      const langDict = translations[currentLangRef.current];
+
+      if (entry.milestone === 'arsenal') {
+        if (nextShurikens < caps.maxShurikens || nextSmoke < caps.maxSmokeBombs) {
+          nextShurikens = caps.maxShurikens;
+          nextSmoke = caps.maxSmokeBombs;
+          milestoneNote = ` · ${langDict.dailyMilestoneArsenal}`;
+        } else {
+          const fb = entry.fallbackCoins || 250;
+          coinsGranted += fb;
+          milestoneNote = ` (+${fb})`;
+        }
+      } else if (entry.milestone === 'skill') {
+        const order: SkillKey[] = ['katanaMastery', 'vitality', 'shinobiAgility', 'gearCapacity'];
+        const upgradeKey = order.find((k) => (nextSkills[k] || 0) < 5);
+        if (upgradeKey) {
+          nextSkills = { ...nextSkills, [upgradeKey]: (nextSkills[upgradeKey] || 0) + 1 };
+          milestoneNote = ` · ${langDict.dailyMilestoneSkill}`;
+        } else {
+          const fb = entry.fallbackCoins || 500;
+          coinsGranted += fb;
+          milestoneNote = ` (+${fb})`;
+        }
+      } else if (entry.milestone === 'suit_ghost') {
+        if (!nextUnlocked.includes('ghost')) {
+          nextUnlocked.push('ghost');
+          nextActiveSuit = 'ghost';
+          spidermanRef.current?.setSuit('ghost');
+          milestoneNote = ` · ${langDict.dailyMilestoneGhost}`;
+        } else {
+          const fb = entry.fallbackCoins || 650;
+          coinsGranted += fb;
+          milestoneNote = ` (+${fb})`;
+        }
+      } else if (entry.milestone === 'suit_oni') {
+        if (!nextUnlocked.includes('oni')) {
+          nextUnlocked.push('oni');
+          nextActiveSuit = 'oni';
+          spidermanRef.current?.setSuit('oni');
+          milestoneNote = ` · ${langDict.dailyMilestoneOni}`;
+        } else {
+          const fb = entry.fallbackCoins || 1500;
+          coinsGranted += fb;
+          milestoneNote = ` (+${fb})`;
+        }
+      }
+
+      const nextDaily: DailyRewardsSave = {
+        streakDay: targetDay,
+        lastClaimDate: todayKey,
+        claimedDays: isNewCycle
+          ? [targetDay]
+          : Array.from(new Set([...dailyRewards.claimedDays, targetDay])).sort((a, b) => a - b),
+        cycleCount: isNewCycle ? dailyRewards.cycleCount + 1 : dailyRewards.cycleCount,
+        lastClaimTimestamp: nowMs,
+      };
+
+      const nextCoins = coins + coinsGranted;
+      const nextTotalCoins = totalCoinsEarned + coinsGranted;
+
+      setDailyRewards(nextDaily);
+      setCoins(nextCoins);
+      setTotalCoinsEarned(nextTotalCoins);
+      setUnlockedSuits(nextUnlocked);
+      setCurrentSuit(nextActiveSuit);
+      setSkills(nextSkills);
+      setShurikensCount(nextShurikens);
+      setSmokeCount(nextSmoke);
+      if (entry.milestone === 'skill') {
+        setHealth(getMaxHealth(nextSkills));
+      }
+
+      soundEngine.playPurchaseSuccess();
+      triggerTrickBanner(
+        `📅 ${langDict.dailyClaimToast}: +${coinsGranted.toLocaleString()}${milestoneNote}`
+      );
+
+      saveGameState({
+        ...saveSnapshotRef.current,
+        coins: nextCoins,
+        totalCoinsEarned: nextTotalCoins,
+        unlockedSuits: nextUnlocked,
+        activeSuit: nextActiveSuit,
+        skills: nextSkills,
+        shurikens: nextShurikens,
+        smokeBombs: nextSmoke,
+        dailyRewards: nextDaily,
+      });
+    };
+
+    if (multiplier === 2) {
+      const todayEntry = DAILY_REWARD_SCHEDULE[getNextClaimDay(dailyRewards) - 1] || DAILY_REWARD_SCHEDULE[0];
+      const bonusLabel = `+${(todayEntry.coins * 2).toLocaleString()} ${translations[currentLangRef.current].coins}`;
+      const runSim = (onComplete: () => void) => {
+        setAdModalState({ open: true, secondsLeft: 5, rewardLabel: bonusLabel });
+        let rem = 5;
+        const timer = window.setInterval(() => {
+          rem -= 1;
+          if (rem <= 0) {
+            window.clearInterval(timer);
+            setAdModalState({ open: false, secondsLeft: 0, rewardLabel: '' });
+            onComplete();
+          } else {
+            setAdModalState({ open: true, secondsLeft: rem, rewardLabel: bonusLabel });
+          }
+        }, 1000);
+      };
+      if (window.PGF?.ad?.requestRewarded) {
+        window.PGF.ad.requestRewarded(
+          {
+            adFinished: () => applyClaim(2),
+            adError: () => setAdModalState({ open: false, secondsLeft: 0, rewardLabel: '' }),
+          },
+          runSim
+        );
+      } else {
+        runSim(() => applyClaim(2));
+      }
+    } else {
+      applyClaim(1);
+    }
+  }, [dailyRewards, unlockedSuits, currentSuit, skills, shurikensCount, smokeCount, coins, totalCoinsEarned]);
+
+  const handleResetProgress = useCallback(() => {
+    const fresh = resetGameProgress();
+    setCoins(fresh.coins);
+    setTotalCoinsEarned(fresh.totalCoinsEarned);
+    setNinjaScore(0);
+    setHighScore(0);
+    playerLevelRef.current = 1;
+    playerXpRef.current = 0;
+    setPlayerLevel(1);
+    setPlayerXp(0);
+    setMissionsCompleted(0);
+    setEnemiesDefeatedCount(0);
+    setUnlockedSuits(fresh.unlockedSuits);
+    setCurrentSuit(fresh.activeSuit);
+    spidermanRef.current?.setSuit(fresh.activeSuit);
+    setSkills(fresh.skills);
+    setShurikensCount(fresh.shurikens);
+    setSmokeCount(fresh.smokeBombs);
+    bagRef.current = fresh.bag;
+    setBag(fresh.bag);
+    setDailyRewards(createDefaultDailyRewards());
+    setHealth(getMaxHealth(fresh.skills));
+    playerArmorRef.current = 0;
+    setPlayerArmor(0);
+    setSyncedActiveWeapon(null);
+    setWebFluid(getMaxGearStats(fresh.skills).maxWebFluid);
+    webFluidRef.current = getMaxGearStats(fresh.skills).maxWebFluid;
+  }, [setSyncedActiveWeapon]);
+
+  const handleExitPortal = useCallback(() => {
+    saveGameState(saveSnapshotRef.current);
+    window.PGF?.exitToPortal?.();
+    setIsMenuOpen(false);
+    setScreenMode('title');
+  }, []);
+
+  const collectWorldCoinsRef = useRef<(picked: number) => void>(() => {});
+  collectWorldCoinsRef.current = (picked: number) => {
+    if (picked <= 0) return;
+    const gained = picked * WORLD_COIN_VALUE;
+    setCoins((c) => c + gained);
+    setTotalCoinsEarned((tc) => tc + gained);
+    grantXp(picked * 15);
+    soundEngine.playCoinPickup();
+    triggerTrickBanner(`+${gained} ${translations[currentLangRef.current].coinPickedUp}`);
+  };
+
+  const collectLootDropRef = useRef<(loot: { type: LootType; amount: number; position: THREE.Vector3 }) => void>(() => {});
+  collectLootDropRef.current = (loot) => {
+    const tr = translations[currentLangRef.current];
+    const caps = gearCapsRef.current;
+
+    if (loot.type === 'coins') {
+      setCoins((c) => c + loot.amount);
+      setTotalCoinsEarned((tc) => tc + loot.amount);
+      grantXp(loot.amount);
+      soundEngine.playCoinPickup();
+      triggerTrickBanner(`+${loot.amount} ${tr.lootCoins}`);
+    } else if (loot.type === 'shuriken') {
+      const currentBelt = shurikensCountRef.current;
+      const room = Math.max(0, caps.maxShurikens - currentBelt);
+      const toBelt = Math.min(room, loot.amount);
+      const overflow = loot.amount - toBelt;
+      if (toBelt > 0) {
+        shurikensCountRef.current = currentBelt + toBelt;
+        setShurikensCount(shurikensCountRef.current);
+      }
+      if (overflow > 0) {
+        const nextBag = { ...bagRef.current, spareShurikens: bagRef.current.spareShurikens + overflow };
+        bagRef.current = nextBag;
+        setBag(nextBag);
+        triggerTrickBanner(
+          toBelt > 0
+            ? `+${toBelt} ${tr.lootShuriken} (+${overflow} ${tr.bagStoredBanner})`
+            : `+${overflow} ${tr.lootShuriken} (${tr.bagBeltOverflowBanner})`
+        );
+      } else {
+        triggerTrickBanner(`+${loot.amount} ${tr.lootShuriken}`);
+      }
+      soundEngine.playPurchaseSuccess();
+    } else if (loot.type === 'smoke') {
+      const currentBelt = smokeCountRef.current;
+      const room = Math.max(0, caps.maxSmokeBombs - currentBelt);
+      const toBelt = Math.min(room, loot.amount);
+      const overflow = loot.amount - toBelt;
+      if (toBelt > 0) {
+        smokeCountRef.current = currentBelt + toBelt;
+        setSmokeCount(smokeCountRef.current);
+      }
+      if (overflow > 0) {
+        const nextBag = { ...bagRef.current, spareSmokeBombs: bagRef.current.spareSmokeBombs + overflow };
+        bagRef.current = nextBag;
+        setBag(nextBag);
+        triggerTrickBanner(
+          toBelt > 0
+            ? `+${toBelt} ${tr.lootSmoke} (+${overflow} ${tr.bagStoredBanner})`
+            : `+${overflow} ${tr.lootSmoke} (${tr.bagBeltOverflowBanner})`
+        );
+      } else {
+        triggerTrickBanner(`+${loot.amount} ${tr.lootSmoke}`);
+      }
+      soundEngine.playPurchaseSuccess();
+    } else if (loot.type === 'heal') {
+      const nextBag = { ...bagRef.current, healingElixirs: bagRef.current.healingElixirs + 1 };
+      bagRef.current = nextBag;
+      setBag(nextBag);
+      soundEngine.playHealPickup();
+      triggerTrickBanner(`+1 ${tr.lootHeal} (${tr.bagStoredBanner})`);
+    } else if (loot.type === 'armor') {
+      const nextBag = { ...bagRef.current, armorPlates: bagRef.current.armorPlates + 1 };
+      bagRef.current = nextBag;
+      setBag(nextBag);
+      soundEngine.playArmorPickup();
+      triggerTrickBanner(`+1 ${tr.lootArmor} (${tr.bagStoredBanner})`);
+    } else if (loot.type === 'bat') {
+      const nextBag = { ...bagRef.current, bats: bagRef.current.bats + 1 };
+      bagRef.current = nextBag;
+      setBag(nextBag);
+      soundEngine.playArmorPickup();
+      triggerTrickBanner(`+1 ${tr.lootBat} (${tr.bagStoredBanner})`);
+    } else if (loot.type === 'ninjato') {
+      const nextBag = { ...bagRef.current, ninjatos: bagRef.current.ninjatos + 1 };
+      bagRef.current = nextBag;
+      setBag(nextBag);
+      soundEngine.playBladeBuffPickup();
+      triggerTrickBanner(`+1 ${tr.lootNinjato} (${tr.bagStoredBanner})`);
+    } else if (loot.type === 'rifle') {
+      const nextBag = { ...bagRef.current, rifles: bagRef.current.rifles + 1 };
+      bagRef.current = nextBag;
+      setBag(nextBag);
+      soundEngine.playArmorPickup();
+      triggerTrickBanner(`+1 ${tr.lootRifle} (${tr.bagStoredBanner})`);
+    } else if (loot.type === 'knuckle') {
+      const nextBag = { ...bagRef.current, knuckles: bagRef.current.knuckles + 1 };
+      bagRef.current = nextBag;
+      setBag(nextBag);
+      soundEngine.playArmorPickup();
+      triggerTrickBanner(`+1 ${tr.lootKnuckle} (${tr.bagStoredBanner})`);
+    }
   };
 
   const registerHit = useCallback((count: number, defeated: number) => {
@@ -366,29 +1403,63 @@ export const SpiderGame: React.FC = () => {
     }
 
     if (defeated > 0) {
-      setNinjaScore((s) => s + defeated * 100);
+      const killScore = defeated * 100;
+      const killCoins = defeated * ENEMY_KILL_COINS;
+      const caps = gearCapsRef.current;
+
+      setEnemiesDefeatedCount((ed) => ed + defeated);
+      setCoins((c) => c + killCoins);
+      setTotalCoinsEarned((tc) => tc + killCoins);
+      grantXp(defeated * 50);
+
+      setNinjaScore((prevScore) => {
+        const updatedScore = prevScore + killScore;
+        setHighScore((hs) => Math.max(hs, updatedScore));
+        return updatedScore;
+      });
+
       setBanditsRemaining((prev) => {
         const updated = Math.max(0, prev - defeated);
-        if (updated === 0) {
-          triggerTrickBanner('🎯 СЕКТОР ЗАЧИЩЕН! +500');
-          soundEngine.playDefeat();
-          window.setTimeout(() => {
-            spawnMissionRef.current();
-          }, 2500);
+        if (updated === 0 && prev > 0) {
+          if (missionCompleteTimeoutRef.current) {
+            window.clearTimeout(missionCompleteTimeoutRef.current);
+          }
+          // Brief delay so the final defeated enemy can collapse, dissolve, and drop rooftop loot
+          missionCompleteTimeoutRef.current = window.setTimeout(() => {
+            missionCompleteTimeoutRef.current = null;
+            const missionCoins = MISSION_BASE_COINS;
+            setNinjaScore((s) => {
+              const afterMission = s + 500;
+              setHighScore((hs) => Math.max(hs, afterMission));
+              return afterMission;
+            });
+            setCoins((c) => c + missionCoins);
+            setTotalCoinsEarned((tc) => tc + missionCoins);
+            setMissionsCompleted((mc) => mc + 1);
+            grantXp(150);
+            setLastMissionCoins(missionCoins);
+            setMissionAdClaimed(false);
+            setHealth(maxHealthRef.current);
+            soundEngine.playDefeat();
+            if (document.pointerLockElement) {
+              document.exitPointerLock?.();
+            }
+            setMissionComplete(true);
+          }, 2400);
         }
         return updated;
       });
-      webFluidRef.current = 6;
-      setWebFluid(6);
-      setShurikensCount((c) => Math.min(18, c + 3));
-      setSmokeCount((s) => Math.min(5, s + 1));
+
+      webFluidRef.current = caps.maxWebFluid;
+      setWebFluid(caps.maxWebFluid);
     }
-  }, []);
+  }, [grantXp]);
 
   useEffect(() => {
     const timer = setInterval(() => {
+      const maxFluid = gearCapsRef.current.maxWebFluid;
       setWebFluid((f) => {
-        const next = Math.min(6, f + 1);
+        const next = Math.min(maxFluid, f + 1);
         webFluidRef.current = next;
         return next;
       });
@@ -399,6 +1470,14 @@ export const SpiderGame: React.FC = () => {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+
+    const langT = translations[currentLangRef.current] || translations.ru;
+    const reportLoading = (pct: number, stage: string) => {
+      setLoadingProgress(pct);
+      setLoadingStage(stage);
+      window.PGF?.loading?.(pct, stage);
+    };
+    reportLoading(22, langT.loadingStageSdk);
 
     // --- THREE.JS SCENE SETUP ---
     const scene = new THREE.Scene();
@@ -421,6 +1500,16 @@ export const SpiderGame: React.FC = () => {
     renderer.toneMappingExposure = 1.15;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglLost(true);
+    };
+    const onContextRestored = () => {
+      setWebglLost(false);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     container.appendChild(renderer.domElement);
 
@@ -651,17 +1740,20 @@ export const SpiderGame: React.FC = () => {
     applyGraphicsQuality(graphicsQualityRef.current);
 
     // City
+    reportLoading(48, langT.loadingStageCity);
     const city = new CityGenerator(renderer.capabilities.getMaxAnisotropy());
     cityRef.current = city;
     scene.add(city.cityGroup);
 
     // Shinobi Character & Physics
+    reportLoading(76, langT.loadingStageHero);
     const spawnBuilding = pickSafeRoofBuilding(city.buildings);
     const startY = spawnBuilding ? spawnBuilding.roofY : 40;
     const startX = spawnBuilding ? spawnBuilding.center.x : 0;
     const startZ = spawnBuilding ? spawnBuilding.center.z : 0;
 
     const physics = new SpiderPhysics(new THREE.Vector3(startX, startY, startZ));
+    physics.speedMultiplier = getSpeedMultiplier(skillsRef.current);
     physics.onVaultStart = () => {
       spawnLandingBurst(physics.position, 6, false);
       if (physics.isSprinting) {
@@ -670,8 +1762,11 @@ export const SpiderGame: React.FC = () => {
         );
       }
     };
+    let _bioLandingImpulsedThisFrame = false;
     physics.onLanding = (impactSpeed, type) => {
       spawnLandingBurst(physics.position, impactSpeed, type === 'heavy' || type === 'roll');
+      spiderman.notifyLandingImpact(impactSpeed);
+      _bioLandingImpulsedThisFrame = true;
     };
     physics.onSlideStart = (pos) => {
       spawnLandingBurst(pos, 8, false);
@@ -680,13 +1775,14 @@ export const SpiderGame: React.FC = () => {
 
     const spiderman = new SpidermanCharacter();
     spidermanRef.current = spiderman;
-    spiderman.setSuit(currentSuit);
+    spiderman.setSuit(currentSuitRef.current);
     spiderman.mesh.position.set(startX, startY, startZ);
     spiderman.mesh.rotation.y = Math.PI;
     scene.add(spiderman.mesh);
 
     // Enemies
     const enemies = new EnemiesManager();
+    enemies.damageMultiplier = getDamageMultiplier(skillsRef.current);
     enemiesRef.current = enemies;
     scene.add(enemies.group);
 
@@ -728,24 +1824,30 @@ export const SpiderGame: React.FC = () => {
         type: 'syndicate_ambush' as const,
         titleRu: 'Ликвидация Синдиката «Орочи»',
         titleEn: 'Orochi Syndicate Outpost',
+        titleZh: '肃清“大蛇”辛迪加据点',
         districtsRu: ['Неоновая Башня', 'Сектор Акихабара', 'Квартал Роппонги'],
         districtsEn: ['Neon Tower', 'Akihabara Sector', 'Roppongi District'],
+        districtsZh: ['霓虹高塔', '秋叶原街区', '六本木区域'],
         color: 0xef4444,
       },
       {
         type: 'hostage_rescue' as const,
         titleRu: 'Спасение Связного Информатора',
         titleEn: 'Liaison Informant Extraction',
+        titleZh: '营救暗影联络线人',
         districtsRu: ['Шибуя-Хайтс', 'Финансовый Центр', 'Квартал Гиндза'],
         districtsEn: ['Shibuya Heights', 'Financial Core', 'Ginza Quarter'],
+        districtsZh: ['涩谷高地', '金融核心区', '银座区'],
         color: 0x38bdf8,
       },
       {
         type: 'courier_interception' as const,
         titleRu: 'Перехват Курьера Кибер-Данных',
         titleEn: 'Cyber Data Courier Intercept',
+        titleZh: '拦截赛博数据信使',
         districtsRu: ['Шинджуку-Кросс', 'Верхняя Линия', 'Квартал Чиёда'],
         districtsEn: ['Shinjuku Cross', 'Highline Skyline', 'Chiyoda Quarter'],
+        districtsZh: ['新宿交叉口', '天际高线', '千代田区'],
         color: 0xf59e0b,
       },
     ];
@@ -772,13 +1874,12 @@ export const SpiderGame: React.FC = () => {
       beamMat.color.setHex(mType.color);
       (groundPulseRing.material as THREE.MeshBasicMaterial).color.setHex(mType.color);
 
-      // Clear existing active bandits & tokens
-      enemies.bandits.forEach((b) => {
-        enemies.group.remove(b.mesh);
-        if (b.laserLine) enemies.group.remove(b.laserLine);
-      });
-      enemies.bandits = [];
-      enemies.attackTokenIds = [];
+      // Clear existing active bandits, loot drops, wisps & tokens
+      if (missionCompleteTimeoutRef.current) {
+        window.clearTimeout(missionCompleteTimeoutRef.current);
+        missionCompleteTimeoutRef.current = null;
+      }
+      enemies.clearAll();
       stealthTargetRef.current = null;
       if (stealthPromptVisibleRef.current) {
         stealthPromptVisibleRef.current = false;
@@ -810,15 +1911,20 @@ export const SpiderGame: React.FC = () => {
         type: mType.type,
         titleRu: mType.titleRu,
         titleEn: mType.titleEn,
+        titleZh: mType.titleZh,
         districtRu: mType.districtsRu[districtIdx],
         districtEn: mType.districtsEn[districtIdx],
+        districtZh: mType.districtsZh[districtIdx],
         targetPos,
         totalEnemies: count,
         remainingEnemies: count,
         rewardPoints: 500,
       });
 
-      triggerTrickBanner(`📍 ${currentLang === 'ru' ? mType.titleRu : mType.titleEn}`);
+      const bannerLang = currentLangRef.current;
+      triggerTrickBanner(
+        `📍 ${bannerLang === 'ru' ? mType.titleRu : bannerLang === 'zh' ? mType.titleZh : mType.titleEn}`
+      );
     };
     spawnMissionRef.current = spawnDynamicMission;
     spawnDynamicMission();
@@ -922,6 +2028,18 @@ export const SpiderGame: React.FC = () => {
         if (document.pointerLockElement) {
           document.exitPointerLock?.();
         }
+        if (isDailyOpenRef.current) {
+          setIsDailyOpen(false);
+          return;
+        }
+        if (isShopOpenRef.current) {
+          setIsShopOpen(false);
+          return;
+        }
+        if (screenModeRef.current !== 'playing') {
+          if (isMenuOpenRef.current) setIsMenuOpen(false);
+          return;
+        }
         setIsMenuOpen((v) => {
           const next = !v;
           isMenuOpenRef.current = next;
@@ -929,6 +2047,16 @@ export const SpiderGame: React.FC = () => {
         });
         return;
       }
+      if (e.code === 'KeyI' && screenModeRef.current === 'playing' && !isMenuOpenRef.current && !isDailyOpenRef.current) {
+        e.preventDefault();
+        if (isShopOpenRef.current) {
+          setIsShopOpen(false);
+        } else {
+          openShopModal('bag');
+        }
+        return;
+      }
+      if (isPausedRef.current) return;
       if (e.code === 'Space') e.preventDefault();
 
       switch (e.code) {
@@ -1017,7 +2145,13 @@ export const SpiderGame: React.FC = () => {
 
           // 2. FINISHER OR CONTEXTUAL KATANA STANCE SLASH
           const targetEnemy = enemies.bandits.find(
-            (b) => b.state !== 'KNOCKED_OUT' && b.state !== 'FALLING_OFF_ROOF' && b.position.distanceTo(physics.position) < 4.8 && (b.health < 50 || b.state === 'WEB_WRAPPED' || b.flinchTimer > 0.15)
+            (b) =>
+              b.state !== 'KNOCKED_OUT' &&
+              b.state !== 'DISSOLVING' &&
+              b.state !== 'FALLING_OFF_ROOF' &&
+              Math.abs(b.position.y - physics.position.y) <= 2.0 &&
+              Math.hypot(b.position.x - physics.position.x, b.position.z - physics.position.z) <= 2.65 &&
+              (b.health < 50 || b.state === 'WEB_WRAPPED' || b.flinchTimer > 0.15)
           );
           if (targetEnemy) {
             const aimAngle = Math.atan2(targetEnemy.position.x - physics.position.x, targetEnemy.position.z - physics.position.z);
@@ -1035,13 +2169,19 @@ export const SpiderGame: React.FC = () => {
           } else {
             katanaStanceRef.current = (katanaStanceRef.current + 1) % 3;
             lastKatanaTimeRef.current = Date.now();
-            spiderman.triggerKatanaStance(katanaStanceRef.current);
-            const { hitCount, defeatedCount } = enemies.performKatanaSlash(physics.position, physics.facingAngle, katanaStanceRef.current);
-            registerHit(hitCount, defeatedCount);
-            if (hitCount > 0) {
-              hitStopTimerRef.current = 0.05;
-              triggerCameraShake(0.16, 0.10);
+            const stanceFwd = new THREE.Vector3(Math.sin(physics.facingAngle), 0, Math.cos(physics.facingAngle)).normalize();
+            if (physics.state === 'GROUND') {
+              physics.velocity.addScaledVector(stanceFwd, 3.8);
             }
+            spiderman.triggerKatanaStance(katanaStanceRef.current);
+            pendingStrikeImpactRef.current = {
+              series: 0,
+              strike: katanaStanceRef.current,
+              forward: stanceFwd,
+              forwardImpulse: 0.8,
+              impactAtProgress: 0.48,
+              weapon: activeWeaponRef.current?.type ?? null,
+            };
             const stanceNamesRu = ['⚔️ КРУГОВОЙ ВЗМАХ КАТАНОЙ! (I)', '⚔️ РАССЕЧЕНИЕ В ПРЫЖКЕ! (II)', '🌪️ ВИХРЬ 360° БУРЯ КЛИНКА! (III)'];
             const stanceNamesEn = ['⚔️ HORIZONTAL CIRCULAR SLASH! (I)', '⚔️ LEAPING OVERHEAD CLEAVE! (II)', '🌪️ 360° CYCLONE BLADE WHIRLWIND! (III)'];
             triggerTrickBanner(currentLang === 'ru' ? stanceNamesRu[katanaStanceRef.current] : stanceNamesEn[katanaStanceRef.current]);
@@ -1054,10 +2194,20 @@ export const SpiderGame: React.FC = () => {
           const parried = enemies.triggerParry();
           katanaStanceRef.current = (katanaStanceRef.current + 1) % 3;
           lastKatanaTimeRef.current = Date.now();
+          const counterFwd = new THREE.Vector3(Math.sin(physics.facingAngle), 0, Math.cos(physics.facingAngle)).normalize();
+          if (physics.state === 'GROUND') {
+            physics.velocity.addScaledVector(counterFwd, 4.0);
+          }
           spiderman.triggerKatanaStance(katanaStanceRef.current);
-          const { hitCount, defeatedCount } = enemies.performKatanaSlash(physics.position, physics.facingAngle, katanaStanceRef.current);
-          registerHit(hitCount, defeatedCount);
-          if (parried || hitCount > 0) {
+          pendingStrikeImpactRef.current = {
+            series: 0,
+            strike: katanaStanceRef.current,
+            forward: counterFwd,
+            forwardImpulse: 0.8,
+            impactAtProgress: 0.48,
+            weapon: activeWeaponRef.current?.type ?? null,
+          };
+          if (parried) {
             hitStopTimerRef.current = 0.07;
             triggerCameraShake(0.24, 0.15);
           }
@@ -1071,8 +2221,9 @@ export const SpiderGame: React.FC = () => {
         }
         case 'KeyQ': {
           // SHURIKEN VOLLEY (POSE 9: AIR BACKFLIP FAN / POSE 10: LOW SLANTED WHIP)
-          if (shurikensCount > 0) {
-            setShurikensCount((c) => Math.max(0, c - 1));
+          if (shurikensCountRef.current > 0) {
+            shurikensCountRef.current = Math.max(0, shurikensCountRef.current - 1);
+            setShurikensCount(shurikensCountRef.current);
             const aimAngle = Math.atan2(
               -Math.sin(camAngleRef.current.yaw),
               -Math.cos(camAngleRef.current.yaw)
@@ -1098,8 +2249,9 @@ export const SpiderGame: React.FC = () => {
         }
         case 'KeyR': {
           // SMOKE BOMB THROW
-          if (smokeCount > 0) {
-            setSmokeCount((s) => Math.max(0, s - 1));
+          if (smokeCountRef.current > 0) {
+            smokeCountRef.current = Math.max(0, smokeCountRef.current - 1);
+            setSmokeCount(smokeCountRef.current);
             const shootDir = new THREE.Vector3(
               -Math.sin(camAngleRef.current.yaw),
               Math.tan(-camAngleRef.current.pitch - 0.1),
@@ -1110,6 +2262,18 @@ export const SpiderGame: React.FC = () => {
             triggerTrickBanner('🌫️ SMOKE-SCREEN! BLINDED!');
             combatTimerRef.current = 4.0;
           }
+          break;
+        }
+        case 'Digit1': {
+          handleUseBagItemRef.current('healingElixirs');
+          break;
+        }
+        case 'Digit2': {
+          handleUseBagItemRef.current('armorPlates');
+          break;
+        }
+        case 'Digit3': {
+          handleQuickEquipWeaponRef.current();
           break;
         }
         case 'KeyC': {
@@ -1245,7 +2409,7 @@ export const SpiderGame: React.FC = () => {
       triggerSlowMo(0.32, 0.25);
       cinematicFinisherTimerRef.current = 0.85;
       spawnLandingBurst(target.position, 10, true);
-      triggerTrickBanner(currentLangRef.current === 'ru' ? '🥷 СКРЫТНОЕ УСТРАНЕНИЕ! +250' : '🥷 STEALTH TAKEDOWN! +250');
+      triggerTrickBanner(currentLangRef.current === 'ru' ? '⚔️ СКРЫТНОЕ УСТРАНЕНИЕ! +250' : '⚔️ STEALTH TAKEDOWN! +250');
 
       stealthTargetRef.current = null;
       if (stealthPromptVisibleRef.current) {
@@ -1255,13 +2419,44 @@ export const SpiderGame: React.FC = () => {
     };
 
     const executeGroundKatanaStrike = () => {
+      const equipped = activeWeaponRef.current;
       const aimAngle = Math.atan2(
         -Math.sin(camAngleRef.current.yaw),
         -Math.cos(camAngleRef.current.yaw)
       );
 
-      // Automatic Magnetic Targeting: Soft-lock onto closest living bandit in forward arc
-      const autoTarget = enemies.findNearestTarget(physics.position, aimAngle, 8.5);
+      // TROPHY RIFLE: Fire instant high-velocity tracer round toward crosshair/target!
+      if (equipped?.type === 'rifle') {
+        const camForward = new THREE.Vector3(
+          -Math.sin(camAngleRef.current.yaw) * Math.cos(camAngleRef.current.pitch),
+          -Math.sin(camAngleRef.current.pitch),
+          -Math.cos(camAngleRef.current.yaw) * Math.cos(camAngleRef.current.pitch)
+        ).normalize();
+
+        physics.facingAngle = aimAngle;
+        spiderman.mesh.rotation.y = aimAngle;
+        spiderman.mesh.updateMatrixWorld(true);
+
+        const muzzlePos = new THREE.Vector3();
+        spiderman.getRifleMuzzlePosition(muzzlePos);
+
+        const aimTarget = enemies.findTargetEnemy(physics.position, camForward, 58, 0.78);
+        const shootDir = aimTarget
+          ? aimTarget.position.clone().add(new THREE.Vector3(0, 1.05, 0)).sub(muzzlePos).normalize()
+          : camForward;
+
+        enemies.shootPlayerBullet(muzzlePos, shootDir, (defeated) => {
+          registerHit(1, defeated);
+        });
+        spiderman.triggerRifleShot();
+        triggerCameraShake(0.08, 0.06);
+        combatTimerRef.current = 4.0;
+        consumeActiveWeaponCharge();
+        return;
+      }
+
+      // Automatic Magnetic Targeting: Soft-lock onto closest living bandit in forward arc within realistic step-in range
+      const autoTarget = enemies.findNearestTarget(physics.position, aimAngle, 5.2);
       if (autoTarget) {
         physics.facingAngle = autoTarget.angle;
         spiderman.mesh.rotation.y = autoTarget.angle;
@@ -1270,50 +2465,54 @@ export const SpiderGame: React.FC = () => {
         spiderman.mesh.rotation.y = aimAngle;
       }
 
-      // 5-STRIKE KATANA MASTER COMBAT COMBO (EXPRESSIVE WINDUP & 180° FULL ELBOW EXTENSION)
+      const activeSeries = equipped?.type === 'knuckle' ? 1 : 0;
+
+      // 5-STRIKE COMBO (Katana/Ninjato/Bat or Wushu Knuckles)
       const now = Date.now();
       if (now - lastComboTimeRef.current > 1550) {
-        comboSeriesRef.current = 0;
+        comboSeriesRef.current = activeSeries;
         comboStrikeRef.current = 0;
       } else {
         comboStrikeRef.current += 1;
         if (comboStrikeRef.current >= 5) {
-          comboSeriesRef.current = 0;
+          comboSeriesRef.current = activeSeries;
           comboStrikeRef.current = 0;
         }
       }
       lastComboTimeRef.current = now;
-      comboSeriesRef.current = 0; // Pure Katana Master swordplay
-      const currentSeries = 0;
+      comboSeriesRef.current = activeSeries;
+      const currentSeries = activeSeries;
       const currentStrike = comboStrikeRef.current;
 
-      // Step-in momentum & forward lunge tailored to each strike (using model +Z forward convention)
       const strikeAngle = physics.facingAngle;
       const forward = new THREE.Vector3(Math.sin(strikeAngle), 0, Math.cos(strikeAngle)).normalize();
-      let forwardImpulse = 4.2;
+      let stepImpulse = 4.2;
 
-      // If target is detected, magnetically lunge into optimal melee range
       if (autoTarget && autoTarget.distance > 1.6) {
-        const gap = Math.min(autoTarget.distance - 1.45, 4.8);
-        forwardImpulse = Math.max(forwardImpulse, gap * 4.8);
+        const gap = Math.min(autoTarget.distance - 1.45, 3.6);
+        stepImpulse = Math.max(stepImpulse, Math.min(13.5, gap * 3.8));
       }
 
-      if (currentStrike === 0) forwardImpulse = Math.max(forwardImpulse, 4.5); // Iaijutsu quick-draw step-in
-      else if (currentStrike === 1) forwardImpulse = Math.max(forwardImpulse, 5.0); // Jodan cleave
-      else if (currentStrike === 2) forwardImpulse = Math.max(forwardImpulse, 4.2); // Kesagiri diagonal slice
-      else if (currentStrike === 3) forwardImpulse = Math.max(forwardImpulse, 6.2); // Tsuki piercing piston thrust
-      else if (currentStrike === 4) forwardImpulse = Math.max(forwardImpulse, 5.2); // 360 Cyclone Finisher
+      if (currentStrike === 0) stepImpulse = Math.max(stepImpulse, 4.5);
+      else if (currentStrike === 1) stepImpulse = Math.max(stepImpulse, 4.8);
+      else if (currentStrike === 2) stepImpulse = Math.max(stepImpulse, 4.2);
+      else if (currentStrike === 3) stepImpulse = Math.max(stepImpulse, 5.8);
+      else if (currentStrike === 4) stepImpulse = Math.max(stepImpulse, 4.8);
+
+      if (physics.state === 'GROUND') {
+        physics.velocity.addScaledVector(forward, stepImpulse);
+      }
 
       const strikeDur = currentStrike === 4 ? 0.56 : 0.48;
-      spiderman.triggerComboSeriesStrike(0, currentStrike, strikeDur);
+      spiderman.triggerComboSeriesStrike(currentSeries, currentStrike, strikeDur);
 
-      // Queue simulation-synced impact at the exact frame the elbow locks straight at 180°
       pendingStrikeImpactRef.current = {
         series: currentSeries,
         strike: currentStrike,
         forward,
-        forwardImpulse,
-        impactAtProgress: currentStrike === 4 ? 0.30 : 0.36,
+        forwardImpulse: stepImpulse * 0.2,
+        impactAtProgress: currentStrike === 4 ? 0.46 : 0.50,
+        weapon: equipped?.type ?? null,
       };
 
       const comboNamesRu = [
@@ -1347,7 +2546,7 @@ export const SpiderGame: React.FC = () => {
 
     // --- MOUSE CLICK: ATTACK 1 (LMB) & SMART CONTEXTUAL RMB ---
     const onMouseDown = (e: MouseEvent) => {
-      if (isMenuOpenRef.current) return;
+      if (isPausedRef.current) return;
       if (e.button === 0) {
         // LEFT CLICK: 5-HIT KATANA COMBO OR AERIAL WEB-SLAM
         if (document.pointerLockElement !== container) {
@@ -1450,13 +2649,8 @@ export const SpiderGame: React.FC = () => {
 
             let defeated = 0;
             if (targetEnemy.health <= 0) {
-              targetEnemy.health = 0;
-              targetEnemy.state = 'KNOCKED_OUT';
-              targetEnemy.knockoutTimer = 0;
               defeated = 1;
-              soundEngine.playDefeat();
-              targetEnemy.healthBarMesh.visible = false;
-              if (targetEnemy.laserLine) targetEnemy.laserLine.visible = false;
+              enemies.markBanditDefeated(targetEnemy, 0, true);
             }
             registerHit(1, defeated);
           });
@@ -1473,7 +2667,7 @@ export const SpiderGame: React.FC = () => {
           physics.facingAngle = aimAngle;
           spiderman.mesh.rotation.y = aimAngle;
           physics.startZipToTarget(zipTarget, () => {
-            const { hitCount, defeatedCount } = enemies.hitBanditAtPosition(zipTarget.point, 4.5, 30);
+            const { hitCount, defeatedCount } = enemies.hitBanditAtPosition(zipTarget.point, 2.6, 30);
             registerHit(hitCount, defeatedCount);
           });
           spiderman.triggerWebPellet();
@@ -1607,6 +2801,21 @@ export const SpiderGame: React.FC = () => {
     const _targetCamPos = new THREE.Vector3();
     const _tmpVec = new THREE.Vector3();
     const _zForward = new THREE.Vector3(0, 0, 1);
+    const _bioLookTarget = new THREE.Vector3();
+    const _bioLookDir = new THREE.Vector3();
+    const _bioCtx: NinjaBiomechanicsContext = {
+      worldPos: physics.position,
+      facingAngle: physics.facingAngle,
+      leftFootGroundOffset: 0,
+      rightFootGroundOffset: 0,
+      lookTargetWorld: null,
+      grappleAnchorWorld: null,
+      verticalVelocity: 0,
+      yawVelocity: 0,
+    };
+    let _bioPrevState = physics.state;
+    let _bioPrevVelY = 0;
+    let _bioPrevFacing = physics.facingAngle;
 
     const animate = () => {
       animFrameId = requestAnimationFrame(animate);
@@ -1763,8 +2972,13 @@ export const SpiderGame: React.FC = () => {
           physics.position,
           physics.facingAngle,
           imp.series,
-          imp.strike
+          imp.strike,
+          imp.weapon ?? null
         );
+
+        if (imp.weapon && (hitCount > 0 || blockedCount > 0)) {
+          consumeActiveWeaponCharge();
+        }
 
         if (hitCount > 0) {
           const isFinisher = imp.strike === 4;
@@ -1793,7 +3007,7 @@ export const SpiderGame: React.FC = () => {
       }
 
       const nearestActiveEnemy = enemies.bandits.find(
-        (b) => b.state !== 'KNOCKED_OUT' && b.position.distanceTo(physics.position) < 18
+        (b) => b.state !== 'KNOCKED_OUT' && b.state !== 'DISSOLVING' && b.position.distanceTo(physics.position) < 18
       );
       const isAttacking = spiderman.isAttacking();
       // When no active enemies remain nearby and player is not attacking, smoothly ease into upright idle within 0.3s
@@ -1802,20 +3016,28 @@ export const SpiderGame: React.FC = () => {
       }
       const isInCombat = !!nearestActiveEnemy || combatTimerRef.current > 0;
 
-      if (!isMenuOpenRef.current) {
+      if (!isPausedRef.current) {
         inputRef.current.isInCombat = isInCombat;
         inputRef.current.isAttacking = isAttacking;
         physics.update(dt, inputRef.current, camAngleRef.current.yaw, city);
+        if (!_bioLandingImpulsedThisFrame && _bioPrevState !== 'GROUND' && physics.state === 'GROUND' && _bioPrevVelY < -2.2) {
+          spiderman.notifyLandingImpact(Math.abs(_bioPrevVelY));
+        }
+        _bioLandingImpulsedThisFrame = false;
         city.update(dt);
+        const pickedWorldCoins = city.updateCoins(dt, physics.position);
+        if (pickedWorldCoins > 0) {
+          collectWorldCoinsRef.current(pickedWorldCoins);
+        }
       }
 
       // Dynamic stunt banners (100% Shinobi branding)
-      if (physics.isPointLaunching && trickBadge !== '⚡ KAGINAWA BOOST +100') {
+      if (physics.isPointLaunching && trickBadgeRef.current !== '⚡ KAGINAWA BOOST +100') {
         triggerTrickBanner('⚡ KAGINAWA BOOST +100');
       } else if (physics.isDiving) {
         const diveText = currentLangRef.current === 'ru' ? '🦅 ПИКЕ СОКОЛА' : '🦅 HAYABUSA DIVE';
-        if (trickBadge !== diveText) triggerTrickBanner(diveText);
-      } else if (physics.isAirTricking && trickBadge !== '🌪️ SHADOW FLIP +50') {
+        if (trickBadgeRef.current !== diveText) triggerTrickBanner(diveText);
+      } else if (physics.isAirTricking && trickBadgeRef.current !== '🌪️ SHADOW FLIP +50') {
         triggerTrickBanner('🌪️ SHADOW FLIP +50');
       }
 
@@ -1865,6 +3087,59 @@ export const SpiderGame: React.FC = () => {
       );
       const totalSpeed = physics.velocity.length();
 
+      // Populate Zero-GC Biomechanics IK Context (foot grounding probes, gaze target, angular velocity)
+      let yawDelta = physics.facingAngle - _bioPrevFacing;
+      while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+      while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+      const yawVel = dt > 0.0005 ? yawDelta / dt : 0;
+      _bioPrevFacing = physics.facingAngle;
+      _bioPrevState = physics.state;
+      _bioPrevVelY = physics.velocity.y;
+
+      if (physics.state === 'GROUND') {
+        const cosF = Math.cos(spiderman.mesh.rotation.y);
+        const sinF = Math.sin(spiderman.mesh.rotation.y);
+        const lSurfY = city.sampleSurfaceHeight(
+          physics.position.x + cosF * 0.14,
+          physics.position.z - sinF * 0.14,
+          physics.position.y
+        );
+        const rSurfY = city.sampleSurfaceHeight(
+          physics.position.x - cosF * 0.14,
+          physics.position.z + sinF * 0.14,
+          physics.position.y
+        );
+        _bioCtx.leftFootGroundOffset = THREE.MathUtils.clamp(lSurfY - physics.position.y, -0.34, 0.34);
+        _bioCtx.rightFootGroundOffset = THREE.MathUtils.clamp(rSurfY - physics.position.y, -0.34, 0.34);
+      } else {
+        _bioCtx.leftFootGroundOffset = 0;
+        _bioCtx.rightFootGroundOffset = 0;
+      }
+
+      if (nearestActiveEnemy && nearestActiveEnemy.position.distanceTo(physics.position) < 14) {
+        _bioLookTarget.copy(nearestActiveEnemy.position);
+        _bioLookTarget.y += 1.45;
+        _bioCtx.lookTargetWorld = _bioLookTarget;
+      } else if (physics.state === 'SWINGING' && physics.activeAnchor) {
+        _bioCtx.lookTargetWorld = physics.activeAnchor.point;
+      } else {
+        _bioLookDir
+          .set(
+            -Math.sin(camAngleRef.current.yaw),
+            Math.sin(camAngleRef.current.pitch) * 0.35,
+            -Math.cos(camAngleRef.current.yaw)
+          )
+          .normalize();
+        _bioLookTarget.copy(physics.position).addScaledVector(_bioLookDir, 12);
+        _bioLookTarget.y += 1.5;
+        _bioCtx.lookTargetWorld = _bioLookTarget;
+      }
+
+      _bioCtx.facingAngle = spiderman.mesh.rotation.y;
+      _bioCtx.grappleAnchorWorld = physics.state === 'SWINGING' && physics.activeAnchor ? physics.activeAnchor.point : null;
+      _bioCtx.verticalVelocity = physics.velocity.y;
+      _bioCtx.yawVelocity = yawVel;
+
       spiderman.update(
         dt,
         physics.state,
@@ -1886,7 +3161,8 @@ export const SpiderGame: React.FC = () => {
         enemies.isParrying,
         physics.isSkidTurning,
         physics.skidTurnSign,
-        physics.accelForwardLean
+        physics.accelForwardLean,
+        _bioCtx
       );
 
       // Animate 3D Mission Laser Beacon
@@ -2096,8 +3372,10 @@ export const SpiderGame: React.FC = () => {
         r.mat.opacity = ratio * 0.68;
       }
 
-      // UPDATE BANDITS & COMBAT
-      if (!isMenuOpenRef.current) {
+      // UPDATE BANDITS, LOOT DROPS & COMBAT
+      if (!isPausedRef.current) {
+        enemies.damageMultiplier = getDamageMultiplier(skillsRef.current);
+
         enemies.update(
           dt,
           physics.position,
@@ -2110,7 +3388,16 @@ export const SpiderGame: React.FC = () => {
           },
           (damage) => {
             if (physics.isDodging) return;
-            setHealth((h) => Math.max(0, h - damage));
+            let remaining = damage;
+            if (playerArmorRef.current > 0) {
+              const absorbed = Math.min(playerArmorRef.current, remaining);
+              playerArmorRef.current = Math.max(0, playerArmorRef.current - absorbed);
+              setPlayerArmor(playerArmorRef.current);
+              remaining -= absorbed;
+            }
+            if (remaining > 0) {
+              setHealth((h) => Math.max(0, h - remaining));
+            }
             combatTimerRef.current = 4.0;
           },
           city.obstacles,
@@ -2118,6 +3405,9 @@ export const SpiderGame: React.FC = () => {
           () => {
             registerHit(1, 1);
             triggerTrickBanner(translations[currentLangRef.current].rooftopKnockoffBanner);
+          },
+          (loot) => {
+            collectLootDropRef.current(loot);
           }
         );
       }
@@ -2134,6 +3424,9 @@ export const SpiderGame: React.FC = () => {
       }
 
       // SILKY-SMOOTH CAMERA ROTATION DAMPING & FINISHER LOW-ANGLE CINEMATIC
+      if (screenModeRef.current === 'title') {
+        targetCamAngleRef.current.yaw += rawDt * 0.14;
+      }
       if (cinematicFinisherTimerRef.current > 0) {
         cinematicFinisherTimerRef.current -= dt;
         // Dramatic Low Camera: Camera drops low near rooftop looking up at hero
@@ -2362,7 +3655,7 @@ export const SpiderGame: React.FC = () => {
 
           // Render live bandit blips
           for (const b of enemies.bandits) {
-            if (b.state === 'KNOCKED_OUT') continue;
+            if (b.state === 'KNOCKED_OUT' || b.state === 'DISSOLVING') continue;
 
             const dx = b.position.x - px;
             const dz = b.position.z - pz;
@@ -2474,7 +3767,20 @@ export const SpiderGame: React.FC = () => {
 
     animFrameId = requestAnimationFrame(animate);
 
+    // Complete Preloader Splash -> Title Start Menu over Live 3D City
+    reportLoading(100, langT.loadingStageReady);
+    window.PGF?.ready?.();
+    const fadeTimer = window.setTimeout(() => {
+      setIsLoadingFading(true);
+      setScreenMode((prev) => (prev === 'loading' ? 'title' : prev));
+    }, 650);
+    const unmountSplashTimer = window.setTimeout(() => {
+      setShowLoadingOverlay(false);
+    }, 980);
+
     return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(unmountSplashTimer);
       cancelAnimationFrame(animFrameId);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -2485,6 +3791,12 @@ export const SpiderGame: React.FC = () => {
       document.removeEventListener('pointerlockchange', onPointerLockChange);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+      if (missionCompleteTimeoutRef.current) {
+        window.clearTimeout(missionCompleteTimeoutRef.current);
+        missionCompleteTimeoutRef.current = null;
+      }
       envRT?.dispose();
       pmremGen?.dispose();
       dustBurstGeom.dispose();
@@ -2498,8 +3810,27 @@ export const SpiderGame: React.FC = () => {
     };
   }, [registerHit]);
 
+  const startNextRaid = () => {
+    if (missionCompleteTimeoutRef.current) {
+      window.clearTimeout(missionCompleteTimeoutRef.current);
+      missionCompleteTimeoutRef.current = null;
+    }
+    setMissionComplete(false);
+    setHealth(maxHealthRef.current);
+    playerArmorRef.current = 0;
+    setPlayerArmor(0);
+    setWebFluid(gearCapsRef.current.maxWebFluid);
+    webFluidRef.current = gearCapsRef.current.maxWebFluid;
+    cityRef.current?.respawnCoins();
+    spawnMissionRef.current();
+  };
+
   const resetHeroPosition = () => {
     if (physicsRef.current && cityRef.current) {
+      if (missionCompleteTimeoutRef.current) {
+        window.clearTimeout(missionCompleteTimeoutRef.current);
+        missionCompleteTimeoutRef.current = null;
+      }
       const b = pickSafeRoofBuilding(cityRef.current.buildings) || cityRef.current.buildings[0];
       physicsRef.current.position.set(b.center.x, b.roofY, b.center.z);
       physicsRef.current.prevPosition.set(b.center.x, b.roofY, b.center.z);
@@ -2515,8 +3846,11 @@ export const SpiderGame: React.FC = () => {
         spidermanRef.current.mesh.position.set(b.center.x, b.roofY, b.center.z);
         spidermanRef.current.mesh.rotation.y = Math.PI;
       }
-      setHealth(100);
-      setWebFluid(6);
+      setHealth(maxHealthRef.current);
+      playerArmorRef.current = 0;
+      setPlayerArmor(0);
+      setWebFluid(gearCapsRef.current.maxWebFluid);
+      webFluidRef.current = gearCapsRef.current.maxWebFluid;
       setIsMenuOpen(false);
     }
   };
@@ -2549,15 +3883,15 @@ export const SpiderGame: React.FC = () => {
       <div
         ref={containerRef}
         className="absolute inset-0 cursor-crosshair z-0"
-        title={currentLang === 'ru' ? 'Кликните для захвата камеры' : 'Click to aim & grapple'}
+        title={t.pointerLockTip}
       />
 
       {/* Shinobi Instinct Danger Halo Visual Ripple */}
       {spiderSenseActive && (
         <div className="absolute inset-0 pointer-events-none z-10 flex items-center justify-center">
-          <div className="w-64 h-64 border-2 border-yellow-400 rounded-full animate-ping opacity-75" />
-          <div className="absolute top-20 bg-black/85 backdrop-blur-md text-amber-300 font-comic text-lg px-4 py-1 rounded-xl shadow-xl border border-amber-400/40 tracking-wider animate-bounce flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-red-500 animate-spin" />
+          <div className="w-64 h-64 border-2 border-cyan-400 rounded-full animate-ping opacity-75" />
+          <div className="absolute top-20 bg-[#070b16]/90 backdrop-blur-md text-amber-300 font-shinobi text-base sm:text-lg px-4 py-1.5 shinobi-bevel-sm shadow-xl border border-amber-400/45 tracking-wider animate-bounce flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-rose-400 animate-spin" />
             {t.spiderSenseAlert}
           </div>
         </div>
@@ -2573,7 +3907,7 @@ export const SpiderGame: React.FC = () => {
 
       {/* F1 Performance & Physics Telemetry Overlay */}
       {showTelemetry && (
-        <div className="absolute bottom-24 left-3 z-30 pointer-events-none bg-slate-950/90 backdrop-blur-xl border border-cyan-500/35 rounded-xl px-3 py-2 text-[11px] font-mono text-slate-200 shadow-2xl min-w-[235px]">
+        <div className="absolute bottom-24 left-3 z-30 pointer-events-none bg-[#070b16]/92 backdrop-blur-xl border border-cyan-500/35 shinobi-bevel-sm px-3 py-2 text-[11px] font-mono text-slate-200 shadow-2xl min-w-[235px]">
           <div className="flex items-center justify-between border-b border-white/10 pb-1 mb-1.5">
             <span className="flex items-center gap-1.5 text-cyan-400 font-bold tracking-wider">
               <Activity className="w-3.5 h-3.5" />
@@ -2583,7 +3917,7 @@ export const SpiderGame: React.FC = () => {
           </div>
           <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
             <span className="text-slate-400">FPS / FRAME:</span>
-            <span className={`text-right font-bold ${telemetry.fps >= 50 ? 'text-emerald-400' : telemetry.fps >= 30 ? 'text-amber-400' : 'text-red-400'}`}>
+            <span className={`text-right font-bold ${telemetry.fps >= 50 ? 'text-emerald-400' : telemetry.fps >= 30 ? 'text-amber-400' : 'text-rose-400'}`}>
               {telemetry.fps} ({telemetry.frameMs}ms)
             </span>
             <span className="text-slate-400">SPEED:</span>
@@ -2603,7 +3937,7 @@ export const SpiderGame: React.FC = () => {
               {telemetry.drawCalls} / {Math.round(telemetry.triangles / 1000)}k
             </span>
             <span className="text-slate-400">PRESET:</span>
-            <span className="text-right text-purple-300 uppercase font-bold">{graphicsQuality}</span>
+            <span className="text-right text-cyan-300 uppercase font-bold">{graphicsQuality}</span>
           </div>
         </div>
       )}
@@ -2611,41 +3945,41 @@ export const SpiderGame: React.FC = () => {
       {/* Acrobatic Parkour Stunt & Trick Banner */}
       {trickBadge && (
         <div className="absolute top-20 left-1/2 -translate-x-1/2 z-20 pointer-events-none animate-bounce">
-          <div className="bg-gradient-to-r from-amber-500/90 via-red-600/95 to-amber-500/90 text-white font-comic text-xl px-5 py-1.5 rounded-2xl shadow-2xl border-2 border-yellow-300 tracking-wider flex items-center gap-2 backdrop-blur-md">
-            <Zap className="w-5 h-5 text-yellow-300 animate-spin" />
+          <div className="bg-[#070b16]/92 text-cyan-200 font-shinobi font-bold text-base sm:text-lg px-5 py-1.5 shinobi-bevel shadow-[0_0_25px_rgba(6,182,212,0.35)] border border-cyan-400/60 tracking-wider flex items-center gap-2 backdrop-blur-md">
+            <Zap className="w-4 h-4 text-amber-300 animate-spin" />
             <span>{trickBadge}</span>
           </div>
         </div>
       )}
 
       {/* Minimalist Micro Reticle */}
-      <div className="absolute inset-0 pointer-events-none z-10 flex items-center justify-center">
-        <div className="relative flex items-center justify-center opacity-60">
-          <Crosshair className="w-5 h-5 text-white/80 stroke-[1.5]" />
-          <div className="absolute w-1 h-1 bg-red-500 rounded-full" />
+      {screenMode === 'playing' && (
+        <div className="absolute inset-0 pointer-events-none z-10 flex items-center justify-center">
+          <div className="relative flex items-center justify-center opacity-65">
+            <Crosshair className="w-5 h-5 text-cyan-200/80 stroke-[1.5]" />
+            <div className="absolute w-1 h-1 bg-cyan-400 rounded-full" />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Stealth Takedown Context Prompt */}
       {stealthPromptVisible && (
         <div className="absolute top-[56%] left-1/2 -translate-x-1/2 z-20 pointer-events-none">
-          <div className="bg-slate-950/90 backdrop-blur-xl border border-emerald-400/60 text-emerald-300 font-bold text-xs tracking-wider px-3.5 py-1.5 rounded-xl shadow-2xl flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+          <div className="bg-[#070b16]/92 backdrop-blur-xl border border-emerald-400/60 text-emerald-300 font-bold text-xs tracking-wider px-3.5 py-1.5 shinobi-bevel-sm shadow-2xl flex items-center gap-2">
             <span>{t.stealthTakedownPrompt}</span>
           </div>
         </div>
       )}
 
-      {/* TOP-LEFT: LUXURY COMPACT HERO BADGE */}
+      {/* TOP-LEFT: CYBER-SHINOBI HERO BADGE */}
+      {screenMode === 'playing' && (
       <div className="absolute top-3 left-3 z-20 flex flex-col gap-1.5 pointer-events-auto">
-        <div className="flex items-center gap-2.5 bg-black/75 backdrop-blur-2xl border border-white/10 rounded-xl px-3 py-2 shadow-2xl text-white min-w-[210px]">
-          <div className="relative w-9 h-9 rounded-lg bg-gradient-to-br from-red-600 via-slate-900 to-amber-500 flex items-center justify-center border border-white/20 shadow-inner overflow-hidden shrink-0">
-            <span className="font-comic text-xl text-white">🥷</span>
-          </div>
+        <div className="flex items-center gap-2.5 bg-[#070b16]/85 backdrop-blur-2xl border border-cyan-500/25 shinobi-bevel-sm px-3 py-2 shadow-2xl text-white min-w-[235px]">
+          <ShinobiCrest size="sm" />
 
           <div className="flex-1 flex flex-col gap-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-comic tracking-wide text-red-400 text-sm">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-shinobi font-bold tracking-wide text-cyan-300 text-xs sm:text-sm whitespace-nowrap">
                 {currentSuit === 'shadow'
                   ? 'SHADOW'
                   : currentSuit === 'ronin'
@@ -2656,30 +3990,51 @@ export const SpiderGame: React.FC = () => {
                   ? 'ONI DEMON'
                   : 'NEON'}
               </span>
-              <span className="font-mono text-[11px] text-slate-300">
-                {health}%
+              <span className="font-mono text-[10px] font-bold text-amber-300 tabular-nums whitespace-nowrap shrink-0">
+                LV.{playerLevel}
+              </span>
+              <span className="font-mono text-[11px] text-slate-300 tabular-nums whitespace-nowrap shrink-0">
+                {health}/{maxHealth}
               </span>
             </div>
 
             <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-200 ${
-                  health > 50
+                  health / maxHealth > 0.5
                     ? 'bg-emerald-400'
-                    : health > 20
+                    : health / maxHealth > 0.2
                     ? 'bg-amber-400'
                     : 'bg-red-500'
                 }`}
-                style={{ width: `${health}%` }}
+                style={{ width: `${Math.min(100, Math.max(0, Math.round((health / maxHealth) * 100)))}%` }}
               />
             </div>
+
+            {playerArmor > 0 && (
+              <div className="flex flex-col gap-0.5 mt-0.5">
+                <div className="flex items-center justify-between text-[9px] font-bold text-sky-300">
+                  <span className="flex items-center gap-1 tracking-wider uppercase">
+                    <Shield className="w-2.5 h-2.5 text-sky-400" />
+                    {t.armorLabel}
+                  </span>
+                  <span className="font-mono tabular-nums">{playerArmor}/100</span>
+                </div>
+                <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-sky-400 transition-all duration-200"
+                    style={{ width: `${Math.min(100, Math.max(0, playerArmor))}%` }}
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center justify-between mt-0.5">
               <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider">
                 {t.webFluid}
               </span>
               <div className="flex items-center gap-0.5">
-                {[...Array(6)].map((_, i) => (
+                {[...Array(gearCaps.maxWebFluid)].map((_, i) => (
                   <div
                     key={i}
                     className={`w-2 h-1.5 rounded-xs transition-colors ${
@@ -2694,12 +4049,47 @@ export const SpiderGame: React.FC = () => {
           </div>
         </div>
 
-        {/* Dynamic Combo Pill */}
+        {activeWeapon && (
+          <div className="flex items-center justify-between gap-2 bg-[#0b1326]/90 backdrop-blur-md border border-cyan-400/50 shinobi-bevel-sm px-2.5 py-1 text-[11px] text-cyan-100 shadow-lg">
+            <span className="flex items-center gap-1.5 font-bold tracking-wide whitespace-nowrap">
+              <Sword className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              {getWeaponTitle(activeWeapon.type, t)}
+            </span>
+            <span className="font-mono text-amber-300 font-bold tabular-nums">
+              {activeWeapon.charges}/{activeWeapon.maxCharges}
+            </span>
+          </div>
+        )}
+
+        {/* Coins, Score & Record Strip */}
+        <div className="flex items-center justify-between gap-2 bg-black/80 backdrop-blur-md border border-white/10 rounded-xl px-2.5 py-1.5 text-[11px] font-mono shadow-lg">
+          <button
+            type="button"
+            onClick={() => openShopModal('treasury')}
+            className="flex items-center gap-1 text-amber-300 hover:text-amber-200 font-bold tabular-nums whitespace-nowrap shrink-0"
+            title={t.shop}
+          >
+            <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>{coins.toLocaleString()}</span>
+          </button>
+          <div className="w-[1px] h-3 bg-white/15" />
+          <div className="flex items-center gap-1 text-slate-200 tabular-nums whitespace-nowrap shrink-0" title={t.score}>
+            <Award className="w-3 h-3 text-cyan-400 shrink-0" />
+            <span>{ninjaScore.toLocaleString()}</span>
+          </div>
+          <div className="w-[1px] h-3 bg-white/15" />
+          <div className="flex items-center gap-1 text-emerald-300 tabular-nums whitespace-nowrap shrink-0" title={t.record}>
+            <Trophy className="w-3 h-3 text-emerald-400 shrink-0" />
+            <span>{Math.max(highScore, ninjaScore).toLocaleString()}</span>
+          </div>
+        </div>
+
+        {/* Dynamic Combo Banner */}
         {combo > 0 && (
-          <div className="bg-black/80 backdrop-blur-md border border-amber-400/40 text-amber-300 font-comic px-3 py-1 rounded-lg shadow-lg flex items-center justify-between">
+          <div className="bg-[#070b16]/85 backdrop-blur-md border border-amber-400/45 text-amber-300 font-shinobi font-bold px-3 py-1 shinobi-bevel-sm shadow-lg flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" />
-              <span className="text-sm tracking-wider">
+              <span className="text-sm tracking-wider tabular-nums">
                 {combo}x COMBO
               </span>
             </div>
@@ -2710,68 +4100,166 @@ export const SpiderGame: React.FC = () => {
         )}
 
         {/* Ninja Arsenal & Gear Quick Status */}
-        <div className="flex items-center gap-1.5 bg-black/75 backdrop-blur-md border border-white/10 rounded-lg px-2.5 py-1 text-[11px] shadow-lg">
-          <div className="flex items-center gap-1 text-slate-300" title="Залп сюрикенов (Q)">
-            <kbd className="px-1 py-0.2 bg-white/10 rounded text-[9px] font-mono text-cyan-400 font-bold">Q</kbd>
+        <div className="flex items-center gap-1.5 bg-[#070b16]/82 backdrop-blur-md border border-cyan-500/20 shinobi-bevel-sm px-2.5 py-1 text-[11px] shadow-lg">
+          <div className="flex items-center gap-1 text-slate-300 tabular-nums" title="Q">
+            <kbd className="px-1 py-0.2 bg-white/10 text-[9px] font-mono text-cyan-400 font-bold">Q</kbd>
             <span>🗡️ {shurikensCount}</span>
           </div>
           <div className="w-[1px] h-3 bg-white/15" />
-          <div className="flex items-center gap-1 text-slate-300" title="Дымовая бомба (R)">
-            <kbd className="px-1 py-0.2 bg-white/10 rounded text-[9px] font-mono text-emerald-400 font-bold">R</kbd>
+          <div className="flex items-center gap-1 text-slate-300 tabular-nums" title="R">
+            <kbd className="px-1 py-0.2 bg-white/10 text-[9px] font-mono text-emerald-400 font-bold">R</kbd>
             <span>🌫️ {smokeCount}</span>
           </div>
           <div className="w-[1px] h-3 bg-white/15" />
-          <div className="flex items-center gap-1 text-slate-300" title="Парирование катаной (V / F)">
-            <kbd className="px-1 py-0.2 bg-white/10 rounded text-[9px] font-mono text-amber-400 font-bold">V</kbd>
+          <div className="flex items-center gap-1 text-slate-300" title="V / F">
+            <kbd className="px-1 py-0.2 bg-white/10 text-[9px] font-mono text-amber-400 font-bold">V</kbd>
             <span className="text-[10px] text-amber-300 font-semibold">⚔️ PARRY</span>
           </div>
+        </div>
+
+        {/* Shinobi Bag Quick-Use Slots (1-3) + Open Bag (I) */}
+        <div className="flex items-center gap-1 bg-[#070b16]/82 backdrop-blur-md border border-cyan-500/20 shinobi-bevel-sm px-2 py-1 text-[11px] shadow-lg">
+          <button
+            type="button"
+            onClick={() => handleUseBagItem('healingElixirs')}
+            disabled={bag.healingElixirs <= 0}
+            className={`flex items-center gap-1 px-1.5 py-0.5 shinobi-bevel-sm transition-colors tabular-nums cursor-pointer ${
+              bag.healingElixirs > 0 ? 'text-emerald-300 hover:bg-white/10' : 'text-slate-500 cursor-default'
+            }`}
+            title={`1 · ${t.bagHealTitle}`}
+          >
+            <kbd className="px-1 bg-white/10 text-[9px] font-mono text-emerald-400 font-bold">1</kbd>
+            <Heart className="w-3 h-3 shrink-0" />
+            <span className="font-mono font-bold">{bag.healingElixirs}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleUseBagItem('armorPlates')}
+            disabled={bag.armorPlates <= 0}
+            className={`flex items-center gap-1 px-1.5 py-0.5 shinobi-bevel-sm transition-colors tabular-nums cursor-pointer ${
+              bag.armorPlates > 0 ? 'text-sky-300 hover:bg-white/10' : 'text-slate-500 cursor-default'
+            }`}
+            title={`2 · ${t.bagArmorTitle}`}
+          >
+            <kbd className="px-1 bg-white/10 text-[9px] font-mono text-sky-400 font-bold">2</kbd>
+            <Shield className="w-3 h-3 shrink-0" />
+            <span className="font-mono font-bold">{bag.armorPlates}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleQuickEquipWeapon()}
+            disabled={bag.bats + bag.ninjatos + bag.rifles + bag.knuckles <= 0 && !activeWeapon}
+            className={`flex items-center gap-1 px-1.5 py-0.5 shinobi-bevel-sm transition-colors tabular-nums cursor-pointer ${
+              bag.bats + bag.ninjatos + bag.rifles + bag.knuckles > 0 || activeWeapon
+                ? 'text-amber-300 hover:bg-white/10'
+                : 'text-slate-500 cursor-default'
+            }`}
+            title={`3 · ${t.bagWeaponsSection}`}
+          >
+            <kbd className="px-1 bg-white/10 text-[9px] font-mono text-amber-400 font-bold">3</kbd>
+            <Sword className="w-3 h-3 shrink-0" />
+            <span className="font-mono font-bold">
+              {bag.bats + bag.ninjatos + bag.rifles + bag.knuckles}
+            </span>
+          </button>
+
           <div className="w-[1px] h-3 bg-white/15" />
-          <div className="flex items-center gap-1 text-amber-400 font-mono font-bold" title="Очки чести ниндзя">
-            <Award className="w-3 h-3 text-amber-400" />
-            <span>{ninjaScore}</span>
-          </div>
+
+          <button
+            type="button"
+            onClick={() => openShopModal('bag')}
+            className="flex items-center gap-1 px-1.5 py-0.5 shinobi-bevel-sm text-cyan-300 hover:bg-white/10 transition-colors tabular-nums whitespace-nowrap shrink-0 cursor-pointer"
+            title={`I · ${t.tabBag}`}
+          >
+            <kbd className="px-1 bg-white/10 text-[9px] font-mono text-cyan-400 font-bold">I</kbd>
+            <Backpack className="w-3 h-3 shrink-0" />
+            <span className="font-mono font-bold">
+              {bag.bats +
+                bag.ninjatos +
+                bag.rifles +
+                bag.knuckles +
+                bag.healingElixirs +
+                bag.armorPlates +
+                bag.spareShurikens +
+                bag.spareSmokeBombs}
+            </span>
+          </button>
         </div>
 
         {/* Dynamic Procedural City Mission Tracker Card */}
         {currentMission && (
-          <div className="bg-black/85 backdrop-blur-2xl border border-red-500/35 rounded-xl p-2.5 shadow-2xl text-white max-w-[230px] flex flex-col gap-1 transition-all">
-            <div className="flex items-center justify-between text-[11px] font-bold">
-              <span className="text-red-400 tracking-wider uppercase flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-ping inline-block" />
-                {currentLang === 'ru' ? currentMission.districtRu : currentMission.districtEn}
+          <div className="bg-[#070b16]/88 backdrop-blur-2xl border border-cyan-500/35 shinobi-bevel-sm p-2.5 shadow-2xl text-white max-w-[235px] flex flex-col gap-1 transition-all">
+            <div className="flex items-center justify-between text-[11px] font-bold gap-1">
+              <span className="text-cyan-300 tracking-wider uppercase flex items-center gap-1.5 truncate">
+                <Target className="w-3 h-3 text-cyan-400 shrink-0" />
+                {currentLang === 'ru'
+                  ? currentMission.districtRu
+                  : currentLang === 'zh'
+                  ? currentMission.districtZh
+                  : currentMission.districtEn}
               </span>
-              <span className="text-amber-400 font-mono text-[10px] bg-amber-950/60 border border-amber-500/30 px-1.5 py-0.2 rounded">
+              <span className="text-amber-300 font-mono text-[10px] tabular-nums whitespace-nowrap shrink-0">
                 {missionDistance !== null ? `${missionDistance}m` : '0m'}
               </span>
             </div>
 
             <div className="text-xs font-bold text-slate-100 leading-tight">
-              {currentLang === 'ru' ? currentMission.titleRu : currentMission.titleEn}
+              {currentLang === 'ru'
+                ? currentMission.titleRu
+                : currentLang === 'zh'
+                ? currentMission.titleZh
+                : currentMission.titleEn}
             </div>
 
             <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-white/10">
               <span className="flex items-center gap-1">
-                <Target className="w-3 h-3 text-red-400" />
-                {currentLang === 'ru' ? 'Цели:' : 'Targets:'}
+                {t.enemies}:
               </span>
-              <span className="font-mono font-bold text-red-400">
+              <span className="font-mono font-bold text-rose-400 tabular-nums">
                 {banditsRemaining} / {currentMission.totalEnemies}
               </span>
             </div>
           </div>
         )}
       </div>
+      )}
 
-      {/* TOP-RIGHT: LUXURY COMPACT BAR & MICRO RADAR */}
+      {/* TOP-RIGHT: CYBER-SHINOBI BAR & MICRO RADAR */}
+      {screenMode === 'playing' && (
       <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-1.5 pointer-events-auto">
-        <div className="flex items-center gap-1 bg-black/75 backdrop-blur-2xl border border-white/10 rounded-xl p-1 shadow-2xl">
+        <div className="flex items-center gap-1 bg-[#070b16]/85 backdrop-blur-2xl border border-cyan-500/25 shinobi-bevel-sm p-1 shadow-2xl">
+          <button
+            type="button"
+            onClick={() => openShopModal('armors')}
+            className="flex items-center gap-1 px-2.5 py-1 bg-amber-400 hover:bg-amber-300 text-slate-950 shinobi-bevel-sm transition-colors font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+            title={t.shop}
+          >
+            <Gem className="w-3.5 h-3.5" />
+            <span data-pgf="shop">{t.shop}</span>
+          </button>
+
           <button
             onClick={() => setIsMenuOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1 bg-red-600 hover:bg-red-500 text-white rounded-lg transition-colors font-bold text-xs"
-            title="Меню (Esc)"
+            className="flex items-center gap-1 px-2.5 py-1 bg-cyan-400 hover:bg-cyan-300 text-slate-950 shinobi-bevel-sm transition-colors font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+            title="Esc"
           >
             <Menu className="w-3.5 h-3.5" />
-            <span>{t.menu}</span>
+            <span data-pgf="pause">{t.menu}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleMusicMuted}
+            className={`p-1.5 shinobi-bevel-sm transition-colors cursor-pointer ${
+              !musicMuted && !isMuted
+                ? 'text-cyan-300 hover:bg-white/10'
+                : 'text-slate-500 hover:text-slate-300 hover:bg-white/10'
+            }`}
+            title={t.musicToggle}
+          >
+            <Music className="w-3.5 h-3.5" />
           </button>
 
           <button
@@ -2780,31 +4268,31 @@ export const SpiderGame: React.FC = () => {
               setIsMuted(next);
               soundEngine.setMuted(next);
             }}
-            className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
-            title="Звук (M)"
+            className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 shinobi-bevel-sm transition-colors cursor-pointer"
+            title={t.sound}
           >
-            {isMuted ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
+            {isMuted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
           </button>
 
           <button
             onClick={() => setCameraMode((m) => (m === 'dynamic' ? 'cinematic' : 'dynamic'))}
-            className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors text-xs font-semibold"
-            title="Камера (C)"
+            className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 shinobi-bevel-sm transition-colors text-xs font-semibold cursor-pointer"
+            title="Camera (B)"
           >
             <Eye className="w-3.5 h-3.5" />
           </button>
 
           <button
             onClick={toggleInvertY}
-            className={`px-2 py-1 rounded-lg transition-all text-[10px] font-mono font-bold flex items-center gap-1 border ${
+            className={`px-2 py-1 shinobi-bevel-sm transition-all text-[10px] font-mono font-bold flex items-center gap-1 border whitespace-nowrap shrink-0 cursor-pointer ${
               invertY
-                ? 'bg-amber-600/30 text-amber-300 border-amber-500/40 hover:bg-amber-600/50'
+                ? 'bg-amber-500/25 text-amber-300 border-amber-400/40 hover:bg-amber-500/40'
                 : 'bg-white/5 text-slate-400 border-white/10 hover:text-white hover:bg-white/10'
             }`}
-            title="Быстрое переключение инверсии мыши по вертикали (Y)"
+            title={t.invertY}
           >
             <Sliders className="w-3 h-3 text-purple-400" />
-            <span>{invertY ? 'ИНВ. Y' : 'СТАНД.'}</span>
+            <span>{invertY ? 'INV.Y' : 'Y'}</span>
           </button>
 
           <button
@@ -2817,13 +4305,13 @@ export const SpiderGame: React.FC = () => {
         </div>
 
         {/* Rotating Micro Radar with View Direction & Accurate Proximity */}
-        <div className="bg-black/85 backdrop-blur-2xl border border-white/10 rounded-2xl p-2.5 shadow-2xl text-white flex flex-col items-center gap-1.5 w-36">
+        <div className="bg-[#070b16]/88 backdrop-blur-2xl border border-cyan-500/25 shinobi-bevel-sm p-2.5 shadow-2xl text-white flex flex-col items-center gap-1.5 w-36">
           <div className="flex items-center justify-between w-full text-[11px] font-bold text-slate-300 px-0.5">
-            <span className="flex items-center gap-1 text-red-400">
-              <Compass className="w-3.5 h-3.5 text-red-500 animate-spin" style={{ animationDuration: '8s' }} />
+            <span className="flex items-center gap-1 text-cyan-300">
+              <Compass className="w-3.5 h-3.5 text-cyan-400 animate-spin" style={{ animationDuration: '8s' }} />
               {t.crimeRadar}
             </span>
-            <span className="font-mono text-amber-400 font-extrabold text-xs">
+            <span className="font-mono text-amber-400 font-extrabold text-xs tabular-nums">
               {banditsRemaining}
             </span>
           </div>
@@ -2834,61 +4322,97 @@ export const SpiderGame: React.FC = () => {
               ref={radarCanvasRef}
               width={240}
               height={240}
-              className="w-28 h-28 rounded-full border border-cyan-500/30 shadow-inner"
+              className="w-28 h-28 rounded-full border border-cyan-500/35 shadow-inner"
             />
           </div>
 
           {/* Proximity & Distance Telemetry */}
           <div className="flex flex-col w-full gap-0.5 pt-1 border-t border-white/10">
-            <div className="flex items-center justify-between text-[10px] font-mono">
-              <span className="text-slate-400">Цель:</span>
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+              <span className="text-slate-400">{t.missionDistance}:</span>
               <span className="font-bold text-amber-400">
-                {nearestTargetM !== null ? `${nearestTargetM}m` : '0'}
+                {nearestTargetM !== null ? `${nearestTargetM}m` : '0m'}
               </span>
             </div>
-            <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+            <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono tabular-nums">
               <span>{t.speed}:</span>
               <span className="text-white font-bold">{speedKmh} km/h</span>
             </div>
-            <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+            <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono tabular-nums">
               <span>{t.altitude}:</span>
               <span className="text-white font-bold">{altitudeM} m</span>
             </div>
           </div>
         </div>
       </div>
+      )}
 
-      {/* MISSION VICTORY BANNER */}
+      {/* MISSION VICTORY BANNER WITH 2X REWARDED AD */}
       {missionComplete && (
-        <div className="absolute inset-0 bg-black/80 backdrop-blur-xl z-30 flex flex-col items-center justify-center p-4 text-white text-center">
-          <div className="max-w-sm bg-slate-950 border border-amber-400/40 rounded-2xl p-6 shadow-2xl flex flex-col items-center gap-3">
-            <span className="font-comic text-4xl text-amber-400">
+        <div className="absolute inset-0 bg-[#03050b]/82 backdrop-blur-xl z-30 flex flex-col items-center justify-center p-4 text-white text-center">
+          <div className="w-full max-w-md shinobi-panel bg-[#070b16] bg-shoji-grid border border-cyan-400/45 p-6 shadow-2xl flex flex-col items-center gap-3.5">
+            <ShinobiCrest size="md" />
+            <span className="font-shinobi font-bold text-2xl sm:text-3xl text-cyan-300">
               {t.citySaved}
             </span>
             <p className="text-slate-300 text-xs leading-relaxed">
               {t.citySavedDesc}
             </p>
-            <button
-              onClick={() => {
-                setMissionComplete(false);
-                resetHeroPosition();
-              }}
-              className="px-5 py-2 bg-red-600 hover:bg-red-500 font-comic text-lg text-white rounded-xl shadow-md transition-all hover:scale-105"
-            >
-              {t.patrolAgain}
-            </button>
+
+            <div className="w-full p-3.5 shinobi-bevel-sm bg-slate-900/90 border border-white/10 flex items-center justify-between text-xs font-mono">
+              <span className="text-slate-300">{t.missionClearReward}</span>
+              <span className="text-amber-300 font-bold text-base flex items-center gap-1.5 tabular-nums">
+                <Coins className="w-4 h-4 text-amber-400" />
+                +{missionAdClaimed ? lastMissionCoins * 2 : lastMissionCoins}
+              </span>
+            </div>
+
+            <div className="w-full flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={missionAdClaimed}
+                onClick={() => openRewardedAd('mission_2x', lastMissionCoins)}
+                className={`flex-1 px-4 py-2.5 shinobi-bevel-sm font-bold text-xs flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  missionAdClaimed
+                    ? 'bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 cursor-default'
+                    : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                }`}
+              >
+                <Tv className="w-4 h-4" />
+                <span>{missionAdClaimed ? t.adClaimed : `${t.claimDoubleAd} (+${lastMissionCoins})`}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={startNextRaid}
+                className="flex-1 px-5 py-2.5 bg-cyan-400 hover:bg-cyan-300 font-shinobi font-bold text-base text-slate-950 shinobi-bevel-sm shadow-md transition-transform hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {t.patrolAgain}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* WEBGL CONTEXT LOST SAFE FALLBACK */}
+      {webglLost && (
+        <div className="absolute inset-0 z-40 bg-[#04060d]/95 flex items-center justify-center p-6 text-center text-white">
+          <div className="max-w-sm p-5 shinobi-panel border border-cyan-400/35 bg-[#070b16]">
+            <h3 className="font-shinobi font-bold text-xl text-cyan-300 mb-2">{t.gameTitle}</h3>
+            <p className="text-xs text-slate-300">Restoring 3D WebGL viewport...</p>
           </div>
         </div>
       )}
 
       {/* POINTER LOCK NOTIFICATION BADGE */}
-      {!isPointerLocked && !missionComplete && !isMenuOpen && (
-        <div className="absolute top-16 inset-x-0 mx-auto w-fit z-10 pointer-events-none bg-black/75 backdrop-blur-md border border-white/10 text-white text-[11px] px-3.5 py-1 rounded-full shadow-lg">
+      {screenMode === 'playing' && !isPointerLocked && !missionComplete && !isMenuOpen && !isShopOpen && !isDailyOpen && (
+        <div className="absolute top-16 inset-x-0 mx-auto w-fit z-10 pointer-events-none bg-[#070b16]/85 backdrop-blur-md border border-cyan-500/25 text-cyan-100 text-[11px] px-3.5 py-1 shinobi-bevel-sm shadow-lg">
           {t.pointerLockTip}
         </div>
       )}
 
       {/* ULTRA-COMPACT LUXURY BOTTOM DOCK */}
+      {screenMode === 'playing' && (
       <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-[800px] pointer-events-auto">
         <div className="flex justify-center -mb-1.5">
           <button
@@ -2906,70 +4430,70 @@ export const SpiderGame: React.FC = () => {
                 <kbd className="px-1 py-0.2 bg-white/10 rounded text-[10px] font-mono font-bold text-amber-300">
                   W A S D
                 </kbd>
-                <span className="text-slate-300 text-[10px]">{currentLang === 'ru' ? 'Движение' : 'Move'}</span>
+                <span className="text-slate-300 text-[10px]">{currentLang === 'ru' ? 'Движение' : currentLang === 'zh' ? '移动' : 'Move'}</span>
               </div>
 
               <div className="flex items-center gap-1 bg-white/5 px-2 py-1 rounded-md border border-white/10">
                 <kbd className="px-1 py-0.2 bg-white/10 rounded text-[10px] font-mono font-bold text-amber-300">
                   Space
                 </kbd>
-                <span className="text-slate-300 text-[10px]">{currentLang === 'ru' ? 'Прыжок / Идеальное уклонение' : 'Jump / Perfect Dodge'}</span>
+                <span className="text-slate-300 text-[10px]">{currentLang === 'ru' ? 'Прыжок / Уклонение' : currentLang === 'zh' ? '跳跃 / 闪避' : 'Jump / Perfect Dodge'}</span>
               </div>
 
               <div className="flex items-center gap-1 bg-white/5 px-2 py-1 rounded-md border border-white/10">
                 <kbd className="px-1 py-0.2 bg-white/10 rounded text-[10px] font-mono font-bold text-amber-300">
                   Shift
                 </kbd>
-                <span className="text-slate-300 text-[10px]">{currentLang === 'ru' ? 'Спринт / Бег по стене' : 'Sprint / Wall-Run'}</span>
+                <span className="text-slate-300 text-[10px]">{currentLang === 'ru' ? 'Спринт / Бег по стене' : currentLang === 'zh' ? '冲刺 / 飞檐走壁' : 'Sprint / Wall-Run'}</span>
               </div>
 
               <div className="flex items-center gap-1 bg-emerald-950/40 px-2 py-1 rounded-md border border-emerald-500/30">
                 <kbd className="px-1 py-0.2 bg-emerald-700 rounded text-[10px] font-mono font-bold text-white">
                   C
                 </kbd>
-                <span className="text-emerald-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Подкат / Скрытность' : 'Slide / Stealth'}</span>
+                <span className="text-emerald-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Подкат / Скрытность' : currentLang === 'zh' ? '滑铲 / 潜行' : 'Slide / Stealth'}</span>
               </div>
 
-              <div className="flex items-center gap-1 bg-red-950/40 px-2 py-1 rounded-md border border-red-500/30">
-                <kbd className="px-1 py-0.2 bg-red-700 rounded text-[10px] font-mono font-bold text-white">
+              <div className="flex items-center gap-1 bg-cyan-950/40 px-2 py-1 rounded-md border border-cyan-500/30">
+                <kbd className="px-1 py-0.2 bg-cyan-600 rounded text-[10px] font-mono font-bold text-white">
                   E
                 </kbd>
-                <span className="text-red-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Крюк-кошка / Полет' : 'Grapple Hook Swing'}</span>
+                <span className="text-cyan-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Крюк-кошка / Полет' : currentLang === 'zh' ? '抓钩摆荡' : 'Grapple Hook Swing'}</span>
               </div>
 
               <div className="flex items-center gap-1 bg-cyan-950/40 px-2 py-1 rounded-md border border-cyan-500/30">
                 <kbd className="px-1 py-0.2 bg-cyan-700 rounded text-[10px] font-mono font-bold text-white">
                   Q
                 </kbd>
-                <span className="text-cyan-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Сюрикены' : 'Shurikens'}</span>
+                <span className="text-cyan-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Сюрикены' : currentLang === 'zh' ? '手里剑' : 'Shurikens'}</span>
               </div>
 
               <div className="flex items-center gap-1 bg-emerald-950/40 px-2 py-1 rounded-md border border-emerald-500/30">
                 <kbd className="px-1 py-0.2 bg-emerald-800 rounded text-[10px] font-mono font-bold text-white">
                   R
                 </kbd>
-                <span className="text-emerald-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Дымовая бомба' : 'Smoke Bomb'}</span>
+                <span className="text-emerald-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Дымовая бомба' : currentLang === 'zh' ? '烟雾弹' : 'Smoke Bomb'}</span>
               </div>
 
               <div className="flex items-center gap-1 bg-amber-950/40 px-2 py-1 rounded-md border border-amber-500/30">
                 <kbd className="px-1 py-0.2 bg-amber-700 rounded text-[10px] font-mono font-bold text-white">
                   V / F
                 </kbd>
-                <span className="text-amber-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Катана / Добивание' : 'Katana / Finisher'}</span>
+                <span className="text-amber-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Катана / Добивание' : currentLang === 'zh' ? '武士刀 / 处决' : 'Katana / Finisher'}</span>
               </div>
 
               <div className="flex items-center gap-1 bg-amber-950/40 px-2 py-1 rounded-md border border-amber-500/30">
                 <kbd className="px-1 py-0.2 bg-amber-600 rounded text-[10px] font-mono font-bold text-white">
-                  ЛКМ (LMB)
+                  LMB
                 </kbd>
-                <span className="text-amber-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Комбо / Подброс / Воздушный слэм' : 'Combo / Air Launch / Air Slam'}</span>
+                <span className="text-amber-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Комбо / Подброс / Слэм' : currentLang === 'zh' ? '连击 / 挑飞 / 下砸' : 'Combo / Launch / Slam'}</span>
               </div>
 
               <div className="flex items-center gap-1 bg-purple-950/40 px-2 py-1 rounded-md border border-purple-500/30">
                 <kbd className="px-1 py-0.2 bg-purple-700 rounded text-[10px] font-mono font-bold text-white">
-                  ПКМ (RMB)
+                  RMB
                 </kbd>
-                <span className="text-purple-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Зацеп / Стан-бола' : 'Grapple Zip / Stun'}</span>
+                <span className="text-purple-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Зацеп / Стан-бола' : currentLang === 'zh' ? '飞钩突进 / 苦无' : 'Grapple Zip / Stun'}</span>
               </div>
             </div>
 
@@ -2982,14 +4506,49 @@ export const SpiderGame: React.FC = () => {
           </div>
         )}
       </div>
+      )}
 
-      {/* LUXURY GAME MENU MODAL */}
+      {/* TITLE START MENU OVER LIVE 3D CITY */}
+      {screenMode === 'title' && !isMenuOpen && !isShopOpen && !isDailyOpen && !adModalState.open && !checkoutPack && (
+        <TitleStartOverlay
+          currentLang={currentLang}
+          onSelectLang={handleSelectLang}
+          coins={coins}
+          level={playerLevel}
+          highScore={Math.max(highScore, ninjaScore)}
+          hasProgress={missionsCompleted > 0 || highScore > 0 || ninjaScore > 0}
+          canClaimDaily={canClaimDailyToday(dailyRewards)}
+          streakDay={dailyRewards.streakDay}
+          isMuted={isMuted}
+          onToggleMute={() => {
+            const next = !isMuted;
+            setIsMuted(next);
+            soundEngine.setMuted(next);
+          }}
+          musicMuted={musicMuted}
+          onToggleMusicMuted={handleToggleMusicMuted}
+          onStartPlay={handleStartFromTitle}
+          onOpenDaily={openDailyModal}
+          onOpenShop={() => openShopModal('armors')}
+          onOpenSettings={() => setIsMenuOpen(true)}
+        />
+      )}
+
+      {/* CYBER-SHINOBI PAUSE & CUSTOMIZATION MENU */}
       <GameMenu
         isOpen={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
         currentLang={currentLang}
         onSelectLang={handleSelectLang}
         currentSuit={currentSuit}
+        unlockedSuits={unlockedSuits}
+        coins={coins}
+        level={playerLevel}
+        highScore={Math.max(highScore, ninjaScore)}
+        dailyStreakDay={dailyRewards.streakDay}
+        canClaimDaily={canClaimDailyToday(dailyRewards)}
+        onOpenDaily={openDailyModal}
+        onOpenShop={() => openShopModal('armors')}
         onSelectSuit={handleSelectSuit}
         currentTimeOfDay={currentTimeOfDay}
         onSelectTimeOfDay={handleSelectTimeOfDay}
@@ -2999,7 +4558,14 @@ export const SpiderGame: React.FC = () => {
           setIsMuted(next);
           soundEngine.setMuted(next);
         }}
+        musicVolume={musicVolume}
+        onChangeMusicVolume={handleChangeMusicVolume}
+        musicMuted={musicMuted}
+        onToggleMusicMuted={handleToggleMusicMuted}
+        musicTheme={musicTheme}
         onRestart={resetHeroPosition}
+        onResetProgress={handleResetProgress}
+        onExitPortal={handleExitPortal}
         invertX={invertX}
         onToggleInvertX={toggleInvertX}
         invertY={invertY}
@@ -3011,6 +4577,74 @@ export const SpiderGame: React.FC = () => {
         graphicsQuality={graphicsQuality}
         onSelectQuality={setGraphicsQuality}
       />
+
+      {/* 30-DAY DAILY LOGIN REWARDS MODAL */}
+      <DailyRewardsModal
+        isOpen={isDailyOpen && !adModalState.open}
+        onClose={() => setIsDailyOpen(false)}
+        currentLang={currentLang}
+        coins={coins}
+        dailyRewards={dailyRewards}
+        adPending={adModalState.open}
+        onClaim={handleClaimDailyReward}
+      />
+
+      {/* SHINOBI SHOP MODAL */}
+      <ShopModal
+        isOpen={isShopOpen}
+        onClose={() => setIsShopOpen(false)}
+        currentLang={currentLang}
+        coins={coins}
+        level={playerLevel}
+        unlockedSuits={unlockedSuits}
+        activeSuit={currentSuit}
+        skills={skills}
+        shurikensCount={shurikensCount}
+        maxShurikens={gearCaps.maxShurikens}
+        smokeCount={smokeCount}
+        maxSmoke={gearCaps.maxSmokeBombs}
+        bag={bag}
+        health={health}
+        maxHealth={maxHealth}
+        playerArmor={playerArmor}
+        activeWeapon={activeWeapon}
+        onBuyOrEquipSuit={handleBuyOrEquipSuit}
+        onUpgradeSkill={handleUpgradeSkill}
+        onBuyShurikens={handleBuyShurikens}
+        onBuySmoke={handleBuySmoke}
+        onUseBagItem={handleUseBagItem}
+        onUnequipWeapon={handleUnequipWeapon}
+        onSellBagItem={handleSellBagItem}
+        onRequestTreasuryAd={() => openRewardedAd('treasury', REWARDED_AD_SHOP_COINS)}
+        onOpenCheckout={(pack) => setCheckoutPack(pack)}
+        initialTab={shopInitialTab}
+      />
+
+      {/* 5-SECOND REWARDED AD PLAYER MODAL */}
+      <RewardedAdModal
+        isOpen={adModalState.open}
+        currentLang={currentLang}
+        secondsLeft={adModalState.secondsLeft}
+        rewardLabel={adModalState.rewardLabel}
+      />
+
+      {/* USD COIN PACK CHECKOUT MODAL */}
+      <CheckoutModal
+        pack={checkoutPack}
+        currentLang={currentLang}
+        onClose={() => setCheckoutPack(null)}
+        onConfirm={handleConfirmCheckout}
+      />
+
+      {/* PRELOADER SPLASH SCREEN WITH PLAYGAMEFREESTUDIO BRANDING */}
+      {showLoadingOverlay && (
+        <GameLoadingScreen
+          currentLang={currentLang}
+          progress={loadingProgress}
+          stage={loadingStage}
+          isFadingOut={isLoadingFading}
+        />
+      )}
     </div>
   );
 };

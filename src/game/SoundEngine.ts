@@ -3,16 +3,41 @@
  * 100% self-contained with zero external audio file dependencies.
  */
 
+export type MusicTheme = 'menu' | 'explore' | 'combat';
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private isMuted: boolean = false;
   private masterGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
+  private musicVolume: number = 0.55;
+  private musicMuted: boolean = false;
+  private adDucked: boolean = false;
+  private tabHidden: boolean = false;
+  private musicStarted: boolean = false;
+  private musicTheme: MusicTheme = 'menu';
+  private schedulerId: number | null = null;
+  private nextNoteTime: number = 0;
+  private currentStep: number = 0;
+  private noiseBuffer: AudioBuffer | null = null;
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
   private windOsc: AudioBufferSourceNode | null = null;
 
   constructor() {
     // Initialized lazily on first user interaction
+  }
+
+  private getEffectiveMusicGain(): number {
+    if (this.isMuted || this.musicMuted || this.tabHidden) return 0.0001;
+    const duck = this.adDucked ? 0.14 : 1.0;
+    return Math.max(0.0001, this.musicVolume * 0.44 * duck);
+  }
+
+  private syncMusicBusGain(ramp = 0.08) {
+    if (!this.ctx || !this.musicGain) return;
+    const t = this.ctx.currentTime;
+    this.musicGain.gain.setTargetAtTime(this.getEffectiveMusicGain(), t, ramp);
   }
 
   private initCtx() {
@@ -22,19 +47,31 @@ class SoundEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(0.7, this.ctx.currentTime);
+      this.masterGain.gain.setValueAtTime(this.isMuted ? 0 : 0.72, this.ctx.currentTime);
       this.masterGain.connect(this.ctx.destination);
+
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.setValueAtTime(this.getEffectiveMusicGain(), this.ctx.currentTime);
+      this.musicGain.connect(this.masterGain);
+
+      // Shared 1.5s white noise buffer for wind, shakuhachi breath, and percussive edges
+      const bufLen = Math.floor(this.ctx.sampleRate * 1.5);
+      this.noiseBuffer = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+      const data = this.noiseBuffer.getChannelData(0);
+      for (let i = 0; i < bufLen; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+
       this.initWindAmbience();
     }
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      this.ctx.resume().catch(() => {});
     }
   }
 
   private initWindAmbience() {
     if (!this.ctx || !this.masterGain) return;
     try {
-      // Create white noise buffer for continuous dynamic wind whoosh
       const bufferSize = this.ctx.sampleRate * 2;
       const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
       const data = buffer.getChannelData(0);
@@ -65,15 +102,409 @@ class SoundEngine {
   public setMuted(muted: boolean) {
     this.isMuted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setValueAtTime(muted ? 0 : 0.7, this.ctx.currentTime);
+      this.masterGain.gain.setValueAtTime(muted ? 0 : 0.72, this.ctx.currentTime);
     }
     if (muted && this.windGain && this.ctx) {
       this.windGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
     }
+    this.syncMusicBusGain(0.05);
   }
 
   public getMuted() {
     return this.isMuted;
+  }
+
+  public setMusicVolume(volume: number) {
+    this.musicVolume = Math.min(1, Math.max(0, volume));
+    this.syncMusicBusGain(0.06);
+  }
+
+  public getMusicVolume() {
+    return this.musicVolume;
+  }
+
+  public setMusicMuted(muted: boolean) {
+    this.musicMuted = muted;
+    this.syncMusicBusGain(0.06);
+  }
+
+  public getMusicMuted() {
+    return this.musicMuted;
+  }
+
+  public setAdDucking(ducked: boolean) {
+    this.adDucked = ducked;
+    this.syncMusicBusGain(0.12);
+  }
+
+  public handleVisibilityChange(hidden: boolean) {
+    this.tabHidden = hidden;
+    if (!this.ctx) return;
+    if (hidden) {
+      this.syncMusicBusGain(0.03);
+    } else {
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      this.nextNoteTime = Math.max(this.nextNoteTime, this.ctx.currentTime + 0.05);
+      this.syncMusicBusGain(0.12);
+    }
+  }
+
+  public unlockAndStartMusic() {
+    this.initCtx();
+    if (!this.ctx) return;
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (!this.musicStarted) {
+      this.musicStarted = true;
+      this.nextNoteTime = this.ctx.currentTime + 0.08;
+      this.currentStep = 0;
+      this.schedulerId = window.setInterval(() => this.schedulerTick(), 55);
+    }
+    this.syncMusicBusGain(0.25);
+  }
+
+  public setMusicTheme(theme: MusicTheme) {
+    if (this.musicTheme === theme) return;
+    this.musicTheme = theme;
+    // Align cleanly on phrase boundary without jarring audio cut
+    if (this.ctx && this.musicStarted) {
+      this.currentStep = this.currentStep % 16;
+    }
+  }
+
+  public getMusicTheme(): MusicTheme {
+    return this.musicTheme;
+  }
+
+  public stopMusic() {
+    if (this.schedulerId !== null) {
+      clearInterval(this.schedulerId);
+      this.schedulerId = null;
+    }
+    this.musicStarted = false;
+  }
+
+  private schedulerTick() {
+    if (!this.ctx || !this.musicGain || !this.musicStarted) return;
+    if (this.ctx.state !== 'running' || this.tabHidden) return;
+
+    const bpm = this.musicTheme === 'combat' ? 132 : this.musicTheme === 'explore' ? 112 : 84;
+    const stepDuration = 60 / bpm / 4; // 16th note
+    const scheduleAheadTime = 0.17;
+
+    // Prevent drift burst after tab resume or debugger pause
+    if (this.nextNoteTime < this.ctx.currentTime - 0.3) {
+      this.nextNoteTime = this.ctx.currentTime + 0.04;
+    }
+
+    while (this.nextNoteTime < this.ctx.currentTime + scheduleAheadTime) {
+      this.scheduleStep(this.currentStep, this.nextNoteTime, stepDuration);
+      this.nextNoteTime += stepDuration;
+      this.currentStep = (this.currentStep + 1) % 64;
+    }
+  }
+
+  private scheduleStep(step: number, time: number, stepDur: number) {
+    // Japanese Hirajoshi (D minor: D4=293.66, E4=329.63, F4=349.23, A4=440, Bb4=466.16, D5=587.33, E5=659.25, F5=698.46, A5=880)
+    // Japanese In-sen (D4=293.66, Eb4=311.13, G4=392.00, A4=440.00, C5=523.25, D5=587.33, Eb5=622.25)
+    const barStep = step % 16;
+    const barIndex = Math.floor(step / 16) % 4;
+
+    if (this.musicTheme === 'menu') {
+      // 1. Nocturnal rooftop drone pad on beat 0 of every 2 bars
+      if (step % 32 === 0) {
+        const padNotes = barIndex === 0 ? [146.83, 220.0, 293.66] : [116.54, 174.61, 261.63];
+        this.playNightPad(time, padNotes, stepDur * 31, 0.16);
+      }
+
+      // 2. Contemplative Hirajoshi Koto arpeggio
+      const menuKoto: Record<number, number> = {
+        0: 293.66, // D4
+        3: 349.23, // F4
+        6: 440.0,  // A4
+        10: 466.16, // Bb4
+        12: 587.33, // D5
+        14: 440.0, // A4
+      };
+      const kotoFreq = menuKoto[barStep];
+      if (kotoFreq) {
+        const shift = barIndex === 2 ? 0.8909 : 1; // Subtle C-natural color shift on bar 3
+        this.playKotoVoice(time, kotoFreq * shift, 0.95, 0.24);
+        this.playKotoVoice(time + stepDur * 2, kotoFreq * shift, 0.55, 0.08);
+      }
+
+      // 3. Lyrical Shakuhachi bamboo flute breathing across midnight skyline
+      if (step === 0) this.playShakuhachiVoice(time, 587.33, stepDur * 13, 0.19);
+      if (step === 20) this.playShakuhachiVoice(time, 659.25, stepDur * 9, 0.16);
+      if (step === 32) this.playShakuhachiVoice(time, 698.46, stepDur * 11, 0.18);
+      if (step === 48) this.playShakuhachiVoice(time, 440.0, stepDur * 14, 0.17);
+
+      // 4. Subtle distant taiko heartbeat + wooden hyoshigi accent
+      if (barStep === 0 || barStep === 10) {
+        this.playTaikoVoice(time, barStep === 0, 0.18);
+      }
+      if (barStep === 14 && barIndex % 2 === 1) {
+        this.playHyoshigiVoice(time, 0.12);
+      }
+      return;
+    }
+
+    if (this.musicTheme === 'explore') {
+      // Rooftop Parkour: driving cyber-synth bass + Koto ostinato + kinetic percussion
+      const bassRoots = [73.42, 73.42, 87.31, 98.0]; // D2, D2, F2, G2
+      const root = bassRoots[barIndex];
+      if (barStep % 2 === 0) {
+        const octaveBoost = barStep === 6 || barStep === 14 ? 2 : 1;
+        this.playSynthBass(time, root * octaveBoost, stepDur * 1.65, 580, barStep % 4 === 0 ? 0.26 : 0.17);
+      }
+
+      // Night pad sustained harmonic sheen
+      if (step % 32 === 0) {
+        this.playNightPad(time, [146.83, 220.0, 349.23], stepDur * 30, 0.11);
+      }
+
+      // Kinetic Hirajoshi Koto riff
+      const exploreKoto = [
+        293.66, 0, 440.0, 349.23, 587.33, 0, 466.16, 440.0,
+        293.66, 329.63, 349.23, 0, 587.33, 0, 698.46, 659.25,
+      ];
+      const note = exploreKoto[barStep];
+      if (note > 0) {
+        this.playKotoVoice(time, note, 0.42, 0.22);
+      }
+
+      // Shakuhachi melodic call every 2 bars
+      if (step === 4) this.playShakuhachiVoice(time, 880.0, stepDur * 9, 0.14);
+      if (step === 36) this.playShakuhachiVoice(time, 698.46, stepDur * 10, 0.15);
+
+      // Taiko + Shime-daiko pulse + crisp wooden hyoshigi rim
+      if (barStep === 0 || barStep === 6 || barStep === 10) {
+        this.playTaikoVoice(time, barStep === 0, barStep === 0 ? 0.34 : 0.22);
+      }
+      if (barStep === 4 || barStep === 12 || (barStep === 15 && barIndex % 2 === 1)) {
+        this.playHyoshigiVoice(time, 0.16);
+      }
+      return;
+    }
+
+    // COMBAT THEME (132 BPM): Syndicate confrontation — heavy Taiko, aggressive synthwave bass & In-sen Koto slashes
+    const combatRoots = [73.42, 77.78, 98.0, 65.41]; // D2, Eb2, G2, C2 (In-sen tension)
+    const root = combatRoots[barIndex];
+    const bassFilter = barStep % 4 === 0 ? 1150 : 760;
+    this.playSynthBass(time, root * (barStep % 4 === 2 ? 2 : 1), stepDur * 0.9, bassFilter, 0.28);
+
+    // Urgent In-sen Koto lead
+    const combatKoto = [
+      587.33, 0, 622.25, 587.33, 392.0, 440.0, 523.25, 0,
+      587.33, 622.25, 783.99, 0, 622.25, 587.33, 440.0, 392.0,
+    ];
+    const lead = combatKoto[barStep];
+    if (lead > 0) {
+      this.playKotoVoice(time, lead, 0.32, 0.26);
+    }
+
+    // Piercing Shakuhachi battle cue
+    if (step === 0 || step === 32) {
+      this.playShakuhachiVoice(time, 880.0, stepDur * 7, 0.18);
+    }
+    if (step === 16 || step === 48) {
+      this.playShakuhachiVoice(time, 622.25, stepDur * 7, 0.17);
+    }
+
+    // Heavy War Taiko + rapid hyoshigi clacks
+    if (barStep === 0 || barStep === 3 || barStep === 6 || barStep === 8 || barStep === 11 || barStep === 14) {
+      this.playTaikoVoice(time, barStep === 0 || barStep === 8, barStep % 8 === 0 ? 0.44 : 0.28);
+    }
+    if (barStep === 4 || barStep === 12 || barStep === 10 || barStep === 15) {
+      this.playHyoshigiVoice(time, 0.22);
+    }
+  }
+
+  private playKotoVoice(time: number, freq: number, duration: number, vel: number) {
+    if (!this.ctx || !this.musicGain) return;
+    const osc = this.ctx.createOscillator();
+    const harm = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, time);
+    harm.type = 'sine';
+    harm.frequency.setValueAtTime(freq * 2, time);
+
+    const harmGain = this.ctx.createGain();
+    harmGain.gain.setValueAtTime(0.38, time);
+    harmGain.gain.exponentialRampToValueAtTime(0.01, time + duration * 0.35);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.min(4800, freq * 6), time);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(420, freq * 1.4), time + duration * 0.65);
+
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(vel, time + 0.007);
+    gain.gain.exponentialRampToValueAtTime(0.0008, time + duration);
+
+    osc.connect(filter);
+    harm.connect(harmGain);
+    harmGain.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+
+    osc.start(time);
+    harm.start(time);
+    osc.stop(time + duration + 0.02);
+    harm.stop(time + duration + 0.02);
+  }
+
+  private playShakuhachiVoice(time: number, freq: number, duration: number, vel: number) {
+    if (!this.ctx || !this.musicGain) return;
+    const osc = this.ctx.createOscillator();
+    const lfo = this.ctx.createOscillator();
+    const lfoGain = this.ctx.createGain();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    // Characteristic shakuhachi pitch scoop from below
+    osc.frequency.setValueAtTime(freq * 0.94, time);
+    osc.frequency.exponentialRampToValueAtTime(freq, time + Math.min(0.18, duration * 0.25));
+
+    // Gentle bamboo vibrato
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(5.2, time);
+    lfoGain.gain.setValueAtTime(freq * 0.012, time);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1900, time);
+
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(vel, time + Math.min(0.24, duration * 0.3));
+    gain.gain.setValueAtTime(vel * 0.85, time + duration * 0.72);
+    gain.gain.exponentialRampToValueAtTime(0.0008, time + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+
+    // Subtle breath air layer
+    if (this.noiseBuffer) {
+      const breath = this.ctx.createBufferSource();
+      breath.buffer = this.noiseBuffer;
+      const breathFilter = this.ctx.createBiquadFilter();
+      breathFilter.type = 'bandpass';
+      breathFilter.frequency.setValueAtTime(freq * 1.5, time);
+      breathFilter.Q.setValueAtTime(4.5, time);
+      const breathGain = this.ctx.createGain();
+      breathGain.gain.setValueAtTime(0.001, time);
+      breathGain.gain.linearRampToValueAtTime(vel * 0.28, time + 0.14);
+      breathGain.gain.exponentialRampToValueAtTime(0.0005, time + duration);
+      breath.connect(breathFilter);
+      breathFilter.connect(breathGain);
+      breathGain.connect(this.musicGain);
+      breath.start(time);
+      breath.stop(time + duration + 0.02);
+    }
+
+    osc.start(time);
+    lfo.start(time);
+    osc.stop(time + duration + 0.02);
+    lfo.stop(time + duration + 0.02);
+  }
+
+  private playTaikoVoice(time: number, accent: boolean, vel: number) {
+    if (!this.ctx || !this.musicGain) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(accent ? 124 : 98, time);
+    osc.frequency.exponentialRampToValueAtTime(42, time + 0.24);
+
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(vel, time + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0008, time + 0.28);
+
+    osc.connect(gain);
+    gain.connect(this.musicGain);
+    osc.start(time);
+    osc.stop(time + 0.3);
+  }
+
+  private playHyoshigiVoice(time: number, vel: number) {
+    if (!this.ctx || !this.musicGain) return;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1760, time);
+    osc.frequency.exponentialRampToValueAtTime(1320, time + 0.045);
+
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2100, time);
+    filter.Q.setValueAtTime(4.0, time);
+
+    gain.gain.setValueAtTime(vel, time);
+    gain.gain.exponentialRampToValueAtTime(0.0008, time + 0.055);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+    osc.start(time);
+    osc.stop(time + 0.065);
+  }
+
+  private playSynthBass(time: number, freq: number, duration: number, cutoff: number, vel: number) {
+    if (!this.ctx || !this.musicGain) return;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, time);
+
+    filter.type = 'lowpass';
+    filter.Q.setValueAtTime(2.6, time);
+    filter.frequency.setValueAtTime(cutoff, time);
+    filter.frequency.exponentialRampToValueAtTime(180, time + duration);
+
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(vel, time + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0008, time + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+    osc.start(time);
+    osc.stop(time + duration + 0.02);
+  }
+
+  private playNightPad(time: number, freqs: number[], duration: number, vel: number) {
+    if (!this.ctx || !this.musicGain) return;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(640, time);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(vel, time + Math.min(0.8, duration * 0.25));
+    gain.gain.setValueAtTime(vel * 0.85, time + duration * 0.72);
+    gain.gain.exponentialRampToValueAtTime(0.0008, time + duration);
+
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+
+    freqs.forEach((f) => {
+      const osc = this.ctx!.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, time);
+      osc.connect(filter);
+      osc.start(time);
+      osc.stop(time + duration + 0.05);
+    });
   }
 
   /**
@@ -994,6 +1425,184 @@ class SoundEngine {
     gain.connect(this.masterGain);
     osc.start(t);
     osc.stop(t + 0.21);
+  }
+
+  /**
+   * Gold Koban Coin Pickup chime.
+   */
+  public playCoinPickup() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1046.5, t); // C6
+    osc.frequency.setValueAtTime(1567.98, t + 0.055); // G6
+    gain.gain.setValueAtTime(0.28, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.25);
+  }
+
+  /**
+   * Shop Purchase / Upgrade confirmation chime.
+   */
+  public playPurchaseSuccess() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+
+    const t = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t + i * 0.045);
+      gain.gain.setValueAtTime(0.26, t + i * 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.045 + 0.22);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t + i * 0.045);
+      osc.stop(t + i * 0.045 + 0.24);
+    });
+  }
+
+  /**
+   * Ninja shadow-ash dissolve burst when a defeated enemy vanishes.
+   */
+  public playEnemyDissolve() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+
+    const t = this.ctx.currentTime;
+    const bufSize = Math.floor(this.ctx.sampleRate * 0.42);
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.35));
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(920, t);
+    filter.frequency.exponentialRampToValueAtTime(220, t + 0.38);
+    filter.Q.setValueAtTime(1.5, t);
+
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.32, t);
+    nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.masterGain);
+    noise.start(t);
+    noise.stop(t + 0.42);
+
+    const chime = this.ctx.createOscillator();
+    const cGain = this.ctx.createGain();
+    chime.type = 'sine';
+    chime.frequency.setValueAtTime(480, t);
+    chime.frequency.exponentialRampToValueAtTime(190, t + 0.32);
+    cGain.gain.setValueAtTime(0.14, t);
+    cGain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+    chime.connect(cGain);
+    cGain.connect(this.masterGain);
+    chime.start(t);
+    chime.stop(t + 0.35);
+  }
+
+  /**
+   * Tetsu-do armor plate pickup clink & shield charge.
+   */
+  public playArmorPickup() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+
+    const t = this.ctx.currentTime;
+    [330, 587.33, 880].forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = idx === 0 ? 'square' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t + idx * 0.04);
+      gain.gain.setValueAtTime(idx === 0 ? 0.14 : 0.22, t + idx * 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.04 + 0.22);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t + idx * 0.04);
+      osc.stop(t + idx * 0.04 + 0.24);
+    });
+  }
+
+  /**
+   * Jade healing scroll/elixir pickup chime.
+   */
+  public playHealPickup() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+
+    const t = this.ctx.currentTime;
+    [523.25, 659.25, 987.77].forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t + idx * 0.055);
+      gain.gain.setValueAtTime(0.24, t + idx * 0.055);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.055 + 0.28);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t + idx * 0.055);
+      osc.stop(t + idx * 0.055 + 0.3);
+    });
+  }
+
+  /**
+   * Blade Ki empowerment / enemy weapon charge ring.
+   */
+  public playBladeBuffPickup() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+
+    const t = this.ctx.currentTime;
+    const osc1 = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(420, t);
+    osc1.frequency.exponentialRampToValueAtTime(1480, t + 0.22);
+
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(840, t);
+    osc2.frequency.exponentialRampToValueAtTime(2220, t + 0.28);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1600, t);
+    filter.Q.setValueAtTime(1.8, t);
+
+    gain.gain.setValueAtTime(0.28, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+
+    osc1.start(t);
+    osc2.start(t);
+    osc1.stop(t + 0.38);
+    osc2.stop(t + 0.38);
   }
 }
 

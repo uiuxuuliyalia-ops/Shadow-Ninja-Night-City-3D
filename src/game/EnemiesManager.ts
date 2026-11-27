@@ -7,23 +7,19 @@
 
 import * as THREE from 'three';
 import { soundEngine } from './SoundEngine';
+import { EnemyWeaponType } from '../types/pgf';
+import {
+  EnemyRig,
+  EnemyArchetype,
+  buildArticulatedEnemyRig,
+  updateEnemyBiomechanics,
+  setEnemyRigOpacity,
+  disposeEnemyRig,
+} from './EnemyBiomechanics';
 
-export interface BanditRig {
-  spine: THREE.Group;
-  head: THREE.Group;
-  leftUpperArm: THREE.Group;
-  leftForearm: THREE.Group;
-  rightUpperArm: THREE.Group;
-  rightForearm: THREE.Group;
-  weapon: THREE.Group;
-  leftThigh: THREE.Group;
-  leftShin: THREE.Group;
-  rightThigh: THREE.Group;
-  rightShin: THREE.Group;
-  walkPhase: number;
-}
+export type BanditRig = EnemyRig;
 
-export type BanditArchetype = 'bruiser' | 'punk' | 'ninja' | 'merc';
+export type BanditArchetype = EnemyArchetype;
 
 export interface EnemyProjectile {
   mesh: THREE.Mesh | THREE.Group;
@@ -32,6 +28,40 @@ export interface EnemyProjectile {
   type: 'bullet' | 'shuriken';
   life: number;
   damage: number;
+}
+
+export type LootType = 'coins' | 'shuriken' | 'smoke' | 'heal' | 'armor' | EnemyWeaponType;
+
+export interface PlayerBullet {
+  mesh: THREE.Mesh;
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+  life: number;
+  onImpact?: (defeated: number) => void;
+}
+
+export interface LootDrop {
+  id: number;
+  type: LootType;
+  amount: number;
+  group: THREE.Group;
+  itemMesh: THREE.Group;
+  ringMesh: THREE.Mesh;
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+  floorY: number;
+  roofBounds?: { minX: number; maxX: number; minZ: number; maxZ: number };
+  age: number;
+  phase: number;
+}
+
+export interface DissolveWisp {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  velocity: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  baseScale: number;
 }
 
 export interface Bandit {
@@ -48,6 +78,7 @@ export interface Bandit {
     | 'ATTACK'
     | 'WEB_WRAPPED'
     | 'KNOCKED_OUT'
+    | 'DISSOLVING'
     | 'BLINDED'
     | 'STUNNED'
     | 'AIRBORNE_JUGGLE'
@@ -82,6 +113,10 @@ export interface Bandit {
   roofBounds?: { minX: number; maxX: number; minZ: number; maxZ: number };
   ringSlotAngle?: number;
   knockoutTimer?: number;
+  dissolveTimer?: number;
+  dissolveDuration?: number;
+  lootDropped?: boolean;
+  weaponDropped?: boolean;
   hitReactionType?: 'slash_h' | 'slash_v' | 'thrust' | 'heavy';
   hitDirection?: THREE.Vector3;
   awareness: number;
@@ -127,8 +162,12 @@ export class EnemiesManager {
   public slashFlashes: SlashFlash[] = [];
   public popups: any[] = [];
   public pellets: WebPellet[] = [];
+  public playerBullets: PlayerBullet[] = [];
   public enemyProjectiles: EnemyProjectile[] = [];
   public smokeClouds: SmokeCloud[] = [];
+  public lootDrops: LootDrop[] = [];
+  private dissolveWisps: DissolveWisp[] = [];
+  private nextLootId = 1;
 
   // Tactical Ring & Dual Attack Token Arbiter (Up to 2 attackers simultaneously)
   public attackTokenIds: number[] = [];
@@ -144,10 +183,15 @@ export class EnemiesManager {
   public parryDuration = 0.38;
   public parryCooldown = 0;
 
+  // Skill Upgrade Multiplier (katanaMastery)
+  public damageMultiplier = 1.0;
+
   private nextId = 1;
 
   // Shared geometries & materials for procedural 3D combat sparks (No white canvas squares!)
   private sparkGeom = new THREE.SphereGeometry(0.065, 4, 4);
+  private wispGeom = new THREE.SphereGeometry(0.18, 6, 6);
+  private lootRingGeom = new THREE.RingGeometry(0.32, 0.44, 18);
   private sparkGoldMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.95 });
   private sparkCyanMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.95 });
   private sparkWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1.0 });
@@ -156,6 +200,455 @@ export class EnemiesManager {
 
   constructor() {
     this.group = new THREE.Group();
+  }
+
+  private isDefeatedState(state: Bandit['state']): boolean {
+    return state === 'KNOCKED_OUT' || state === 'DISSOLVING';
+  }
+
+  public clearAll() {
+    for (const b of this.bandits) {
+      this.cleanupBanditResources(b);
+    }
+    this.bandits = [];
+    this.attackTokenIds = [];
+
+    for (const ld of this.lootDrops) {
+      this.cleanupLootResources(ld);
+    }
+    this.lootDrops = [];
+
+    for (const w of this.dissolveWisps) {
+      this.group.remove(w.mesh);
+      w.mat.dispose();
+    }
+    this.dissolveWisps = [];
+
+    for (const ep of this.enemyProjectiles) {
+      this.group.remove(ep.mesh);
+    }
+    this.enemyProjectiles = [];
+
+    for (const p of this.pellets) {
+      this.group.remove(p.mesh);
+    }
+    this.pellets = [];
+
+    for (const pb of this.playerBullets) {
+      this.group.remove(pb.mesh);
+      pb.mesh.geometry.dispose();
+      (pb.mesh.material as THREE.Material).dispose();
+    }
+    this.playerBullets = [];
+  }
+
+  public getArchetypeWeapon(archetype: BanditArchetype): EnemyWeaponType {
+    if (archetype === 'punk') return 'bat';
+    if (archetype === 'ninja') return 'ninjato';
+    if (archetype === 'merc') return 'rifle';
+    return 'knuckle';
+  }
+
+  public markBanditDefeated(b: Bandit, initKnockoutTimer = 0, playSound = true) {
+    b.health = 0;
+    b.state = 'KNOCKED_OUT';
+    b.knockoutTimer = initKnockoutTimer;
+    b.attackTimer = 0;
+    if (playSound) {
+      soundEngine.playDefeat();
+    }
+    b.healthBarMesh.visible = false;
+    if (b.awarenessBarMesh) b.awarenessBarMesh.visible = false;
+    if (b.laserLine) b.laserLine.visible = false;
+    if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
+    this.attackTokenIds = this.attackTokenIds.filter((id) => id !== b.id);
+
+    if (!b.weaponDropped) {
+      b.weaponDropped = true;
+      const dropPos = new THREE.Vector3();
+      if (b.rig?.weapon) {
+        b.rig.weapon.getWorldPosition(dropPos);
+        b.rig.weapon.visible = false;
+      } else {
+        dropPos.copy(b.position).add(new THREE.Vector3(0, 0.9, 0));
+      }
+      const floorY = b.fallTriggeredKO ? 0.25 : b.spawnPoint.y;
+      const bounds = b.fallTriggeredKO ? undefined : b.roofBounds;
+      this.spawnLootDrop(
+        this.getArchetypeWeapon(b.archetype),
+        1,
+        dropPos,
+        floorY,
+        bounds,
+        b.mesh.rotation.y + Math.PI * 0.35
+      );
+    }
+    this.updateBanditHealthBar(b);
+  }
+
+  private cleanupBanditResources(b: Bandit) {
+    this.group.remove(b.mesh);
+    if (b.laserLine) {
+      this.group.remove(b.laserLine);
+      b.laserLine.geometry.dispose();
+      (b.laserLine.material as THREE.Material).dispose();
+    }
+    const hbMat = b.healthBarMesh.material as THREE.MeshBasicMaterial;
+    hbMat.map?.dispose();
+    hbMat.dispose();
+    b.healthBarMesh.geometry.dispose();
+    if (b.awarenessBarMesh) {
+      b.awarenessBarMesh.geometry.dispose();
+      (b.awarenessBarMesh.material as THREE.Material).dispose();
+    }
+    b.cocoonMesh.geometry.dispose();
+    (b.cocoonMesh.material as THREE.Material).dispose();
+    disposeEnemyRig(b.rig);
+  }
+
+  private cleanupLootResources(ld: LootDrop) {
+    this.group.remove(ld.group);
+    ld.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        if (obj.geometry !== this.lootRingGeom) {
+          obj.geometry.dispose();
+        }
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) m.dispose();
+      }
+    });
+  }
+
+  private spawnDissolveSmokeBurst(pos: THREE.Vector3, archetype: BanditArchetype, count = 14) {
+    const accentColor =
+      archetype === 'ninja'
+        ? 0x38bdf8
+        : archetype === 'merc'
+        ? 0x22d3ee
+        : archetype === 'bruiser'
+        ? 0xf43f5e
+        : 0xf59e0b;
+
+    for (let i = 0; i < count; i++) {
+      const isDark = i % 3 !== 0;
+      const mat = new THREE.MeshBasicMaterial({
+        color: isDark ? 0x0f172a : accentColor,
+        transparent: true,
+        opacity: isDark ? 0.78 : 0.88,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.wispGeom, mat);
+      mesh.position.set(
+        pos.x + (Math.random() - 0.5) * 0.65,
+        pos.y + 0.18 + Math.random() * 0.55,
+        pos.z + (Math.random() - 0.5) * 0.65
+      );
+      const baseScale = isDark ? 0.9 + Math.random() * 0.9 : 0.5 + Math.random() * 0.55;
+      mesh.scale.setScalar(baseScale);
+      this.group.add(mesh);
+
+      const angle = Math.random() * Math.PI * 2;
+      const radialSpeed = 0.6 + Math.random() * 2.1;
+      const maxLife = 0.65 + Math.random() * 0.45;
+      this.dissolveWisps.push({
+        mesh,
+        mat,
+        velocity: new THREE.Vector3(
+          Math.cos(angle) * radialSpeed,
+          1.4 + Math.random() * 2.4,
+          Math.sin(angle) * radialSpeed
+        ),
+        life: maxLife,
+        maxLife,
+        baseScale,
+      });
+    }
+  }
+
+  private buildLootMesh(type: LootType): { group: THREE.Group; itemMesh: THREE.Group; ringMesh: THREE.Mesh } {
+    const root = new THREE.Group();
+    const itemMesh = new THREE.Group();
+    root.add(itemMesh);
+
+    let ringColor = 0xf59e0b;
+
+    if (type === 'coins') {
+      ringColor = 0xf59e0b;
+      const goldMat = new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.65,
+        metalness: 0.88,
+        roughness: 0.18,
+      });
+      for (let i = 0; i < 2; i++) {
+        const koban = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.032, 12), goldMat);
+        koban.scale.set(0.72, 1, 1.32);
+        koban.rotation.x = Math.PI / 2 - 0.25;
+        koban.rotation.z = i === 0 ? 0.28 : -0.32;
+        koban.position.set(i === 0 ? -0.05 : 0.06, i * 0.05, i * 0.02);
+        itemMesh.add(koban);
+      }
+    } else if (type === 'shuriken') {
+      ringColor = 0x38bdf8;
+      const steelMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.6,
+        metalness: 0.92,
+        roughness: 0.15,
+      });
+      const bladeA = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.028, 0.095), steelMat);
+      const bladeB = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.028, 0.42), steelMat);
+      bladeA.rotation.x = 0.25;
+      bladeB.rotation.x = 0.25;
+      itemMesh.add(bladeA, bladeB);
+
+      const core = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.06, 0.04, 10),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.85, roughness: 0.25 })
+      );
+      core.rotation.x = 0.25;
+      itemMesh.add(core);
+    } else if (type === 'smoke') {
+      ringColor = 0x10b981;
+      const bombMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        metalness: 0.55,
+        roughness: 0.35,
+      });
+      const bandMat = new THREE.MeshStandardMaterial({
+        color: 0x10b981,
+        emissive: 0x10b981,
+        emissiveIntensity: 0.95,
+        roughness: 0.25,
+      });
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), bombMat);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.024, 6, 16), bandMat);
+      band.rotation.x = Math.PI / 2;
+      itemMesh.add(orb, band);
+    } else if (type === 'heal') {
+      ringColor = 0x22c55e;
+      const vialMat = new THREE.MeshStandardMaterial({
+        color: 0x4ade80,
+        emissive: 0x16a34a,
+        emissiveIntensity: 0.85,
+        roughness: 0.2,
+        metalness: 0.15,
+      });
+      const capMat = new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        metalness: 0.8,
+        roughness: 0.25,
+      });
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.3, 10), vialMat);
+      body.rotation.z = 0.35;
+      const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.05, 10), capMat);
+      capTop.position.set(-0.055, 0.145, 0);
+      capTop.rotation.z = 0.35;
+      const capBot = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.05, 10), capMat);
+      capBot.position.set(0.055, -0.145, 0);
+      capBot.rotation.z = 0.35;
+      itemMesh.add(body, capTop, capBot);
+    } else if (type === 'armor') {
+      ringColor = 0x60a5fa;
+      const plateMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        emissive: 0x1d4ed8,
+        emissiveIntensity: 0.35,
+        metalness: 0.85,
+        roughness: 0.25,
+      });
+      const crestMat = new THREE.MeshStandardMaterial({
+        color: 0x60a5fa,
+        emissive: 0x3b82f6,
+        emissiveIntensity: 1.0,
+        metalness: 0.4,
+        roughness: 0.2,
+      });
+      const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.34, 0.075), plateMat);
+      const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), crestMat);
+      crest.position.z = 0.05;
+      itemMesh.add(chestPlate, crest);
+    } else if (type === 'bat') {
+      ringColor = 0xf59e0b;
+      const woodMat = new THREE.MeshStandardMaterial({
+        color: 0x92400e,
+        emissive: 0x78350f,
+        emissiveIntensity: 0.35,
+        roughness: 0.65,
+        metalness: 0.1,
+      });
+      const gripMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+      const bat = new THREE.Group();
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.072, 0.78, 8), woodMat);
+      barrel.position.y = 0.08;
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.18, 8), gripMat);
+      grip.position.y = -0.25;
+      bat.add(barrel, grip);
+      bat.rotation.z = -0.58;
+      itemMesh.add(bat);
+    } else if (type === 'ninjato') {
+      ringColor = 0x38bdf8;
+      const bladeMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.85,
+        metalness: 0.95,
+        roughness: 0.12,
+      });
+      const hiltMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.7,
+        roughness: 0.35,
+      });
+      const sword = new THREE.Group();
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.68, 0.056), bladeMat);
+      blade.position.y = 0.14;
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.018, 0.09), hiltMat);
+      guard.position.y = -0.18;
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.18, 6), hiltMat);
+      grip.position.y = -0.27;
+      sword.add(blade, guard, grip);
+      sword.rotation.z = -0.52;
+      itemMesh.add(sword);
+    } else if (type === 'rifle') {
+      ringColor = 0x84cc16;
+      const gunMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        emissive: 0x1e293b,
+        emissiveIntensity: 0.35,
+        metalness: 0.85,
+        roughness: 0.25,
+      });
+      const opticMat = new THREE.MeshStandardMaterial({
+        color: 0x84cc16,
+        emissive: 0x84cc16,
+        emissiveIntensity: 0.95,
+      });
+      const rifle = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.14, 0.56), gunMat);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.34, 8), gunMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.03, 0.36);
+      const mag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.1), gunMat);
+      mag.position.set(0, -0.12, 0.04);
+      mag.rotation.x = -0.2;
+      const sight = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.08), opticMat);
+      sight.position.set(0, 0.09, 0.02);
+      rifle.add(body, barrel, mag, sight);
+      rifle.rotation.z = 0.28;
+      rifle.rotation.x = -0.22;
+      itemMesh.add(rifle);
+    } else {
+      // 'knuckle' (Heavy iron steel knuckles)
+      ringColor = 0xf43f5e;
+      const ironMat = new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        emissive: 0x475569,
+        emissiveIntensity: 0.45,
+        metalness: 0.92,
+        roughness: 0.2,
+      });
+      const bandMat = new THREE.MeshStandardMaterial({
+        color: 0xf43f5e,
+        emissive: 0xe11d48,
+        emissiveIntensity: 0.85,
+      });
+      const knuckleGroup = new THREE.Group();
+      const block = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.16), ironMat);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.06, 0.18), bandMat);
+      knuckleGroup.add(block, band);
+      knuckleGroup.rotation.set(0.35, 0.4, 0.25);
+      itemMesh.add(knuckleGroup);
+    }
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: ringColor,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(this.lootRingGeom, ringMat);
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.y = 0.04;
+    root.add(ringMesh);
+
+    itemMesh.position.y = 0.34;
+    return { group: root, itemMesh, ringMesh };
+  }
+
+  private spawnLootDrop(
+    type: LootType,
+    amount: number,
+    origin: THREE.Vector3,
+    floorY: number,
+    roofBounds?: { minX: number; maxX: number; minZ: number; maxZ: number },
+    angleOffset = 0
+  ) {
+    const { group, itemMesh, ringMesh } = this.buildLootMesh(type);
+    const angle = angleOffset + (Math.random() - 0.5) * 0.7;
+    const fromElevatedHand = origin.y > floorY + 0.35;
+    const speed = fromElevatedHand ? 1.4 + Math.random() * 1.1 : 2.0 + Math.random() * 1.4;
+    const startY = fromElevatedHand ? origin.y : floorY + 0.45;
+    const startPos = new THREE.Vector3(origin.x, startY, origin.z);
+    group.position.copy(startPos);
+    this.group.add(group);
+
+    this.lootDrops.push({
+      id: this.nextLootId++,
+      type,
+      amount,
+      group,
+      itemMesh,
+      ringMesh,
+      position: startPos,
+      velocity: new THREE.Vector3(
+        Math.cos(angle) * speed,
+        fromElevatedHand ? 2.4 + Math.random() * 0.9 : 5.2 + Math.random() * 1.4,
+        Math.sin(angle) * speed
+      ),
+      floorY,
+      roofBounds,
+      age: 0,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  private spawnEnemyLootDrops(b: Bandit) {
+    const floorY = b.fallTriggeredKO ? 0.25 : b.spawnPoint.y;
+    const bounds = b.fallTriggeredKO ? undefined : b.roofBounds;
+    const baseAngle = Math.random() * Math.PI * 2;
+
+    // 1. Always drop Gold Ryo coins scaled honestly by enemy class
+    const coinAmount =
+      b.archetype === 'bruiser'
+        ? 38 + Math.floor(Math.random() * 11)
+        : b.archetype === 'merc'
+        ? 32 + Math.floor(Math.random() * 11)
+        : b.archetype === 'ninja'
+        ? 26 + Math.floor(Math.random() * 11)
+        : 20 + Math.floor(Math.random() * 11);
+    this.spawnLootDrop('coins', coinAmount, b.position, floorY, bounds, baseAngle);
+
+    // 2. Class-honest secondary gear drop (75% chance)
+    if (Math.random() < 0.75) {
+      const r = Math.random();
+      if (b.archetype === 'ninja') {
+        if (r < 0.62) this.spawnLootDrop('shuriken', 3, b.position, floorY, bounds, baseAngle + 2.2);
+        else this.spawnLootDrop('smoke', 1, b.position, floorY, bounds, baseAngle + 2.2);
+      } else if (b.archetype === 'merc') {
+        if (r < 0.62) this.spawnLootDrop('armor', 35, b.position, floorY, bounds, baseAngle + 2.2);
+        else this.spawnLootDrop('heal', 28, b.position, floorY, bounds, baseAngle + 2.2);
+      } else if (b.archetype === 'bruiser') {
+        if (r < 0.65) this.spawnLootDrop('armor', 45, b.position, floorY, bounds, baseAngle + 2.2);
+        else this.spawnLootDrop('heal', 35, b.position, floorY, bounds, baseAngle + 2.2);
+      } else {
+        if (r < 0.60) this.spawnLootDrop('heal', 25, b.position, floorY, bounds, baseAngle + 2.2);
+        else this.spawnLootDrop('coins', 15, b.position, floorY, bounds, baseAngle + 2.2);
+      }
+    }
   }
 
   public triggerParry(): boolean {
@@ -287,298 +780,19 @@ export class EnemiesManager {
     const metalMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.25, metalness: 0.85 });
     const bootMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.85 });
 
-    // Hips Root
-    const hips = new THREE.Group();
-    hips.position.y = 0.88 * scaleVal;
-    banditGroup.add(hips);
-
-    // Spine & Torso
-    const spine = new THREE.Group();
-    hips.add(spine);
-
-    const chestW = archetype === 'bruiser' ? 0.62 : 0.50;
-    const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(chestW, 0.65, 0.34), vestMat);
-    torsoMesh.position.y = 0.32;
-    torsoMesh.castShadow = true;
-    spine.add(torsoMesh);
-
-    // Merc tactical chest plate or Bruiser belt buckle
-    if (archetype === 'merc') {
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.45, 0.08), metalMat);
-      plate.position.set(0, 0.35, 0.16);
-      spine.add(plate);
-    } else if (archetype === 'bruiser') {
-      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.1, 10), metalMat);
-      belt.position.y = 0.02;
-      spine.add(belt);
-    }
-
-    // Anatomical Neck connecting into torso
-    const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.14, 8), skinMat);
-    neckMesh.position.y = 0.58;
-    spine.add(neckMesh);
-
-    // Head Group & Sculpted Cranium
-    const head = new THREE.Group();
-    head.position.y = 0.70;
-    spine.add(head);
-
-    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.165, 12, 12), skinMat);
-    headMesh.scale.set(0.92, 1.08, 1.0);
-    headMesh.castShadow = true;
-    head.add(headMesh);
-
-    // Sculpted superhero comic chin & jawline
-    const chinMesh = new THREE.Mesh(new THREE.ConeGeometry(0.10, 0.13, 6), skinMat);
-    chinMesh.rotation.x = Math.PI;
-    chinMesh.position.set(0, -0.07, 0.05);
-    head.add(chinMesh);
-
-    // 3D FACIAL FEATURES: Eyes with white sclera, dark irises, and angry furrowed brows
-    const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1 });
-    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x09090b });
-    const browMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 });
-
-    for (const side of [-1, 1]) {
-      // White eye sphere
-      const eyeWhite = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), eyeWhiteMat);
-      eyeWhite.position.set(side * 0.065, 0.02, 0.145);
-      head.add(eyeWhite);
-
-      // Dark pupil / iris staring aggressively forward
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), pupilMat);
-      pupil.position.set(side * 0.065, 0.02, 0.168);
-      head.add(pupil);
-
-      // Furrowed thick angry eyebrow angled down to center
-      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.022, 0.04), browMat);
-      brow.position.set(side * 0.065, 0.055, 0.155);
-      brow.rotation.z = side * -0.25;
-      head.add(brow);
-
-      // 3D Ear on left and right side of head
-      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.065, 0.04), skinMat);
-      ear.position.set(side * 0.165, 0.01, 0);
-      head.add(ear);
-    }
-
-    // 3D SCULPTED NOSE with bridge and nostril base
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.075, 4), skinMat);
-    nose.rotation.x = -Math.PI / 2.3;
-    nose.position.set(0, -0.01, 0.18);
-    head.add(nose);
-
-    // 3D SCULPTED MOUTH: Snarling grimace showing white clenched teeth line
-    const mouthCavity = new THREE.Mesh(
-      new THREE.BoxGeometry(0.085, 0.032, 0.02),
-      new THREE.MeshBasicMaterial({ color: 0x450a0a })
+    // Build full hero-parity articulated human rig (hips, lumbar, thorax, neck, head, clavicles, arms, hands, legs, feet)
+    const { rig, dangerIndicator } = buildArticulatedEnemyRig(
+      banditGroup,
+      archetype,
+      scaleVal,
+      x,
+      z,
+      vestMat,
+      pantsMat,
+      skinMat,
+      metalMat,
+      bootMat
     );
-    mouthCavity.position.set(0, -0.07, 0.152);
-    head.add(mouthCavity);
-
-    const teeth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.068, 0.015, 0.022),
-      new THREE.MeshBasicMaterial({ color: 0xf8fafc })
-    );
-    teeth.position.set(0, -0.065, 0.156);
-    head.add(teeth);
-
-    // Archetype-specific headgear & face accessories
-    if (archetype === 'bruiser') {
-      // Shaved head with flat leather biker cap & heavy jaw stubble
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.19, 0.08, 10), vestMat);
-      cap.position.y = 0.15;
-      head.add(cap);
-    } else if (archetype === 'punk') {
-      // Neon Magenta punk mohawk & red bandana
-      const mohawk = new THREE.Mesh(
-        new THREE.BoxGeometry(0.06, 0.18, 0.34),
-        new THREE.MeshStandardMaterial({ color: 0xec4899, emissive: 0xbe185d, emissiveIntensity: 0.5 })
-      );
-      mohawk.position.set(0, 0.18, 0);
-      head.add(mohawk);
-      const bandana = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.08, 0.22), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
-      bandana.position.set(0, -0.08, 0.05);
-      head.add(bandana);
-    } else if (archetype === 'ninja') {
-      // Ninja assassin cowl with glowing crimson ocular visor
-      const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 10), vestMat);
-      head.add(cowl);
-      const visor = new THREE.Mesh(
-        new THREE.BoxGeometry(0.24, 0.05, 0.04),
-        new THREE.MeshBasicMaterial({ color: 0xef4444 })
-      );
-      visor.position.set(0, 0.02, 0.18);
-      head.add(visor);
-    } else {
-      // Merc ballistic combat helmet with night-vision monocle
-      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 10), metalMat);
-      helmet.position.y = 0.04;
-      head.add(helmet);
-      const optic = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.04, 0.04, 0.12, 8),
-        new THREE.MeshBasicMaterial({ color: 0x06b6d4 })
-      );
-      optic.rotation.x = Math.PI / 2;
-      optic.position.set(0.08, 0.05, 0.22);
-      head.add(optic);
-    }
-
-    // Left Arm Hierarchy with Shoulder & Elbow Cap
-    const leftUpperArm = new THREE.Group();
-    leftUpperArm.position.set(chestW * 0.55 + 0.04, 0.55, 0);
-    spine.add(leftUpperArm);
-    const lDeltoid = new THREE.Mesh(new THREE.SphereGeometry(0.088, 8, 8), vestMat);
-    leftUpperArm.add(lDeltoid);
-    const lBicep = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.26, 8), skinMat);
-    lBicep.position.y = -0.13;
-    leftUpperArm.add(lBicep);
-
-    const lElbow = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), vestMat);
-    lElbow.position.set(0, -0.26, -0.015);
-    leftUpperArm.add(lElbow);
-
-    const leftForearm = new THREE.Group();
-    leftForearm.position.y = -0.26;
-    leftUpperArm.add(leftForearm);
-    const lForearmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.24, 8), skinMat);
-    lForearmMesh.position.y = -0.12;
-    leftForearm.add(lForearmMesh);
-
-    // Fist with individual thumb and knuckles
-    const lFist = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), metalMat);
-    lFist.position.y = -0.25;
-    leftForearm.add(lFist);
-    const lThumb = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.015, 0.06, 6), skinMat);
-    lThumb.position.set(0.045, -0.24, 0.02);
-    lThumb.rotation.z = 0.55;
-    leftForearm.add(lThumb);
-
-    // Right Arm Hierarchy & Weapon
-    const rightUpperArm = new THREE.Group();
-    rightUpperArm.position.set(-(chestW * 0.55 + 0.04), 0.55, 0);
-    spine.add(rightUpperArm);
-    const rDeltoid = new THREE.Mesh(new THREE.SphereGeometry(0.088, 8, 8), vestMat);
-    rightUpperArm.add(rDeltoid);
-    const rBicep = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.26, 8), skinMat);
-    rBicep.position.y = -0.13;
-    rightUpperArm.add(rBicep);
-
-    const rElbow = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), vestMat);
-    rElbow.position.set(0, -0.26, -0.015);
-    rightUpperArm.add(rElbow);
-
-    const rightForearm = new THREE.Group();
-    rightForearm.position.y = -0.26;
-    rightUpperArm.add(rightForearm);
-    const rForearmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.24, 8), skinMat);
-    rForearmMesh.position.y = -0.12;
-    rightForearm.add(rForearmMesh);
-
-    // Right Hand & Weapon
-    const weapon = new THREE.Group();
-    weapon.position.y = -0.24;
-    rightForearm.add(weapon);
-
-    const rFist = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), metalMat);
-    weapon.add(rFist);
-
-    // Glowing red danger indicator on weapon tip for telegraphed combat windups
-    const dangerIndicator = new THREE.Mesh(
-      new THREE.SphereGeometry(0.09, 8, 8),
-      new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0 })
-    );
-    dangerIndicator.position.set(0, 0.45, 0.1);
-    weapon.add(dangerIndicator);
-
-    if (archetype === 'bruiser') {
-      // Heavy spiked knuckle dusters
-      const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), metalMat);
-      weapon.add(knuckle);
-    } else if (archetype === 'punk') {
-      // Spiked baseball bat
-      const bat = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.07, 0.85, 8), new THREE.MeshStandardMaterial({ color: 0x92400e }));
-      bat.rotation.x = Math.PI / 3;
-      bat.position.set(0, 0.15, 0.25);
-      weapon.add(bat);
-    } else if (archetype === 'ninja') {
-      // Ninja Ninjato Katana
-      const swordHilt = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.22, 6), metalMat);
-      weapon.add(swordHilt);
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.75, 0.05), metalMat);
-      blade.position.y = 0.42;
-      weapon.add(blade);
-    } else {
-      // Merc Tactical Carbine Assault Rifle with underbarrel red laser sight
-      const rifle = new THREE.Group();
-      const rifleBody = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.65), metalMat);
-      rifleBody.position.set(0, 0.05, 0.15);
-      rifle.add(rifleBody);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.35, 8), metalMat);
-      barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(0, 0.08, 0.55);
-      rifle.add(barrel);
-      const mag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.10), metalMat);
-      mag.position.set(0, -0.09, 0.18);
-      mag.rotation.x = -0.2;
-      rifle.add(mag);
-      rifle.rotation.x = Math.PI / 3.5;
-      weapon.add(rifle);
-    }
-
-    // Legs Rigging with Sculpted Knee Pads & Boots
-    const legW = chestW * 0.28;
-    const leftThigh = new THREE.Group();
-    leftThigh.position.set(legW, 0, 0);
-    hips.add(leftThigh);
-    const lThighMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.38, 8), pantsMat);
-    lThighMesh.position.y = -0.19;
-    lThighMesh.castShadow = true;
-    leftThigh.add(lThighMesh);
-
-    const lKneePad = new THREE.Mesh(new THREE.SphereGeometry(0.082, 8, 8), vestMat);
-    lKneePad.position.set(0, -0.38, 0.035);
-    leftThigh.add(lKneePad);
-
-    const leftShin = new THREE.Group();
-    leftShin.position.y = -0.38;
-    leftThigh.add(leftShin);
-    const lShinMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.36, 8), pantsMat);
-    lShinMesh.position.y = -0.18;
-    lShinMesh.castShadow = true;
-    leftShin.add(lShinMesh);
-    const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.22), bootMat);
-    lBoot.position.set(0, -0.34, 0.04);
-    leftShin.add(lBoot);
-    const lSole = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.03, 0.24), new THREE.MeshBasicMaterial({ color: 0x09090b }));
-    lSole.position.set(0, -0.40, 0.04);
-    leftShin.add(lSole);
-
-    const rightThigh = new THREE.Group();
-    rightThigh.position.set(-legW, 0, 0);
-    hips.add(rightThigh);
-    const rThighMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.38, 8), pantsMat);
-    rThighMesh.position.y = -0.19;
-    rThighMesh.castShadow = true;
-    rightThigh.add(rThighMesh);
-
-    const rKneePad = new THREE.Mesh(new THREE.SphereGeometry(0.082, 8, 8), vestMat);
-    rKneePad.position.set(0, -0.38, 0.035);
-    rightThigh.add(rKneePad);
-
-    const rightShin = new THREE.Group();
-    rightShin.position.y = -0.38;
-    rightThigh.add(rightShin);
-    const rShinMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.36, 8), pantsMat);
-    rShinMesh.position.y = -0.18;
-    rShinMesh.castShadow = true;
-    rightShin.add(rShinMesh);
-    const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.22), bootMat);
-    rBoot.position.set(0, -0.34, 0.04);
-    rightShin.add(rBoot);
-    const rSole = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.03, 0.24), new THREE.MeshBasicMaterial({ color: 0x09090b }));
-    rSole.position.set(0, -0.40, 0.04);
-    rightShin.add(rSole);
 
     // Health Bar Billboard over head
     const hbCanvas = document.createElement('canvas');
@@ -630,21 +844,6 @@ export class EnemiesManager {
     }
 
     this.group.add(banditGroup);
-
-    const rig: BanditRig = {
-      spine,
-      head,
-      leftUpperArm,
-      leftForearm,
-      rightUpperArm,
-      rightForearm,
-      weapon,
-      leftThigh,
-      leftShin,
-      rightThigh,
-      rightShin,
-      walkPhase: Math.random() * Math.PI * 2,
-    };
 
     // Diegetic Stealth Awareness Diamond (Hidden when UNAWARE, Amber when SUSPICIOUS, Red flash when ALERT)
     const awarenessBarMesh = new THREE.Mesh(
@@ -744,7 +943,7 @@ export class EnemiesManager {
     const normLook = lookDir.clone().normalize();
 
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT') continue;
+      if (this.isDefeatedState(b.state)) continue;
       const toBandit = b.position.clone().add(new THREE.Vector3(0, 1.2, 0)).sub(origin);
       const dist = toBandit.length();
       if (dist > maxDist || dist < 1.2) continue;
@@ -768,7 +967,8 @@ export class EnemiesManager {
     playerPos: THREE.Vector3,
     playerAngle: number,
     seriesIndex: number,
-    strikeIndex: number
+    strikeIndex: number,
+    trophyWeapon: EnemyWeaponType | null = null
   ): { hitCount: number; defeatedCount: number; blockedCount: number; launchedBandit: Bandit | null } {
     let hitCount = 0;
     let defeatedCount = 0;
@@ -778,75 +978,110 @@ export class EnemiesManager {
     const series = seriesIndex % 3;
     const step = strikeIndex % 5;
 
-    // Series configurations:
-    // Series 0: Katana Master
-    // Series 1: Wushu Mixed Martial Arts
-    // Series 2: Acrobatic Aerial Spins
     const configSeries = [
       {
         damages: [65, 80, 70, 75, 95],
         words: ['IAI-SLASH!', 'CLEAVE!', 'KESAGIRI!', 'TSUKI!', 'CYCLONE!'],
-        ranges: [4.2, 4.6, 4.3, 4.8, 4.6],
-        cones: [150, 95, 110, 60, 360],
+        ranges: [2.45, 2.55, 2.50, 2.75, 2.65],
+        cones: [105, 80, 95, 55, 360],
         isBlade: true,
       },
       {
         damages: [42, 52, 48, 58, 88],
         words: ['PALM!', 'TIGER-KNEE!', 'SWEEP!', 'BACKFIST!', 'UPPERCUT!'],
-        ranges: [3.9, 4.2, 4.3, 4.0, 4.4],
-        cones: [100, 85, 180, 120, 90],
+        ranges: [2.05, 2.15, 2.25, 2.10, 2.20],
+        cones: [85, 75, 110, 90, 80],
         isBlade: false,
       },
       {
         damages: [50, 62, 68, 58, 98],
         words: ['AXE-KICK!', 'TORNADO!', 'SOMERSAULT!', 'HELICOPTER!', 'SPIRAL-BLADE!'],
-        ranges: [4.2, 4.5, 4.4, 4.6, 5.0],
-        cones: [90, 160, 100, 360, 360],
+        ranges: [2.30, 2.45, 2.35, 2.55, 2.70],
+        cones: [80, 110, 85, 360, 360],
         isBlade: step === 4,
       },
     ];
 
     const currentConfig = configSeries[series];
-    const damage = currentConfig.damages[step];
-    const word = currentConfig.words[step];
-    const hitRadius = currentConfig.ranges[step];
+    const weaponDmgBoost =
+      trophyWeapon === 'ninjato'
+        ? 1.4
+        : trophyWeapon === 'knuckle'
+        ? 1.45
+        : trophyWeapon === 'bat'
+        ? 1.25
+        : 1.0;
+    const weaponImpulseBoost =
+      trophyWeapon === 'bat' ? 1.55 : trophyWeapon === 'knuckle' ? 1.35 : 1.0;
+
+    const damage = Math.round(currentConfig.damages[step] * this.damageMultiplier * weaponDmgBoost);
+    const word =
+      trophyWeapon === 'bat'
+        ? 'SMASH!'
+        : trophyWeapon === 'knuckle'
+        ? 'CRUSH!'
+        : currentConfig.words[step];
+    const hitRadius = currentConfig.ranges[step] + (trophyWeapon === 'bat' ? 0.22 : 0);
     const coneAngle = currentConfig.cones[step];
-    const isBlade = currentConfig.isBlade || (series === 2 && step === 4);
+    const isBlade =
+      trophyWeapon === 'bat' || trophyWeapon === 'knuckle'
+        ? false
+        : trophyWeapon === 'ninjato'
+        ? true
+        : currentConfig.isBlade || (series === 2 && step === 4);
+    const isWhirlwindSweep = coneAngle >= 360;
 
     const playerFwd = new THREE.Vector3(Math.sin(playerAngle), 0, Math.cos(playerAngle)).normalize();
     const playerRight = new THREE.Vector3(-playerFwd.z, 0, playerFwd.x);
 
+    const candidates: { bandit: Bandit; horizDist: number; pushDir: THREE.Vector3; dot: number; score: number }[] = [];
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT' || b.state === 'FALLING_OFF_ROOF') continue;
-      const dist = playerPos.distanceTo(b.position);
-      if (dist > hitRadius) continue;
+      if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
+      if (b.hitCooldown > 0) continue;
+
+      const dy = Math.abs(b.position.y - playerPos.y);
+      if (dy > 2.0) continue;
 
       const rawKnock = b.position.clone().sub(playerPos);
-      const horizDist = Math.max(0.1, Math.sqrt(rawKnock.x * rawKnock.x + rawKnock.z * rawKnock.z));
-      const pushDir = new THREE.Vector3(rawKnock.x / horizDist, 0, rawKnock.z / horizDist);
+      const horizDist = Math.hypot(rawKnock.x, rawKnock.z);
+      if (horizDist > hitRadius) continue;
 
-      // Check angular cone
-      if (coneAngle < 360) {
-        const dot = playerFwd.dot(pushDir);
+      const safeDist = Math.max(0.1, horizDist);
+      const pushDir = new THREE.Vector3(rawKnock.x / safeDist, 0, rawKnock.z / safeDist);
+      const dot = horizDist < 0.35 ? 1.0 : playerFwd.dot(pushDir);
+
+      if (!isWhirlwindSweep) {
         const minDot = Math.cos((coneAngle * 0.5 * Math.PI) / 180);
         if (dot < minDot) continue;
       }
 
-      if (b.hitCooldown > 0) continue;
+      const score = horizDist - dot * 0.65;
+      candidates.push({ bandit: b, horizDist, pushDir, dot, score });
+    }
+
+    if (candidates.length === 0) {
+      return { hitCount, defeatedCount, blockedCount, launchedBandit };
+    }
+
+    candidates.sort((a, b) => a.score - b.score);
+    const targetsToHit = isWhirlwindSweep ? candidates : [candidates[0]];
+
+    for (const entry of targetsToHit) {
+      const b = entry.bandit;
+      const pushDir = entry.pushDir;
       b.hitCooldown = 0.20;
       b.awareness = 1;
       b.alertState = 'ALERT';
       this.alertNearbyBandits(b.position, 22);
 
       hitCount++;
-      const massMult = b.archetype === 'bruiser' ? 0.75 : b.archetype === 'punk' ? 1.15 : 1.0;
+      const massMult = (b.archetype === 'bruiser' ? 0.75 : b.archetype === 'punk' ? 1.15 : 1.0) * weaponImpulseBoost;
 
-      // --- ACTIVE ENEMY RESISTANCE: PARRIES & BLOCKS ---
-      // Bandits facing player have a 30-42% chance to block incoming frontal attacks
       const toPlayer = playerPos.clone().sub(b.position).setY(0).normalize();
       const banditFacing = new THREE.Vector3(Math.sin(b.mesh.rotation.y), 0, Math.cos(b.mesh.rotation.y));
       const isFacingPlayer = banditFacing.dot(toPlayer) > -0.2;
       const canBlock =
+        trophyWeapon !== 'knuckle' &&
         isFacingPlayer &&
         b.state !== 'WEB_WRAPPED' &&
         b.state !== 'BLINDED' &&
@@ -854,34 +1089,41 @@ export class EnemiesManager {
         (!b.blockCooldown || b.blockCooldown <= 0);
 
       const blockChance = b.archetype === 'ninja' ? 0.42 : b.archetype === 'merc' ? 0.38 : 0.30;
-      const didBlock = canBlock && Math.random() < blockChance && step < 3; // Tsuki piercing thrust & 5th finisher break guard!
+      const didBlock = canBlock && Math.random() < blockChance && step < 3;
 
       if (didBlock) {
         blockedCount++;
         b.blockCooldown = 1.8;
         b.flinchTimer = 0.25;
-        // Absorbs 70% of damage
         const blockedDamage = Math.floor(damage * 0.30);
         b.health -= Math.max(8, blockedDamage);
         b.velocity.set(pushDir.x * 3.5 * massMult, 0, pushDir.z * 3.5 * massMult);
         soundEngine.playKatanaParry();
         this.spawnComicPopup(b.position, 'BLOCK!');
 
-        // Trigger a counter-flank tactical reposition
         b.flankDashTimer = 0.25;
         const flankSign = Math.random() < 0.5 ? 1 : -1;
         b.flankDashDir = new THREE.Vector3(-toPlayer.z * flankSign, 0, toPlayer.x * flankSign).normalize();
       } else {
-        // Full unblocked strike
-        const maxDamagePerHit = Math.floor(b.maxHealth * 0.45);
+        const capMult = Math.min(2.2, this.damageMultiplier * (trophyWeapon ? 1.35 : 1.0));
+        const maxDamagePerHit = Math.floor(b.maxHealth * (0.45 * capMult));
         b.health -= Math.min(damage, maxDamagePerHit);
-        b.flinchTimer = step === 4 ? 0.85 : step === 3 ? 0.72 : 0.55;
-        b.hitReactionType = step === 0 ? 'slash_h' : step === 1 ? 'slash_v' : step === 2 ? 'slash_h' : step === 3 ? 'thrust' : 'heavy';
+        b.flinchTimer = (step === 4 ? 0.85 : step === 3 ? 0.72 : 0.55) + (trophyWeapon === 'bat' ? 0.30 : 0);
+        b.hitReactionType =
+          trophyWeapon === 'knuckle' || trophyWeapon === 'bat'
+            ? 'heavy'
+            : step === 0
+            ? 'slash_h'
+            : step === 1
+            ? 'slash_v'
+            : step === 2
+            ? 'slash_h'
+            : step === 3
+            ? 'thrust'
+            : 'heavy';
         b.hitDirection = pushDir.clone();
 
-        // Apply physical knockback impulse
         if (series === 0) {
-          // Katana Series
           if (step === 0) {
             b.velocity.set((pushDir.x * 11 + playerRight.x * 4) * massMult, 0.8, (pushDir.z * 11 + playerRight.z * 4) * massMult);
           } else if (step === 1) {
@@ -889,32 +1131,24 @@ export class EnemiesManager {
           } else if (step === 2) {
             b.velocity.set((pushDir.x * 12 - playerRight.x * 4) * massMult, 1.4, (pushDir.z * 12 - playerRight.z * 4) * massMult);
           } else if (step === 3) {
-            // 4th STRIKE (Morote-Tsuki): Pure horizontal piercing thrust with heavy linear knockback!
             b.velocity.set(pushDir.x * 17.5 * massMult, 0.6, pushDir.z * 17.5 * massMult);
             this.spawnHitSparks(b.position, pushDir, true, true);
           } else {
-            // 5th STRIKE (360 Cyclone Finisher)
             b.velocity.set(pushDir.x * 16.5 * massMult, 2.8, pushDir.z * 16.5 * massMult);
             this.spawnHitSparks(b.position, pushDir, true, true);
           }
         } else if (series === 1) {
-          // Wushu Series
           if (step === 4) {
-            // Rising Dragon Uppercut
             b.velocity.set(pushDir.x * 12 * massMult, 8.5, pushDir.z * 12 * massMult);
           } else if (step === 2) {
-            // Low Snake Sweep
             b.velocity.set(pushDir.x * 10 * massMult, 0.2, pushDir.z * 10 * massMult);
           } else {
             b.velocity.set(pushDir.x * (8 + step * 2) * massMult, 1.2, pushDir.z * (8 + step * 2) * massMult);
           }
         } else {
-          // Acrobatic Series
           if (step === 0) {
-            // Axe Kick
             b.velocity.set(pushDir.x * 10 * massMult, -4.5, pushDir.z * 10 * massMult);
           } else if (step === 4) {
-            // Corkscrew Spiral Blade
             b.velocity.set(pushDir.x * 18 * massMult, 4.0, pushDir.z * 18 * massMult);
           } else {
             b.velocity.set(pushDir.x * 13 * massMult, 2.5, pushDir.z * 13 * massMult);
@@ -925,22 +1159,17 @@ export class EnemiesManager {
           soundEngine.playSwordSlash();
           if (step === 3) soundEngine.playPunch(2);
         } else {
-          soundEngine.playPunch(step === 4 ? 3 : 2);
+          soundEngine.playPunch(trophyWeapon === 'bat' || trophyWeapon === 'knuckle' || step === 4 ? 3 : 2);
         }
-        this.spawnComicPopup(b.position, step === 3 ? 'IMPALE!' : word);
+        this.spawnComicPopup(b.position, step === 3 && isBlade ? 'IMPALE!' : word);
       }
 
       if (b.health <= 0) {
-        b.health = 0;
-        b.state = 'KNOCKED_OUT';
-        b.knockoutTimer = 0;
         defeatedCount++;
-        soundEngine.playDefeat();
-        b.healthBarMesh.visible = false;
-        if (b.laserLine) b.laserLine.visible = false;
-        if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
+        this.markBanditDefeated(b, 0, true);
+      } else {
+        this.updateBanditHealthBar(b);
       }
-      this.updateBanditHealthBar(b);
     }
     return { hitCount, defeatedCount, blockedCount, launchedBandit };
   }
@@ -968,7 +1197,7 @@ export class EnemiesManager {
     return { hitCount: res.hitCount, defeatedCount: res.defeatedCount };
   }
 
-  // --- ATTACK: 2 FINISHER EXECUTIONS ---
+  // --- ATTACK: 2 FINISHER EXECUTIONS (Single primary target within physical blade reach) ---
   public performFinisher(
     playerPos: THREE.Vector3,
     playerAngle: number,
@@ -980,48 +1209,64 @@ export class EnemiesManager {
     const variant = finisherIndex % 2;
     const damages = [95, 115];
     const words = ['GUILLOTINE!', 'EXECUTE!'];
-    const damage = damages[variant];
+    const damage = Math.round(damages[variant] * this.damageMultiplier);
     const word = words[variant];
-    const hitRadius = 5.2;
+    const hitRadius = 2.65;
+    const playerFwd = new THREE.Vector3(Math.sin(playerAngle), 0, Math.cos(playerAngle)).normalize();
+
+    let bestTarget: Bandit | null = null;
+    let bestScore = Infinity;
 
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT') continue;
-      const dist = playerPos.distanceTo(b.position);
-      if (dist < hitRadius) {
-        if (b.hitCooldown > 0) continue;
-        b.hitCooldown = 0.35;
+      if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
+      if (b.hitCooldown > 0) continue;
+      if (Math.abs(b.position.y - playerPos.y) > 2.0) continue;
 
-        hitCount++;
-        b.health -= damage;
-        b.flinchTimer = 0.85;
+      const dx = b.position.x - playerPos.x;
+      const dz = b.position.z - playerPos.z;
+      const horizDist = Math.hypot(dx, dz);
+      if (horizDist > hitRadius) continue;
 
-        const rawKnock = b.position.clone().sub(playerPos);
-        const horizDist = Math.max(0.1, Math.sqrt(rawKnock.x * rawKnock.x + rawKnock.z * rawKnock.z));
-        const pushDir = new THREE.Vector3(rawKnock.x / horizDist, 0, rawKnock.z / horizDist);
+      const safeDist = Math.max(0.1, horizDist);
+      const dot = horizDist < 0.35 ? 1.0 : (dx / safeDist) * playerFwd.x + (dz / safeDist) * playerFwd.z;
+      if (dot < 0.25 && horizDist > 1.2) continue;
 
-        if (variant === 0) {
-          b.velocity.set(pushDir.x * 14, -8, pushDir.z * 14);
-        } else {
-          b.velocity.set(pushDir.x * 16, 2, pushDir.z * 16);
-        }
-
-        soundEngine.playSwordSlash();
-        soundEngine.playPunch(3);
-        this.spawnComicPopup(b.position, word);
-
-        if (b.health <= 0) {
-          b.health = 0;
-          b.state = 'KNOCKED_OUT';
-          b.knockoutTimer = 0;
-          defeatedCount++;
-          soundEngine.playDefeat();
-          b.healthBarMesh.visible = false;
-          if (b.laserLine) b.laserLine.visible = false;
-          if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
-        }
-        this.updateBanditHealthBar(b);
+      const score = horizDist - dot * 0.8 - (b.health < 50 ? 0.5 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        bestTarget = b;
       }
     }
+
+    if (bestTarget) {
+      bestTarget.hitCooldown = 0.35;
+      hitCount = 1;
+      bestTarget.health -= damage;
+      bestTarget.flinchTimer = 0.85;
+      bestTarget.hitReactionType = 'heavy';
+
+      const rawKnock = bestTarget.position.clone().sub(playerPos);
+      const horizDist = Math.max(0.1, Math.sqrt(rawKnock.x * rawKnock.x + rawKnock.z * rawKnock.z));
+      const pushDir = new THREE.Vector3(rawKnock.x / horizDist, 0, rawKnock.z / horizDist);
+
+      if (variant === 0) {
+        bestTarget.velocity.set(pushDir.x * 14, -8, pushDir.z * 14);
+      } else {
+        bestTarget.velocity.set(pushDir.x * 16, 2, pushDir.z * 16);
+      }
+
+      soundEngine.playSwordSlash();
+      soundEngine.playPunch(3);
+      this.spawnComicPopup(bestTarget.position, word);
+
+      if (bestTarget.health <= 0) {
+        defeatedCount = 1;
+        this.markBanditDefeated(bestTarget, 0, true);
+      } else {
+        this.updateBanditHealthBar(bestTarget);
+      }
+    }
+
     return { hitCount, defeatedCount };
   }
 
@@ -1036,16 +1281,16 @@ export class EnemiesManager {
     const isAirSlam = airStep === 2;
     let hitBandit: Bandit | null = null;
 
-    // Find nearest airborne bandit within 6.5m or highest living bandit nearby
+    // Find nearest airborne or close-range target inside real aerial reach (<= 3.6m)
     let bestTarget: Bandit | null = null;
     let bestScore = 999;
 
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT') continue;
+      if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
       const dist = playerPos.distanceTo(b.position);
-      if (dist < 6.8) {
+      if (dist < 3.6) {
         const isAir = b.state === 'AIRBORNE_JUGGLE' || b.position.y > b.spawnPoint.y + 0.6;
-        const score = dist - (isAir ? 12 : 0);
+        const score = dist - (isAir ? 4.0 : 0);
         if (score < bestScore) {
           bestScore = score;
           bestTarget = b;
@@ -1063,7 +1308,7 @@ export class EnemiesManager {
         bestTarget.state = 'AIRBORNE_JUGGLE';
         bestTarget.juggleTimer = 1.6;
         bestTarget.velocity.y = Math.max(bestTarget.velocity.y, 2.5);
-        bestTarget.health -= 55;
+        bestTarget.health -= Math.round(55 * this.damageMultiplier);
         bestTarget.flinchTimer = 0.8;
         soundEngine.playSwordSlash();
         this.spawnComicPopup(bestTarget.position, 'AIR SLASH!');
@@ -1073,7 +1318,7 @@ export class EnemiesManager {
         bestTarget.state = 'AIRBORNE_JUGGLE';
         bestTarget.juggleTimer = 1.6;
         bestTarget.velocity.y = Math.max(bestTarget.velocity.y, 4.0);
-        bestTarget.health -= 65;
+        bestTarget.health -= Math.round(65 * this.damageMultiplier);
         bestTarget.flinchTimer = 0.8;
         soundEngine.playSwordSlash();
         soundEngine.playWebShoot();
@@ -1083,7 +1328,7 @@ export class EnemiesManager {
         // [AIR STRIKE 3 - FINISHER SLAM]: Guillotine Plunge to Rooftop
         bestTarget.state = 'AIRBORNE_JUGGLE';
         bestTarget.velocity.set(0, -38.0, 0);
-        bestTarget.health -= 110;
+        bestTarget.health -= Math.round(110 * this.damageMultiplier);
         bestTarget.flinchTimer = 1.4;
         soundEngine.playAirSlam();
         this.spawnComicPopup(bestTarget.position, '💥 AIR SLAM!');
@@ -1105,7 +1350,7 @@ export class EnemiesManager {
    */
   public triggerAirSlamRadialImpact(center: THREE.Vector3, radius = 6.5, sourceBanditId = -1) {
     for (const b of this.bandits) {
-      if (b.id === sourceBanditId || b.state === 'KNOCKED_OUT') continue;
+      if (b.id === sourceBanditId || this.isDefeatedState(b.state)) continue;
       const dist = b.position.distanceTo(center);
       if (dist < radius) {
         const push = b.position.clone().sub(center).setY(0);
@@ -1114,16 +1359,10 @@ export class EnemiesManager {
         b.velocity.addScaledVector(push, 11.0 * (1 - dist / radius));
         b.flinchTimer = 0.95;
         b.health = Math.max(0, b.health - 30);
-        this.updateBanditHealthBar(b);
-        this.spawnHitSparks(b.position, push, false, false);
-
         if (b.health <= 0) {
-          b.state = 'KNOCKED_OUT';
-          b.knockoutTimer = 0;
-          soundEngine.playDefeat();
-          b.healthBarMesh.visible = false;
-          if (b.laserLine) b.laserLine.visible = false;
-          if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
+          this.markBanditDefeated(b, 0, true);
+        } else {
+          this.updateBanditHealthBar(b);
         }
       }
     }
@@ -1135,7 +1374,7 @@ export class EnemiesManager {
    */
   public checkPerfectDodgeWindow(playerPos: THREE.Vector3): Bandit | null {
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT' || b.state === 'FALLING_OFF_ROOF') continue;
+      if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
       const dist = b.position.distanceTo(playerPos);
       if (dist < 6.8) {
         if (
@@ -1198,7 +1437,7 @@ export class EnemiesManager {
     const flatLook = new THREE.Vector3(lookDir.x, 0, lookDir.z).normalize();
 
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT' || b.state === 'FALLING_OFF_ROOF') continue;
+      if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
       const dx = b.position.x - playerPos.x;
       const dz = b.position.z - playerPos.z;
       const horizDist = Math.hypot(dx, dz);
@@ -1226,28 +1465,18 @@ export class EnemiesManager {
    * Executes an instant silent Shinobi Takedown without alerting distant enemies.
    */
   public performStealthTakedown(target: Bandit): { defeatedCount: number } {
-    if (target.state === 'KNOCKED_OUT' || target.state === 'FALLING_OFF_ROOF') {
+    if (this.isDefeatedState(target.state) || target.state === 'FALLING_OFF_ROOF') {
       return { defeatedCount: 0 };
     }
-    target.health = 0;
-    target.state = 'KNOCKED_OUT';
-    target.knockoutTimer = 0;
-    target.attackTimer = 0;
-    target.healthBarMesh.visible = false;
-    if (target.awarenessBarMesh) target.awarenessBarMesh.visible = false;
-    if (target.laserLine) target.laserLine.visible = false;
-    if (target.dangerIndicator) (target.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
-    this.attackTokenIds = this.attackTokenIds.filter((id) => id !== target.id);
-
+    this.markBanditDefeated(target, 0, false);
     soundEngine.playStealthAssassinate();
     this.spawnHitSparks(target.position, undefined, false, true);
-    this.updateBanditHealthBar(target);
     return { defeatedCount: 1 };
   }
 
   public alertNearbyBandits(origin: THREE.Vector3, radius = 22) {
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT' || b.state === 'FALLING_OFF_ROOF') continue;
+      if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
       if (b.position.distanceTo(origin) <= radius && Math.abs(b.position.y - origin.y) < 6) {
         b.awareness = 1.0;
         b.alertState = 'ALERT';
@@ -1372,7 +1601,7 @@ export class EnemiesManager {
 
     // Blind all active enemies in 12m radius
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT') continue;
+      if (this.isDefeatedState(b.state)) continue;
       if (b.position.distanceTo(groundTarget) <= 12.0) {
         b.state = 'BLINDED';
         b.blindTimer = 5.0;
@@ -1394,7 +1623,7 @@ export class EnemiesManager {
 
     // Trap enemies in front 70-degree cone up to 18 meters
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT') continue;
+      if (this.isDefeatedState(b.state)) continue;
       const toBandit = b.position.clone().sub(origin);
       const dist = toBandit.length();
 
@@ -1417,15 +1646,10 @@ export class EnemiesManager {
           this.spawnComicPopup(b.position, 'BOLA-LOCK!');
 
           if (b.health <= 0) {
-            b.health = 0;
-            b.state = 'KNOCKED_OUT';
-            b.knockoutTimer = 0;
-            soundEngine.playDefeat();
-            b.healthBarMesh.visible = false;
-            if (b.laserLine) b.laserLine.visible = false;
-            if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
+            this.markBanditDefeated(b, 0, true);
+          } else {
+            this.updateBanditHealthBar(b);
           }
-          this.updateBanditHealthBar(b);
         }
       }
     }
@@ -1447,7 +1671,7 @@ export class EnemiesManager {
     const normLook = lookDir.clone().normalize();
 
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT' || b.state === 'WEB_WRAPPED') continue;
+      if (this.isDefeatedState(b.state) || b.state === 'WEB_WRAPPED') continue;
       const toBandit = b.position.clone().sub(playerPos);
       const dist = toBandit.length();
       if (dist > maxDist || dist < 1.2) continue;
@@ -1483,7 +1707,7 @@ export class EnemiesManager {
     const aimDir = new THREE.Vector3(Math.sin(aimAngle), 0, Math.cos(aimAngle));
 
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT' || b.state === 'FALLING_OFF_ROOF') continue;
+      if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
       const toB = b.position.clone().sub(playerPos);
       toB.y = 0;
       const dist = toB.length();
@@ -1513,39 +1737,43 @@ export class EnemiesManager {
 
   public hitBanditAtPosition(
     targetPos: THREE.Vector3,
-    radius = 4.5,
+    radius = 2.6,
     damage = 50
   ): { hitCount: number; defeatedCount: number } {
     let hitCount = 0;
     let defeatedCount = 0;
 
+    let closestBandit: Bandit | null = null;
+    let closestDist = radius;
+
     for (const b of this.bandits) {
-      if (b.state === 'KNOCKED_OUT') continue;
-      if (b.position.distanceTo(targetPos) <= radius) {
-        if (b.hitCooldown > 0) continue;
-        b.hitCooldown = 0.22;
+      if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
+      if (b.hitCooldown > 0) continue;
+      if (Math.abs(b.position.y - targetPos.y) > 2.2) continue;
+      const horizDist = Math.hypot(b.position.x - targetPos.x, b.position.z - targetPos.z);
+      if (horizDist <= closestDist) {
+        closestDist = horizDist;
+        closestBandit = b;
+      }
+    }
 
-        hitCount++;
-        const maxDmg = Math.floor(b.maxHealth * 0.35);
-        b.health -= Math.min(damage, maxDmg);
-        const massMult = b.archetype === 'bruiser' ? 0.75 : 1.0;
-        const rawKnock = b.position.clone().sub(targetPos);
-        const horizDist = Math.max(0.1, Math.sqrt(rawKnock.x * rawKnock.x + rawKnock.z * rawKnock.z));
-        b.velocity.set((rawKnock.x / horizDist) * 8.5 * massMult, 0.8, (rawKnock.z / horizDist) * 8.5 * massMult);
-        soundEngine.playPunch(1);
-        this.spawnComicPopup(b.position, 'STRIKE!');
+    if (closestBandit) {
+      closestBandit.hitCooldown = 0.22;
+      hitCount = 1;
+      const maxDmg = Math.floor(closestBandit.maxHealth * 0.35);
+      closestBandit.health -= Math.min(damage, maxDmg);
+      const massMult = closestBandit.archetype === 'bruiser' ? 0.75 : 1.0;
+      const rawKnock = closestBandit.position.clone().sub(targetPos);
+      const horizDist = Math.max(0.1, Math.sqrt(rawKnock.x * rawKnock.x + rawKnock.z * rawKnock.z));
+      closestBandit.velocity.set((rawKnock.x / horizDist) * 8.5 * massMult, 0.8, (rawKnock.z / horizDist) * 8.5 * massMult);
+      soundEngine.playPunch(1);
+      this.spawnComicPopup(closestBandit.position, 'STRIKE!');
 
-        if (b.health <= 0) {
-          b.health = 0;
-          b.state = 'KNOCKED_OUT';
-          b.knockoutTimer = 0;
-          defeatedCount++;
-          soundEngine.playDefeat();
-          b.healthBarMesh.visible = false;
-          if (b.laserLine) b.laserLine.visible = false;
-          if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
-        }
-        this.updateBanditHealthBar(b);
+      if (closestBandit.health <= 0) {
+        defeatedCount = 1;
+        this.markBanditDefeated(closestBandit, 0, true);
+      } else {
+        this.updateBanditHealthBar(closestBandit);
       }
     }
     return { hitCount, defeatedCount };
@@ -1563,6 +1791,29 @@ export class EnemiesManager {
       ctx.fillRect(0, 0, (b.health / b.maxHealth) * 128, 16);
       (b.healthBarMesh.material as THREE.MeshBasicMaterial).map!.needsUpdate = true;
     }
+  }
+
+  public shootPlayerBullet(
+    origin: THREE.Vector3,
+    direction: THREE.Vector3,
+    onImpact?: (defeated: number) => void
+  ) {
+    const dir = direction.clone().normalize();
+    const geom = new THREE.CylinderGeometry(0.036, 0.036, 0.78, 6);
+    const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    mesh.position.copy(origin);
+    this.group.add(mesh);
+    soundEngine.playGunshot();
+
+    this.playerBullets.push({
+      mesh,
+      position: origin.clone(),
+      velocity: dir.multiplyScalar(115),
+      life: 1.4,
+      onImpact,
+    });
   }
 
   public spawnEnemyBullet(origin: THREE.Vector3, direction: THREE.Vector3) {
@@ -1617,7 +1868,8 @@ export class EnemiesManager {
     onPlayerDamage: (dmg: number) => void,
     obstacles: THREE.Box3[] = [],
     isPlayerStealth = false,
-    onOffRoofKO?: (b: Bandit) => void
+    onOffRoofKO?: (b: Bandit) => void,
+    onLootPickup?: (loot: { type: LootType; amount: number; position: THREE.Vector3 }) => void
   ) {
     let dangerImminent = false;
     this.animTime += dt;
@@ -1632,7 +1884,7 @@ export class EnemiesManager {
       const holder = this.bandits.find((b) => b.id === tid);
       return (
         !!holder &&
-        holder.state !== 'KNOCKED_OUT' &&
+        !this.isDefeatedState(holder.state) &&
         holder.state !== 'FALLING_OFF_ROOF' &&
         holder.state !== 'STUNNED' &&
         holder.state !== 'BLINDED' &&
@@ -1649,7 +1901,7 @@ export class EnemiesManager {
     // Distribute active alerted melee combatants into an encircling tactical ring around the player
     const activeMeleeNearPlayer = this.bandits.filter(
       (b) =>
-        b.state !== 'KNOCKED_OUT' &&
+        !this.isDefeatedState(b.state) &&
         b.state !== 'FALLING_OFF_ROOF' &&
         b.alertState === 'ALERT' &&
         b.position.distanceTo(playerPos) < 24 &&
@@ -1713,7 +1965,7 @@ export class EnemiesManager {
 
       // Continuous blind to any enemy remaining in smoke
       for (const b of this.bandits) {
-        if (b.state === 'KNOCKED_OUT') continue;
+        if (this.isDefeatedState(b.state)) continue;
         if (b.position.distanceTo(sc.position) <= sc.radius && b.state !== 'BLINDED') {
           b.state = 'BLINDED';
           b.blindTimer = Math.max(2.5, sc.life);
@@ -1769,7 +2021,7 @@ export class EnemiesManager {
       p.mesh.rotation.z += dt * 15;
 
       for (const b of this.bandits) {
-        if (b.state === 'KNOCKED_OUT' || b.state === 'FALLING_OFF_ROOF') continue;
+        if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
         if (p.position.distanceTo(b.position.clone().add(new THREE.Vector3(0, 1, 0))) < 1.3) {
           // Ninja 60% chance to dodge web pellets
           if (b.archetype === 'ninja' && b.dodgeCooldown <= 0 && b.state !== 'WEB_WRAPPED' && Math.random() < 0.60) {
@@ -1787,23 +2039,18 @@ export class EnemiesManager {
           b.hitCooldown = 0.18;
           this.alertNearbyBandits(b.position, 18);
 
-          const maxDmg = Math.floor(b.maxHealth * 0.25);
-          b.health -= Math.min(25, maxDmg);
+          const maxDmg = Math.floor(b.maxHealth * (0.35 * Math.min(1.6, this.damageMultiplier)));
+          b.health -= Math.min(Math.round(25 * this.damageMultiplier), maxDmg);
           const pelDir = p.velocity.clone().normalize();
           b.velocity.set(pelDir.x * 6.5, 0, pelDir.z * 6.5); // Stagger backwards strictly horizontally
           soundEngine.playPunch(2);
           this.spawnComicPopup(b.position, 'CRACK!');
 
           if (b.health <= 0) {
-            b.health = 0;
-            b.state = 'KNOCKED_OUT';
-            b.knockoutTimer = 0;
-            soundEngine.playDefeat();
-            b.healthBarMesh.visible = false;
-            if (b.laserLine) b.laserLine.visible = false;
-            if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
+            this.markBanditDefeated(b, 0, true);
+          } else {
+            this.updateBanditHealthBar(b);
           }
-          this.updateBanditHealthBar(b);
           p.life = 0;
           break;
         }
@@ -1818,13 +2065,65 @@ export class EnemiesManager {
       }
     }
 
+    // UPDATE PLAYER RIFLE BULLETS (Captured Tactical Rifle)
+    for (let i = this.playerBullets.length - 1; i >= 0; i--) {
+      const pb = this.playerBullets[i];
+      pb.life -= dt;
+      const steps = 3;
+      const stepDt = dt / steps;
+      let hitSomething = false;
+
+      for (let s = 0; s < steps && !hitSomething; s++) {
+        pb.position.addScaledVector(pb.velocity, stepDt);
+        for (const b of this.bandits) {
+          if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
+          const hitCenterY = b.position.y + 1.0;
+          const horiz = Math.hypot(pb.position.x - b.position.x, pb.position.z - b.position.z);
+          if (horiz < 0.95 && Math.abs(pb.position.y - hitCenterY) < 1.15) {
+            this.alertNearbyBandits(b.position, 28);
+            const rawDmg = Math.round(52 * this.damageMultiplier);
+            const maxDmg = Math.max(52, Math.floor(b.maxHealth * 0.55));
+            b.health -= Math.min(rawDmg, maxDmg);
+            b.flinchTimer = 0.55;
+            b.hitReactionType = 'heavy';
+            const massMult = b.archetype === 'bruiser' ? 0.65 : 1.0;
+            const bulletDir = pb.velocity.clone().setY(0).normalize();
+            b.velocity.set(bulletDir.x * 10.5 * massMult, 0.8, bulletDir.z * 10.5 * massMult);
+            this.spawnHitSparks(pb.position, bulletDir, true, false);
+            soundEngine.playPunch(2);
+            this.spawnComicPopup(b.position, 'SHOT!');
+
+            let defeated = 0;
+            if (b.health <= 0) {
+              defeated = 1;
+              this.markBanditDefeated(b, 0, true);
+            } else {
+              this.updateBanditHealthBar(b);
+            }
+            pb.onImpact?.(defeated);
+            pb.life = 0;
+            hitSomething = true;
+            break;
+          }
+        }
+      }
+      pb.mesh.position.copy(pb.position);
+
+      if (pb.life <= 0) {
+        this.group.remove(pb.mesh);
+        pb.mesh.geometry.dispose();
+        (pb.mesh.material as THREE.Material).dispose();
+        this.playerBullets.splice(i, 1);
+      }
+    }
+
     // Pairwise enemy-to-enemy separation (prevents enemies stacking into one mesh)
     for (let i = 0; i < this.bandits.length; i++) {
       const a = this.bandits[i];
-      if (a.state === 'KNOCKED_OUT' || a.state === 'FALLING_OFF_ROOF') continue;
+      if (this.isDefeatedState(a.state) || a.state === 'FALLING_OFF_ROOF') continue;
       for (let j = i + 1; j < this.bandits.length; j++) {
         const b = this.bandits[j];
-        if (b.state === 'KNOCKED_OUT' || b.state === 'FALLING_OFF_ROOF') continue;
+        if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
         if (Math.abs(a.position.y - b.position.y) > 1.8) continue;
         const dx = b.position.x - a.position.x;
         const dz = b.position.z - a.position.z;
@@ -1843,8 +2142,38 @@ export class EnemiesManager {
       }
     }
 
-    // UPDATE BANDITS AI & ARTICULATED SKELETON
-    for (const b of this.bandits) {
+    // UPDATE BANDITS AI & ARTICULATED BIOMECHANICS SKELETON
+    const syncEnemyRig = (b: Bandit) => {
+      if (!b.rig) return;
+      updateEnemyBiomechanics(
+        b.rig,
+        {
+          archetype: b.archetype,
+          state: b.state,
+          alertState: b.alertState,
+          position: b.position,
+          velocity: b.velocity,
+          facingAngle: b.mesh.rotation.y,
+          flinchTimer: b.flinchTimer,
+          hitReactionType: b.hitReactionType,
+          attackTimer: b.attackTimer,
+          attackComboPhase: b.attackComboPhase,
+          aimTimer: b.aimTimer,
+          dodgeTimer: b.dodgeTimer,
+          flankDashTimer: b.flankDashTimer,
+          stumbleTimer: b.stumbleTimer,
+          isAirborne: b.isAirborne,
+          spawnY: b.spawnPoint.y,
+          fallTimer: b.fallTimer,
+        },
+        dt,
+        playerPos,
+        this.animTime
+      );
+    };
+
+    for (let bIdx = this.bandits.length - 1; bIdx >= 0; bIdx--) {
+      const b = this.bandits[bIdx];
       if (b.state === 'FALLING_OFF_ROOF') {
         b.healthBarMesh.visible = false;
         if (b.awarenessBarMesh) b.awarenessBarMesh.visible = false;
@@ -1857,13 +2186,7 @@ export class EnemiesManager {
         b.mesh.rotation.x += dt * 4.2;
         b.mesh.rotation.z += dt * 2.4;
 
-        const r = b.rig;
-        if (r) {
-          r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, -2.5, 10, dt);
-          r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, -2.5, 10, dt);
-          r.leftThigh.rotation.x = Math.sin(b.fallTimer * 14) * 0.7;
-          r.rightThigh.rotation.x = -Math.sin(b.fallTimer * 14) * 0.7;
-        }
+        syncEnemyRig(b);
 
         if (!b.fallTriggeredKO && (b.spawnPoint.y - b.position.y > 12.0 || b.position.y <= 0.25)) {
           b.fallTriggeredKO = true;
@@ -1875,8 +2198,7 @@ export class EnemiesManager {
         if (b.position.y <= 0.25) {
           b.position.y = 0.25;
           b.velocity.set(0, 0, 0);
-          b.state = 'KNOCKED_OUT';
-          b.knockoutTimer = 0;
+          this.markBanditDefeated(b, 0.85, false);
         }
         b.mesh.position.copy(b.position);
         continue;
@@ -1889,25 +2211,7 @@ export class EnemiesManager {
         if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
         b.knockoutTimer = (b.knockoutTimer || 0) + dt;
 
-        // Progressive anatomical joint collapse under gravity (knees, hips, spine, head, arms)
-        const r = b.rig;
-        if (r) {
-          r.leftThigh.rotation.x = THREE.MathUtils.damp(r.leftThigh.rotation.x, -1.25, 6, dt);
-          r.leftShin.rotation.x = THREE.MathUtils.damp(r.leftShin.rotation.x, 1.65, 6, dt);
-          r.rightThigh.rotation.x = THREE.MathUtils.damp(r.rightThigh.rotation.x, 0.45, 6, dt);
-          r.rightShin.rotation.x = THREE.MathUtils.damp(r.rightShin.rotation.x, 0.95, 6, dt);
-
-          r.spine.rotation.x = THREE.MathUtils.damp(r.spine.rotation.x, -0.65, 5, dt);
-          r.spine.rotation.z = THREE.MathUtils.damp(r.spine.rotation.z, 0.35, 5, dt);
-          r.head.rotation.x = THREE.MathUtils.damp(r.head.rotation.x, -0.55, 7, dt);
-
-          r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, 0.45, 5, dt);
-          r.leftUpperArm.rotation.z = THREE.MathUtils.damp(r.leftUpperArm.rotation.z, 0.75, 5, dt);
-          r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, -0.35, 5, dt);
-          r.rightUpperArm.rotation.z = THREE.MathUtils.damp(r.rightUpperArm.rotation.z, -0.75, 5, dt);
-          r.leftForearm.rotation.x = THREE.MathUtils.damp(r.leftForearm.rotation.x, -0.15, 5, dt);
-          r.rightForearm.rotation.x = THREE.MathUtils.damp(r.rightForearm.rotation.x, -0.15, 5, dt);
-        }
+        syncEnemyRig(b);
 
         // Integrate residual knockback momentum while collapsing to rooftop floor
         b.position.x += b.velocity.x * dt;
@@ -1925,6 +2229,47 @@ export class EnemiesManager {
         b.position.y = THREE.MathUtils.damp(b.position.y, targetY, 6, dt);
         b.mesh.rotation.x = THREE.MathUtils.damp(b.mesh.rotation.x, 0.65, 4.5, dt);
         b.mesh.position.copy(b.position);
+
+        // After natural collapse pause (~1.55s), transition to ninja shadow-ash dissolve & drop loot
+        if (b.knockoutTimer >= 1.55) {
+          b.state = 'DISSOLVING';
+          b.dissolveTimer = 0;
+          b.dissolveDuration = 1.05;
+          if (!b.lootDropped) {
+            b.lootDropped = true;
+            this.spawnDissolveSmokeBurst(b.position, b.archetype, 16);
+            soundEngine.playEnemyDissolve();
+            this.spawnEnemyLootDrops(b);
+          }
+        }
+        continue;
+      }
+
+      if (b.state === 'DISSOLVING') {
+        b.healthBarMesh.visible = false;
+        if (b.awarenessBarMesh) b.awarenessBarMesh.visible = false;
+        if (b.laserLine) b.laserLine.visible = false;
+        if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
+
+        b.dissolveTimer = (b.dissolveTimer || 0) + dt;
+        const dur = b.dissolveDuration || 1.05;
+        const progress = Math.min(1, b.dissolveTimer / dur);
+
+        syncEnemyRig(b);
+        setEnemyRigOpacity(b.rig, Math.pow(1 - progress, 1.35));
+
+        b.position.y -= dt * 0.14;
+        b.mesh.scale.set(1 + progress * 0.06, Math.max(0.65, 1 - progress * 0.35), 1 + progress * 0.06);
+        b.mesh.position.copy(b.position);
+
+        if (progress < 0.85 && Math.random() < dt * 14) {
+          this.spawnDissolveSmokeBurst(b.position, b.archetype, 1);
+        }
+
+        if (progress >= 1.0) {
+          this.cleanupBanditResources(b);
+          this.bandits.splice(bIdx, 1);
+        }
         continue;
       }
       b.healthBarMesh.quaternion.copy(camera.quaternion);
@@ -1935,20 +2280,12 @@ export class EnemiesManager {
       if (b.blockCooldown && b.blockCooldown > 0) b.blockCooldown -= dt;
       if (b.flankDashCooldown && b.flankDashCooldown > 0) b.flankDashCooldown -= dt;
 
-      const r = b.rig;
-
       // ACTIVE FLANK DASH (Tactical swift repositioning around player's flank)
       if (b.flankDashTimer && b.flankDashTimer > 0 && b.flankDashDir) {
         b.flankDashTimer -= dt;
         b.position.addScaledVector(b.flankDashDir, 10.5 * dt);
         b.mesh.rotation.y = Math.atan2(b.flankDashDir.x, b.flankDashDir.z);
-        if (r) {
-          r.spine.rotation.x = 0.45;
-          r.leftUpperArm.rotation.x = -1.2;
-          r.rightUpperArm.rotation.x = -1.2;
-          r.leftThigh.rotation.x = -0.6;
-          r.rightThigh.rotation.x = 0.6;
-        }
+        syncEnemyRig(b);
         b.mesh.position.copy(b.position);
         continue;
       }
@@ -1958,13 +2295,7 @@ export class EnemiesManager {
         b.dodgeTimer -= dt;
         b.position.addScaledVector(b.dodgeDir, 8.5 * dt);
         b.mesh.rotation.y = Math.atan2(b.dodgeDir.x, b.dodgeDir.z);
-        if (r) {
-          r.spine.rotation.x = 1.1;
-          r.leftUpperArm.rotation.x = -1.9;
-          r.rightUpperArm.rotation.x = -1.9;
-          r.leftThigh.rotation.x = -0.9;
-          r.rightThigh.rotation.x = 0.9;
-        }
+        syncEnemyRig(b);
         b.mesh.position.copy(b.position);
         continue;
       }
@@ -1972,13 +2303,7 @@ export class EnemiesManager {
       if (b.state === 'WEB_WRAPPED') {
         b.webTimer -= dt;
         b.mesh.rotation.y += Math.sin(b.webTimer * 20) * 0.04;
-        if (r) {
-          // Shivering struggles inside the sticky web cocoon
-          r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, 0.2, 10, dt);
-          r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, 0.2, 10, dt);
-          r.leftForearm.rotation.x = THREE.MathUtils.damp(r.leftForearm.rotation.x, -1.4, 10, dt);
-          r.rightForearm.rotation.x = THREE.MathUtils.damp(r.rightForearm.rotation.x, -1.4, 10, dt);
-        }
+        syncEnemyRig(b);
         if (b.laserLine) b.laserLine.visible = false;
         if (b.webTimer <= 0) {
           b.state = 'CHASE';
@@ -1990,12 +2315,7 @@ export class EnemiesManager {
       if (b.state === 'BLINDED') {
         if (b.laserLine) b.laserLine.visible = false;
         b.blindTimer = (b.blindTimer || 0) - dt;
-        if (r) {
-          // Shielding eyes from dense smoke
-          r.spine.rotation.x = THREE.MathUtils.damp(r.spine.rotation.x, 0.45, 12, dt);
-          r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, -1.8, 12, dt);
-          r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, -1.2, 12, dt);
-        }
+        syncEnemyRig(b);
         if (b.blindTimer <= 0) {
           b.state = 'CHASE';
         }
@@ -2006,12 +2326,7 @@ export class EnemiesManager {
       if (b.state === 'STUNNED') {
         if (b.laserLine) b.laserLine.visible = false;
         b.stumbleTimer -= dt;
-        if (r) {
-          // Broken posture stagger from katana deflection
-          r.spine.rotation.x = THREE.MathUtils.damp(r.spine.rotation.x, -0.4, 15, dt);
-          r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, 0.6, 15, dt);
-          r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, 0.6, 15, dt);
-        }
+        syncEnemyRig(b);
         if (b.stumbleTimer <= 0) {
           b.state = 'CHASE';
         }
@@ -2034,16 +2349,7 @@ export class EnemiesManager {
         b.velocity.x *= 1.0 - 2.5 * dt;
         b.velocity.z *= 1.0 - 2.5 * dt;
 
-        if (r) {
-          // Mid-air flailing helpless reaction
-          r.spine.rotation.x = THREE.MathUtils.damp(r.spine.rotation.x, -0.65, 15, dt);
-          r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, -2.4, 15, dt);
-          r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, -2.4, 15, dt);
-          r.leftForearm.rotation.x = THREE.MathUtils.damp(r.leftForearm.rotation.x, -0.8, 15, dt);
-          r.rightForearm.rotation.x = THREE.MathUtils.damp(r.rightForearm.rotation.x, -0.8, 15, dt);
-          r.leftThigh.rotation.x = THREE.MathUtils.damp(r.leftThigh.rotation.x, -1.2, 15, dt);
-          r.rightThigh.rotation.x = THREE.MathUtils.damp(r.rightThigh.rotation.x, 0.8, 15, dt);
-        }
+        syncEnemyRig(b);
 
         const floorY = b.spawnPoint.y + 0.2;
         if (b.position.y <= floorY) {
@@ -2057,20 +2363,18 @@ export class EnemiesManager {
             this.spawnHitSparks(b.position, new THREE.Vector3(0, 1, 0), true, true);
             this.triggerAirSlamRadialImpact(b.position, 6.5, b.id);
             if (b.health <= 0) {
-              b.state = 'KNOCKED_OUT';
-              b.knockoutTimer = 0;
-              soundEngine.playDefeat();
-              b.healthBarMesh.visible = false;
-              if (b.laserLine) b.laserLine.visible = false;
-              if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
+              this.markBanditDefeated(b, 0, true);
             } else {
               b.state = 'STUNNED';
               b.stumbleTimer = 2.4;
               b.flinchTimer = 2.4;
             }
           } else {
-            b.state = b.health <= 0 ? 'KNOCKED_OUT' : 'CHASE';
-            if (b.state === 'KNOCKED_OUT') b.knockoutTimer = 0;
+            if (b.health <= 0) {
+              this.markBanditDefeated(b, 0, true);
+            } else {
+              b.state = 'CHASE';
+            }
           }
         }
         b.mesh.position.copy(b.position);
@@ -2083,36 +2387,6 @@ export class EnemiesManager {
         b.flinchTimer -= dt;
         b.attackTimer = 0; // Hitstun interrupts enemy attack windup!
         if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
-        if (r) {
-          if (b.hitReactionType === 'slash_h') {
-            // Horizontal cut: torso spins and twists in slash direction
-            r.spine.rotation.y = THREE.MathUtils.damp(r.spine.rotation.y, 0.55, 25, dt);
-            r.spine.rotation.z = THREE.MathUtils.damp(r.spine.rotation.z, 0.30, 25, dt);
-            r.head.rotation.y = THREE.MathUtils.damp(r.head.rotation.y, 0.70, 25, dt);
-            r.head.rotation.x = THREE.MathUtils.damp(r.head.rotation.x, -0.35, 25, dt);
-            r.leftUpperArm.rotation.z = THREE.MathUtils.damp(r.leftUpperArm.rotation.z, 0.65, 25, dt);
-            r.rightUpperArm.rotation.z = THREE.MathUtils.damp(r.rightUpperArm.rotation.z, -0.85, 25, dt);
-          } else if (b.hitReactionType === 'slash_v') {
-            // Overhead cleave: downward compression of spine, head ducks down
-            r.spine.rotation.x = THREE.MathUtils.damp(r.spine.rotation.x, 0.55, 25, dt);
-            r.head.rotation.x = THREE.MathUtils.damp(r.head.rotation.x, 0.65, 25, dt);
-            r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, -0.45, 25, dt);
-            r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, -0.45, 25, dt);
-          } else if (b.hitReactionType === 'thrust') {
-            // Thrust impact: torso snaps straight back, head snaps back
-            r.spine.rotation.x = THREE.MathUtils.damp(r.spine.rotation.x, -0.65, 25, dt);
-            r.head.rotation.x = THREE.MathUtils.damp(r.head.rotation.x, -0.80, 25, dt);
-            r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, -1.4, 25, dt);
-            r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, -1.4, 25, dt);
-          } else {
-            // Heavy impact / finisher
-            r.head.rotation.x = THREE.MathUtils.damp(r.head.rotation.x, -0.75, 25, dt);
-            r.spine.rotation.x = THREE.MathUtils.damp(r.spine.rotation.x, -0.55, 25, dt);
-            r.spine.rotation.z = THREE.MathUtils.damp(r.spine.rotation.z, 0.35, 25, dt);
-            r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, -1.3, 25, dt);
-            r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, -1.3, 25, dt);
-          }
-        }
       }
 
       const distToPlayer = b.position.distanceTo(playerPos);
@@ -2176,7 +2450,6 @@ export class EnemiesManager {
         // --- MERCENARY TACTICAL SNIPER / RIFLE AI ---
         if (b.archetype === 'merc') {
           if (distToPlayer > 5.5 && distToPlayer < 28) {
-            // Aim laser sight at player
             if (b.laserLine) {
               b.laserLine.visible = true;
               const gunMuzzle = b.position.clone().add(new THREE.Vector3(0, 1.25, 0));
@@ -2240,18 +2513,6 @@ export class EnemiesManager {
             b.state = 'CHASE';
             toPlayer.normalize();
             b.position.addScaledVector(toPlayer, (b.archetype === 'ninja' ? 7.2 : 6.2) * dt);
-
-            if (r) {
-              r.walkPhase = (r.walkPhase + dt * 13) % (Math.PI * 2);
-              const swing = Math.sin(r.walkPhase) * 0.75;
-              r.rightThigh.rotation.x = swing;
-              r.leftThigh.rotation.x = -swing;
-              r.rightShin.rotation.x = Math.max(0, -swing);
-              r.leftShin.rotation.x = Math.max(0, swing);
-              r.rightUpperArm.rotation.x = -swing * 0.8;
-              r.leftUpperArm.rotation.x = swing * 0.8;
-              r.spine.rotation.x = 0.26;
-            }
           } else {
             b.state = 'ATTACK_PREP';
             b.attackTimer += dt;
@@ -2268,26 +2529,9 @@ export class EnemiesManager {
                 (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = showCue ? pulse : 0;
                 b.dangerIndicator.scale.setScalar(1.0 + Math.sin(b.attackTimer * 14) * 0.4);
               }
-              if (r) {
-                r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, isSecondHit ? -1.8 : -2.4, 18, dt);
-                r.rightUpperArm.rotation.z = THREE.MathUtils.damp(r.rightUpperArm.rotation.z, isSecondHit ? -0.55 : 0.45, 18, dt);
-                r.rightForearm.rotation.x = THREE.MathUtils.damp(r.rightForearm.rotation.x, -1.25, 18, dt);
-                r.spine.rotation.x = THREE.MathUtils.damp(r.spine.rotation.x, -0.32, 18, dt);
-                r.spine.rotation.y = THREE.MathUtils.damp(r.spine.rotation.y, isSecondHit ? -0.5 : 0.45, 18, dt);
-                r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, 0.70, 18, dt);
-                r.rightThigh.rotation.x = THREE.MathUtils.damp(r.rightThigh.rotation.x, -0.48, 18, dt);
-                r.leftThigh.rotation.x = THREE.MathUtils.damp(r.leftThigh.rotation.x, 0.48, 18, dt);
-              }
             } else {
               if (b.dangerIndicator) {
                 (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
-              }
-              if (r) {
-                r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, 1.25, 42, dt);
-                r.rightUpperArm.rotation.z = THREE.MathUtils.damp(r.rightUpperArm.rotation.z, -0.22, 42, dt);
-                r.rightForearm.rotation.x = THREE.MathUtils.damp(r.rightForearm.rotation.x, 0.15, 42, dt);
-                r.spine.rotation.x = THREE.MathUtils.damp(r.spine.rotation.x, 0.45, 42, dt);
-                r.spine.rotation.y = THREE.MathUtils.damp(r.spine.rotation.y, isSecondHit ? 0.45 : -0.38, 42, dt);
               }
 
               if (b.attackTimer >= swingEnd) {
@@ -2303,6 +2547,8 @@ export class EnemiesManager {
                   b.velocity.addScaledVector(pushBack, 8.5);
                   soundEngine.playKatanaParry();
                   this.spawnHitSparks(b.position, pushBack, true, true);
+                  syncEnemyRig(b);
+                  b.mesh.position.copy(b.position);
                   continue;
                 }
 
@@ -2342,24 +2588,6 @@ export class EnemiesManager {
           if (b.dangerIndicator) {
             (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
           }
-
-          if (r) {
-            r.walkPhase = (r.walkPhase + dt * 7.5) % (Math.PI * 2);
-            const swing = Math.sin(r.walkPhase) * 0.4;
-            r.rightThigh.rotation.x = swing;
-            r.leftThigh.rotation.x = -swing;
-            r.rightShin.rotation.x = Math.max(0, -swing);
-            r.leftShin.rotation.x = Math.max(0, swing);
-
-            r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, -1.15, 14, dt);
-            r.rightUpperArm.rotation.z = THREE.MathUtils.damp(r.rightUpperArm.rotation.z, -0.30, 14, dt);
-            r.rightForearm.rotation.x = THREE.MathUtils.damp(r.rightForearm.rotation.x, -1.25, 14, dt);
-
-            r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, -1.15, 14, dt);
-            r.leftUpperArm.rotation.z = THREE.MathUtils.damp(r.leftUpperArm.rotation.z, 0.30, 14, dt);
-            r.leftForearm.rotation.x = THREE.MathUtils.damp(r.leftForearm.rotation.x, -1.25, 14, dt);
-            r.spine.rotation.x = 0.16;
-          }
         }
       } else {
         if (b.laserLine) b.laserLine.visible = false;
@@ -2371,29 +2599,12 @@ export class EnemiesManager {
         b.position.x = THREE.MathUtils.damp(b.position.x, targetPX, 4, dt);
         b.position.z = THREE.MathUtils.damp(b.position.z, targetPZ, 4, dt);
         b.mesh.rotation.y = b.patrolAngle + Math.PI / 2;
-
-        if (r) {
-          r.walkPhase = (r.walkPhase + dt * 4.5) % (Math.PI * 2);
-          const swing = Math.sin(r.walkPhase) * 0.4;
-          r.rightThigh.rotation.x = swing;
-          r.leftThigh.rotation.x = -swing;
-          r.rightUpperArm.rotation.x = -swing * 0.5;
-          r.leftUpperArm.rotation.x = swing * 0.5;
-          r.spine.rotation.x = 0.05;
-        }
       }
 
       // 1. Airborne check & Real Gravity (Pull bandits down to roof!)
       if (b.position.y > b.spawnPoint.y + 0.05 || b.velocity.y > 0.3) {
         b.isAirborne = true;
         b.velocity.y += -28.0 * dt;
-        if (r) {
-          r.spine.rotation.x = THREE.MathUtils.damp(r.spine.rotation.x, -0.4, 15, dt);
-          r.leftUpperArm.rotation.x = THREE.MathUtils.damp(r.leftUpperArm.rotation.x, -2.1, 15, dt);
-          r.rightUpperArm.rotation.x = THREE.MathUtils.damp(r.rightUpperArm.rotation.x, -2.1, 15, dt);
-          r.leftThigh.rotation.x = THREE.MathUtils.damp(r.leftThigh.rotation.x, -0.8, 15, dt);
-          r.rightThigh.rotation.x = THREE.MathUtils.damp(r.rightThigh.rotation.x, 0.4, 15, dt);
-        }
       }
 
       // 2. Integrate velocity & apply framerate-independent air/ground drag
@@ -2437,14 +2648,8 @@ export class EnemiesManager {
         b.velocity.y = 0;
       }
 
-      // Stumble recovery animation upon landing
       if (b.stumbleTimer > 0) {
         b.stumbleTimer -= dt;
-        if (r) {
-          r.spine.rotation.x = THREE.MathUtils.damp(r.spine.rotation.x, 0.35, 18, dt);
-          r.rightShin.rotation.x = THREE.MathUtils.damp(r.rightShin.rotation.x, 0.75, 18, dt);
-          r.leftShin.rotation.x = THREE.MathUtils.damp(r.leftShin.rotation.x, 0.75, 18, dt);
-        }
       }
 
       // 4. Rooftop Perimeter Check: Lethal Edge Knockoff on heavy blows vs. Parapet THUD Rebound!
@@ -2469,6 +2674,7 @@ export class EnemiesManager {
             b.velocity.y = Math.max(b.velocity.y, 4.2);
             soundEngine.playDodgeWhoosh();
             this.spawnHitSparks(b.position, undefined, false, true);
+            syncEnemyRig(b);
             b.mesh.position.copy(b.position);
             continue;
           }
@@ -2507,6 +2713,7 @@ export class EnemiesManager {
         (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
       }
 
+      syncEnemyRig(b);
       b.mesh.position.copy(b.position);
     }
 
@@ -2544,6 +2751,79 @@ export class EnemiesManager {
       if (sf.life <= 0) {
         this.group.remove(sf.mesh);
         this.slashFlashes.splice(i, 1);
+      }
+    }
+
+    // UPDATE DISSOLVE SHADOW-ASH WISPS
+    for (let i = this.dissolveWisps.length - 1; i >= 0; i--) {
+      const w = this.dissolveWisps[i];
+      w.life -= dt;
+      if (w.life <= 0) {
+        this.group.remove(w.mesh);
+        w.mat.dispose();
+        this.dissolveWisps.splice(i, 1);
+        continue;
+      }
+      const ratio = w.life / w.maxLife;
+      w.mesh.position.addScaledVector(w.velocity, dt);
+      w.velocity.multiplyScalar(Math.max(0, 1 - 1.8 * dt));
+      const grow = w.baseScale * (1.0 + (1.0 - ratio) * 1.4);
+      w.mesh.scale.setScalar(grow);
+      w.mat.opacity = ratio * 0.78;
+    }
+
+    // UPDATE PHYSICAL ROOFTOP LOOT DROPS & STRICT DIRECT STEP-OVER PICKUP (Persists until picked up or new mission)
+    for (let i = this.lootDrops.length - 1; i >= 0; i--) {
+      const ld = this.lootDrops[i];
+      ld.age += dt;
+
+      // Ballistic arc & bounce onto rooftop
+      if (ld.position.y > ld.floorY + 0.01 || ld.velocity.y > 0) {
+        ld.velocity.y -= 22.0 * dt;
+        ld.position.addScaledVector(ld.velocity, dt);
+        if (ld.position.y <= ld.floorY) {
+          ld.position.y = ld.floorY;
+          if (ld.velocity.y < -1.8) {
+            ld.velocity.y = -ld.velocity.y * 0.34;
+            ld.velocity.x *= 0.45;
+            ld.velocity.z *= 0.45;
+          } else {
+            ld.velocity.set(0, 0, 0);
+          }
+        }
+      } else {
+        const slideDrag = Math.max(0, 1 - 8.5 * dt);
+        ld.velocity.x *= slideDrag;
+        ld.velocity.z *= slideDrag;
+        ld.position.x += ld.velocity.x * dt;
+        ld.position.z += ld.velocity.z * dt;
+      }
+
+      if (ld.roofBounds) {
+        ld.position.x = THREE.MathUtils.clamp(ld.position.x, ld.roofBounds.minX, ld.roofBounds.maxX);
+        ld.position.z = THREE.MathUtils.clamp(ld.position.z, ld.roofBounds.minZ, ld.roofBounds.maxZ);
+      }
+
+      ld.group.visible = true;
+      ld.group.position.copy(ld.position);
+      ld.phase += dt * 3.2;
+      ld.itemMesh.rotation.y += dt * 2.6;
+      ld.itemMesh.position.y = 0.34 + Math.sin(ld.phase) * 0.065;
+      const ringPulse = 0.94 + Math.sin(ld.phase * 1.4) * 0.08;
+      ld.ringMesh.scale.set(ringPulse, ringPulse, 1);
+
+      // Strict direct step-over check (no magnetic pull!)
+      if (ld.age >= 0.32) {
+        const horizDist = Math.hypot(playerPos.x - ld.position.x, playerPos.z - ld.position.z);
+        const vertDist = Math.abs(playerPos.y - ld.floorY);
+        if (horizDist <= 1.05 && vertDist <= 1.6) {
+          onLootPickup?.({ type: ld.type, amount: ld.amount, position: ld.position.clone() });
+          const isWeaponLoot =
+            ld.type === 'bat' || ld.type === 'ninjato' || ld.type === 'rifle' || ld.type === 'knuckle';
+          this.spawnHitSparks(ld.position, undefined, ld.type === 'armor' || ld.type === 'shuriken', isWeaponLoot);
+          this.cleanupLootResources(ld);
+          this.lootDrops.splice(i, 1);
+        }
       }
     }
   }

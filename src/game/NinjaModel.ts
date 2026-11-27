@@ -19,8 +19,27 @@
 
 import * as THREE from 'three';
 import { soundEngine } from './SoundEngine';
+import { EnemyWeaponType } from '../types/pgf';
+import {
+  SecondOrderSpring,
+  SecondOrderSpringVec3,
+  solveTwoBoneIK,
+  computeStrideFootTarget,
+  computeHeadLookAngles,
+} from './BiomechanicsIK';
 
 export type SuitType = 'shadow' | 'ronin' | 'ghost' | 'oni' | 'neon';
+
+export interface NinjaBiomechanicsContext {
+  worldPos?: THREE.Vector3;
+  facingAngle?: number;
+  leftFootGroundOffset?: number;
+  rightFootGroundOffset?: number;
+  lookTargetWorld?: THREE.Vector3 | null;
+  grappleAnchorWorld?: THREE.Vector3 | null;
+  verticalVelocity?: number;
+  yawVelocity?: number;
+}
 
 export interface NinjaRig {
   group: THREE.Group;
@@ -38,9 +57,17 @@ export interface NinjaRig {
   scabbardHilt: THREE.Group;
   katanaHandGroup: THREE.Group;
   katanaPivotGroup: THREE.Group;
+  batHandGroup: THREE.Group;
+  ninjatoHandGroup: THREE.Group;
+  rifleHandGroup: THREE.Group;
+  rifleMuzzleNode: THREE.Object3D;
+  knuckleHandGroup: THREE.Group;
+  leftKnuckleGroup: THREE.Group;
   bladeTipNode: THREE.Object3D;
   bladeBaseNode: THREE.Object3D;
   bladeTrailMesh: THREE.Mesh;
+  bladeMat?: THREE.MeshStandardMaterial;
+  bladeEdgeMat?: THREE.MeshStandardMaterial;
   // Arms
   leftClavicle: THREE.Group;
   leftUpperArm: THREE.Group;
@@ -100,6 +127,31 @@ export class NinjaCharacter {
   public dodgeTimer = 0;
   public dodgeDuration = 0.35;
   public dodgeDirection: 'left' | 'right' | 'back' | 'forward' = 'left';
+  private activeTrophyWeapon: EnemyWeaponType | null = null;
+  public rifleFireTimer = 0;
+
+  public setActiveTrophyWeapon(weapon: EnemyWeaponType | null) {
+    this.activeTrophyWeapon = weapon;
+  }
+
+  public getActiveTrophyWeapon(): EnemyWeaponType | null {
+    return this.activeTrophyWeapon;
+  }
+
+  public triggerRifleShot() {
+    this.rifleFireTimer = 0.24;
+    this.comboTimer = 0;
+    this.meleeTimer = 0;
+    this.katanaTimer = 0;
+  }
+
+  public getRifleMuzzlePosition(outVec: THREE.Vector3) {
+    if (this.activeTrophyWeapon === 'rifle') {
+      this.rig.rifleMuzzleNode.getWorldPosition(outVec);
+    } else {
+      this.rig.rightWristWebNode.getWorldPosition(outVec);
+    }
+  }
 
   public isAttacking(): boolean {
     return this.comboTimer > 0 || this.airJuggleTimer > 0 || this.finisherTimer > 0;
@@ -129,6 +181,52 @@ export class NinjaCharacter {
   private readonly TRAIL_FADE_DURATION = 0.14;
   private _trailBase = new THREE.Vector3();
   private _trailTip = new THREE.Vector3();
+
+  // Biomechanical Second-Order Spring Physics (Real Human Weight & Follow-Through)
+  private hipsYSpring = new SecondOrderSpring(4.8, 0.62, 0.6, 0.95);
+  private hipsXSpring = new SecondOrderSpring(3.4, 0.78, 0.4, 0);
+  private spinePitchSpring = new SecondOrderSpring(4.2, 0.66, 0.75, 0.08);
+  private spineRollSpring = new SecondOrderSpring(4.4, 0.72, 0.7, 0);
+  private spineYawSpring = new SecondOrderSpring(5.0, 0.74, 0.8, 0);
+  private headYawSpring = new SecondOrderSpring(3.8, 0.84, 0.35, 0);
+  private headPitchSpring = new SecondOrderSpring(3.8, 0.84, 0.35, 0);
+  private leftFootOffsetSpring = new SecondOrderSpring(8.5, 0.85, 0.9, 0);
+  private rightFootOffsetSpring = new SecondOrderSpring(8.5, 0.85, 0.9, 0);
+  private scarfPitchSpring1 = new SecondOrderSpring(4.5, 0.45, 0.5, -0.2);
+  private scarfPitchSpring2 = new SecondOrderSpring(5.2, 0.40, 0.3, -0.15);
+  private scarfPitchSpring3 = new SecondOrderSpring(5.8, 0.36, 0.2, -0.1);
+  private scarfRollSpring = new SecondOrderSpring(4.8, 0.42, 0.4, 0);
+  private leftHandSpring = new SecondOrderSpringVec3(6.8, 0.78, 0.8, new THREE.Vector3(0.22, -0.18, 0.06));
+  private rightHandSpring = new SecondOrderSpringVec3(6.8, 0.78, 0.8, new THREE.Vector3(-0.22, -0.18, 0.06));
+
+  // Pre-allocated Zero-GC IK & Math Scratch Buffers
+  private _hipRootL = new THREE.Vector3(0.12, -0.10, 0);
+  private _hipRootR = new THREE.Vector3(-0.12, -0.10, 0);
+  private _footTargetL = new THREE.Vector3();
+  private _footTargetR = new THREE.Vector3();
+  private _kneePoleL = new THREE.Vector3(0.14, 0.05, 1.0);
+  private _kneePoleR = new THREE.Vector3(-0.14, 0.05, 1.0);
+  private _shoulderRootL = new THREE.Vector3(0.28, 0.24, 0);
+  private _shoulderRootR = new THREE.Vector3(-0.28, 0.24, 0);
+  private _handTargetL = new THREE.Vector3();
+  private _handTargetR = new THREE.Vector3();
+  private _elbowPoleL = new THREE.Vector3(0.32, -0.15, -0.95);
+  private _elbowPoleR = new THREE.Vector3(-0.32, -0.15, -0.95);
+  private _upperQuatL = new THREE.Quaternion();
+  private _lowerQuatL = new THREE.Quaternion();
+  private _upperQuatR = new THREE.Quaternion();
+  private _lowerQuatR = new THREE.Quaternion();
+  private _armUpperQuatL = new THREE.Quaternion();
+  private _armLowerQuatL = new THREE.Quaternion();
+  private _armUpperQuatR = new THREE.Quaternion();
+  private _armLowerQuatR = new THREE.Quaternion();
+  private _twistQuat = new THREE.Quaternion();
+  private _legCombinedQuat = new THREE.Quaternion();
+  private _shinForward = new THREE.Vector3();
+  private _yDown = new THREE.Vector3(0, -1, 0);
+  private _grappleLocal = new THREE.Vector3();
+  private _lookAngles = { yaw: 0, pitch: 0 };
+  private idleShiftPhase = 0;
 
   // Textures cache for suits
   private suitTextures: Record<SuitType, THREE.CanvasTexture>;
@@ -728,6 +826,14 @@ export class NinjaCharacter {
       upperArm.position.set(sign * 0.14, 0, 0);
       clavicle.add(upperArm);
 
+      // Seamless Glenohumeral Shoulder Socket Sphere
+      const shoulderSocket = new THREE.Mesh(
+        new THREE.SphereGeometry(0.068, 10, 8),
+        primaryMat
+      );
+      upperArm.add(shoulderSocket);
+      primaryMeshes.push(shoulderSocket);
+
       const bicepMesh = new THREE.Mesh(
         new THREE.CylinderGeometry(0.065, 0.055, 0.26, 8),
         primaryMat
@@ -751,6 +857,14 @@ export class NinjaCharacter {
       const forearm = new THREE.Group();
       forearm.position.set(0, -0.26, 0);
       upperArm.add(forearm);
+
+      // Seamless Elbow Trochlea Joint Sphere
+      const elbowPivotSphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.054, 10, 8),
+        secondaryMat
+      );
+      forearm.add(elbowPivotSphere);
+      secondaryMeshes.push(elbowPivotSphere);
 
       const armMesh = new THREE.Mesh(
         new THREE.CylinderGeometry(0.056, 0.046, 0.26, 8),
@@ -793,6 +907,14 @@ export class NinjaCharacter {
       hand.position.set(0, -0.26, 0);
       forearm.add(hand);
 
+      // Seamless Carpal Wrist Joint Sphere
+      const wristSphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.040, 8, 8),
+        secondaryMat
+      );
+      hand.add(wristSphere);
+      secondaryMeshes.push(wristSphere);
+
       const palmMesh = new THREE.Mesh(
         new THREE.BoxGeometry(0.065, 0.07, 0.04),
         primaryMat
@@ -827,8 +949,16 @@ export class NinjaCharacter {
 
       let katanaHandGroup: THREE.Group | undefined;
       let katanaPivotGroup: THREE.Group | undefined;
+      let batHandGroup: THREE.Group | undefined;
+      let ninjatoHandGroup: THREE.Group | undefined;
+      let rifleHandGroup: THREE.Group | undefined;
+      let rifleMuzzleNode: THREE.Object3D | undefined;
+      let knuckleHandGroup: THREE.Group | undefined;
+      let leftKnuckleGroup: THREE.Group | undefined;
       let bladeBaseNode: THREE.Object3D | undefined;
       let bladeTipNode: THREE.Object3D | undefined;
+      let bladeMatRef: THREE.MeshStandardMaterial | undefined;
+      let edgeBevelMatRef: THREE.MeshStandardMaterial | undefined;
 
       if (isRight) {
         katanaHandGroup = new THREE.Group();
@@ -871,9 +1001,6 @@ export class NinjaCharacter {
         metallicMeshes.push(habakiMesh);
 
         // AUTHENTIC KATANA BLADE (SHINOGI-ZUKURI WITH EDGE-UP ORIENTATION)
-        // In katanaHandGroup (rotation.x = -PI/2):
-        // Local -Z transforms to Hand +Y (UPWARDS in fist / Ha-o-ue)
-        // Local +Z transforms to Hand -Y (DOWNWARDS / Mune spine)
         const bladeMat = new THREE.MeshStandardMaterial({
           color: 0xf1f5f9,
           metalness: 0.98,
@@ -881,14 +1008,13 @@ export class NinjaCharacter {
           emissive: 0x38bdf8,
           emissiveIntensity: 0.35,
         });
+        bladeMatRef = bladeMat;
 
-        // Main blade steel core
         const bladeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.78, 0.036), bladeMat);
         bladeMesh.position.set(0, 0.44, 0);
         katanaPivotGroup.add(bladeMesh);
         metallicMeshes.push(bladeMesh);
 
-        // Hamon / Razor edge bevel (offset to -Z so the sharp cutting face is keen and clearly on TOP)
         const edgeBevelMat = new THREE.MeshStandardMaterial({
           color: 0xffffff,
           metalness: 0.99,
@@ -896,23 +1022,22 @@ export class NinjaCharacter {
           emissive: 0x7dd3fc,
           emissiveIntensity: 0.55,
         });
+        edgeBevelMatRef = edgeBevelMat;
         const edgeBevelMesh = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.77, 0.014), edgeBevelMat);
-        edgeBevelMesh.position.set(0, 0.44, -0.016); // Sharp cutting edge facing UPWARDS (-Z)
+        edgeBevelMesh.position.set(0, 0.44, -0.016);
         katanaPivotGroup.add(edgeBevelMesh);
         metallicMeshes.push(edgeBevelMesh);
 
-        // Spine ridge (Mune) along bottom (+Z)
         const spineRidgeMat = new THREE.MeshStandardMaterial({
           color: 0x94a3b8,
           metalness: 0.85,
           roughness: 0.35,
         });
         const spineRidgeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.76, 0.012), spineRidgeMat);
-        spineRidgeMesh.position.set(0, 0.43, 0.016); // Spine ridge facing DOWNWARDS (+Z)
+        spineRidgeMesh.position.set(0, 0.43, 0.016);
         katanaPivotGroup.add(spineRidgeMesh);
         metallicMeshes.push(spineRidgeMesh);
 
-        // Kissaki (Tapered blade tip point angled toward edge)
         const tipMesh = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.06, 4), bladeMat);
         tipMesh.rotation.y = Math.PI / 4;
         tipMesh.position.set(0, 0.84, -0.006);
@@ -920,18 +1045,109 @@ export class NinjaCharacter {
         metallicMeshes.push(tipMesh);
 
         bladeBaseNode = new THREE.Object3D();
-        bladeBaseNode.position.set(0, 0.06, -0.016); // Trail emits from sharp cutting edge!
+        bladeBaseNode.position.set(0, 0.06, -0.016);
         katanaPivotGroup.add(bladeBaseNode);
 
         bladeTipNode = new THREE.Object3D();
-        bladeTipNode.position.set(0, 0.86, -0.016); // Trail emits from sharp cutting tip!
+        bladeTipNode.position.set(0, 0.86, -0.016);
         katanaPivotGroup.add(bladeTipNode);
 
         hand.add(katanaHandGroup);
         katanaHandGroup.visible = false;
+
+        // --- CAPTURED ENEMY TROPHY WEAPON 1: WOODEN BAT ('bat') ---
+        batHandGroup = new THREE.Group();
+        batHandGroup.position.set(0, -0.05, 0.02);
+        const batWoodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.72, metalness: 0.08 });
+        const batGripMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
+        const batBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.064, 0.82, 8), batWoodMat);
+        batBarrel.rotation.x = Math.PI / 2.2;
+        batBarrel.position.set(0, 0.04, 0.34);
+        batHandGroup.add(batBarrel);
+        const batTape = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.16, 8), batGripMat);
+        batTape.rotation.x = Math.PI / 2.2;
+        batTape.position.set(0, 0.01, 0.04);
+        batHandGroup.add(batTape);
+        hand.add(batHandGroup);
+        batHandGroup.visible = false;
+
+        // --- CAPTURED ENEMY TROPHY WEAPON 2: NINJA NINJATO ('ninjato') ---
+        ninjatoHandGroup = new THREE.Group();
+        ninjatoHandGroup.position.set(0, -0.05, 0.02);
+        ninjatoHandGroup.rotation.x = Math.PI / 2;
+        const ninjatoDarkMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.9, roughness: 0.2, emissive: 0x0ea5e9, emissiveIntensity: 0.25 });
+        const ninjatoHilt = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.22, 6), accentMat);
+        ninjatoHandGroup.add(ninjatoHilt);
+        const ninjatoTsuba = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.012, 0.068), ninjatoDarkMat);
+        ninjatoTsuba.position.y = 0.08;
+        ninjatoHandGroup.add(ninjatoTsuba);
+        const ninjatoBlade = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.76, 0.044), ninjatoDarkMat);
+        ninjatoBlade.position.y = 0.45;
+        ninjatoHandGroup.add(ninjatoBlade);
+        hand.add(ninjatoHandGroup);
+        ninjatoHandGroup.visible = false;
+
+        // --- CAPTURED ENEMY TROPHY WEAPON 3: TACTICAL RIFLE ('rifle') ---
+        rifleHandGroup = new THREE.Group();
+        rifleHandGroup.position.set(0, -0.05, 0.02);
+        const rifleGunMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.3 });
+        const rifleBody = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.13, 0.62), rifleGunMat);
+        rifleBody.position.set(0, 0.04, 0.16);
+        rifleHandGroup.add(rifleBody);
+        const rifleBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.36, 8), rifleGunMat);
+        rifleBarrel.rotation.x = Math.PI / 2;
+        rifleBarrel.position.set(0, 0.07, 0.54);
+        rifleHandGroup.add(rifleBarrel);
+        const rifleMag = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.17, 0.095), rifleGunMat);
+        rifleMag.position.set(0, -0.09, 0.18);
+        rifleMag.rotation.x = -0.2;
+        rifleHandGroup.add(rifleMag);
+        rifleMuzzleNode = new THREE.Object3D();
+        rifleMuzzleNode.position.set(0, 0.07, 0.74);
+        rifleHandGroup.add(rifleMuzzleNode);
+        rifleHandGroup.rotation.x = 0.12;
+        hand.add(rifleHandGroup);
+        rifleHandGroup.visible = false;
+
+        // --- CAPTURED ENEMY TROPHY WEAPON 4: IRON KNUCKLES ('knuckle') ---
+        knuckleHandGroup = new THREE.Group();
+        knuckleHandGroup.position.set(0, -0.05, 0.02);
+        const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.92, roughness: 0.25 });
+        const rightKnuckleMesh = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.115, 0.115), knuckleMat);
+        rightKnuckleMesh.position.y = -0.01;
+        knuckleHandGroup.add(rightKnuckleMesh);
+        hand.add(knuckleHandGroup);
+        knuckleHandGroup.visible = false;
+      } else {
+        leftKnuckleGroup = new THREE.Group();
+        leftKnuckleGroup.position.set(0, -0.05, 0.02);
+        const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.92, roughness: 0.25 });
+        const leftKnuckleMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.11), knuckleMat);
+        leftKnuckleMesh.position.y = -0.01;
+        leftKnuckleGroup.add(leftKnuckleMesh);
+        hand.add(leftKnuckleGroup);
+        leftKnuckleGroup.visible = false;
       }
 
-      return { clavicle, upperArm, forearm, hand, wristWebNode, katanaHandGroup, katanaPivotGroup, bladeBaseNode, bladeTipNode };
+      return {
+        clavicle,
+        upperArm,
+        forearm,
+        hand,
+        wristWebNode,
+        katanaHandGroup,
+        katanaPivotGroup,
+        batHandGroup,
+        ninjatoHandGroup,
+        rifleHandGroup,
+        rifleMuzzleNode,
+        knuckleHandGroup,
+        leftKnuckleGroup,
+        bladeBaseNode,
+        bladeTipNode,
+        bladeMatRef,
+        edgeBevelMatRef,
+      };
     };
 
     const leftArmData = buildArm(false); // isRight = false -> sign = 1 (+X Left Arm)
@@ -945,6 +1161,14 @@ export class NinjaCharacter {
       const thigh = new THREE.Group();
       thigh.position.set(sign * 0.12, -0.1, 0);
       hips.add(thigh);
+
+      // Seamless Hip Ball Joint Sphere
+      const hipJointSphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.084, 10, 8),
+        primaryMat
+      );
+      thigh.add(hipJointSphere);
+      primaryMeshes.push(hipJointSphere);
 
       // Upper Thigh
       const thighMesh = new THREE.Mesh(
@@ -970,6 +1194,14 @@ export class NinjaCharacter {
       const shin = new THREE.Group();
       shin.position.set(0, -0.38, 0);
       thigh.add(shin);
+
+      // Seamless Knee Pivot Joint Sphere (Eliminates knee gaps at 135° flex)
+      const kneePivotSphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.065, 10, 8),
+        secondaryMat
+      );
+      shin.add(kneePivotSphere);
+      secondaryMeshes.push(kneePivotSphere);
 
       const shinMesh = new THREE.Mesh(
         new THREE.CylinderGeometry(0.068, 0.052, 0.38, 8),
@@ -1006,6 +1238,14 @@ export class NinjaCharacter {
       const foot = new THREE.Group();
       foot.position.set(0, -0.38, 0.02);
       shin.add(foot);
+
+      // Seamless Ankle Talus Sphere
+      const ankleSphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.046, 8, 8),
+        secondaryMat
+      );
+      foot.add(ankleSphere);
+      secondaryMeshes.push(ankleSphere);
 
       // Foot Instep
       const footInstep = new THREE.Mesh(
@@ -1092,9 +1332,17 @@ export class NinjaCharacter {
       scabbardHilt,
       katanaHandGroup: rightArmData.katanaHandGroup!,
       katanaPivotGroup: rightArmData.katanaPivotGroup!,
+      batHandGroup: rightArmData.batHandGroup!,
+      ninjatoHandGroup: rightArmData.ninjatoHandGroup!,
+      rifleHandGroup: rightArmData.rifleHandGroup!,
+      rifleMuzzleNode: rightArmData.rifleMuzzleNode!,
+      knuckleHandGroup: rightArmData.knuckleHandGroup!,
+      leftKnuckleGroup: leftArmData.leftKnuckleGroup!,
       bladeTipNode: rightArmData.bladeTipNode!,
       bladeBaseNode: rightArmData.bladeBaseNode!,
       bladeTrailMesh,
+      bladeMat: rightArmData.bladeMatRef,
+      bladeEdgeMat: rightArmData.edgeBevelMatRef,
       leftClavicle: leftArmData.clavicle,
       leftUpperArm: leftArmData.upperArm,
       leftForearm: leftArmData.forearm,
@@ -1204,9 +1452,188 @@ export class NinjaCharacter {
   }
 
   /**
+   * Injects physical downward landing momentum into pelvis and lumbar springs
+   * so jumps and rooftop drops visibly compress the knees and spine with real weight.
+   */
+  public notifyLandingImpact(impactSpeed: number) {
+    const clamped = THREE.MathUtils.clamp(impactSpeed, 2, 26);
+    this.hipsYSpring.impulse(-clamped * 0.16);
+    this.spinePitchSpring.impulse(clamped * 0.08);
+  }
+
+  private _invClavQuat = new THREE.Quaternion();
+  private _clavLocalTarget = new THREE.Vector3();
+  private _clavLocalPole = new THREE.Vector3();
+  private _clavLocalRoot = new THREE.Vector3();
+  private _shinRight = new THREE.Vector3();
+  private _xRightAxis = new THREE.Vector3(1, 0, 0);
+  private _footTargetEuler = new THREE.Euler();
+  private _footTargetQuat = new THREE.Quaternion();
+  private _handTargetEuler = new THREE.Euler();
+  private _handTargetQuat = new THREE.Quaternion();
+
+  /**
+   * Solves anatomical Two-Bone Leg IK in hips-local space and keeps the Tabi boot sole
+   * flush with the surface + natural heel-to-toe rocker pitch.
+   */
+  private applyLegIK(
+    isRight: boolean,
+    targetInHips: THREE.Vector3,
+    poleInHips: THREE.Vector3,
+    footPitch: number,
+    blendSpeed: number,
+    dt: number
+  ) {
+    const r = this.rig;
+    const thigh = isRight ? r.rightThigh : r.leftThigh;
+    const shin = isRight ? r.rightShin : r.leftShin;
+    const foot = isRight ? r.rightFoot : r.leftFoot;
+    const rootPos = isRight ? this._hipRootR : this._hipRootL;
+    const upperQ = isRight ? this._upperQuatR : this._upperQuatL;
+    const lowerQ = isRight ? this._lowerQuatR : this._lowerQuatL;
+
+    solveTwoBoneIK(
+      rootPos,
+      targetInHips,
+      poleInHips,
+      0.38,
+      0.38,
+      1,
+      0.06,
+      2.32,
+      upperQ,
+      lowerQ
+    );
+
+    const alpha = 1 - Math.exp(-blendSpeed * dt);
+    thigh.quaternion.slerp(upperQ, alpha);
+    shin.quaternion.slerp(lowerQ, alpha);
+
+    // Compensate combined thigh+shin orientation so boot sole stays level + footPitch rocker
+    this._legCombinedQuat.multiplyQuaternions(thigh.quaternion, shin.quaternion);
+    this._shinForward.copy(this._yDown).applyQuaternion(this._legCombinedQuat);
+    this._shinRight.copy(this._xRightAxis).applyQuaternion(this._legCombinedQuat);
+
+    const shinSagittalPitch = Math.atan2(-this._shinForward.z, -this._shinForward.y);
+    const shinLateralRoll = Math.atan2(this._shinRight.y, this._shinRight.x);
+
+    this._footTargetEuler.set(-shinSagittalPitch + footPitch, 0, -shinLateralRoll);
+    this._footTargetQuat.setFromEuler(this._footTargetEuler);
+    foot.quaternion.slerp(this._footTargetQuat, alpha);
+  }
+
+  /**
+   * Solves anatomical Two-Bone Arm IK in spineThorax-local space with Scapulohumeral
+   * clavicle rhythm (raising/reaching automatically elevates & protracts the shoulder)
+   * and natural forearm pronation/supination twist.
+   */
+  private applyArmIK(
+    isRight: boolean,
+    targetInThorax: THREE.Vector3,
+    poleInThorax: THREE.Vector3,
+    pronationTwist: number,
+    wristPitch: number,
+    wristRoll: number,
+    blendSpeed: number,
+    dt: number,
+    minBendRad = 0.08
+  ) {
+    const r = this.rig;
+    const sign = isRight ? -1 : 1;
+    const clav = isRight ? r.rightClavicle : r.leftClavicle;
+    const upperArm = isRight ? r.rightUpperArm : r.leftUpperArm;
+    const forearm = isRight ? r.rightForearm : r.leftForearm;
+    const hand = isRight ? r.rightHand : r.leftHand;
+    const upperQ = isRight ? this._armUpperQuatR : this._armUpperQuatL;
+    const lowerQ = isRight ? this._armLowerQuatR : this._armLowerQuatL;
+
+    // Scapulohumeral Rhythm: clavicle tracks arm elevation & forward reach
+    const dy = targetInThorax.y - 0.24;
+    const dz = targetInThorax.z;
+    const clavElev = THREE.MathUtils.clamp(dy * 0.48, -0.02, 0.34);
+    const clavProtract = THREE.MathUtils.clamp(dz * 0.45, -0.22, 0.34);
+    const alpha = 1 - Math.exp(-blendSpeed * dt);
+
+    clav.rotation.x = THREE.MathUtils.damp(clav.rotation.x, 0, blendSpeed, dt);
+    clav.rotation.y = THREE.MathUtils.damp(clav.rotation.y, -sign * clavProtract, blendSpeed, dt);
+    clav.rotation.z = THREE.MathUtils.damp(clav.rotation.z, sign * clavElev, blendSpeed, dt);
+
+    // Transform target & pole into clavicle-local frame so IK remains millimeter-accurate
+    this._invClavQuat.copy(clav.quaternion).invert();
+    this._clavLocalTarget
+      .copy(targetInThorax)
+      .sub(clav.position)
+      .applyQuaternion(this._invClavQuat);
+    this._clavLocalPole.copy(poleInThorax).applyQuaternion(this._invClavQuat);
+    this._clavLocalRoot.set(sign * 0.14, 0, 0);
+
+    solveTwoBoneIK(
+      this._clavLocalRoot,
+      this._clavLocalTarget,
+      this._clavLocalPole,
+      0.26,
+      0.26,
+      -1,
+      minBendRad,
+      2.28,
+      upperQ,
+      lowerQ
+    );
+
+    if (Math.abs(pronationTwist) > 0.001) {
+      this._twistQuat.setFromAxisAngle(this._yDown, pronationTwist);
+      lowerQ.multiply(this._twistQuat);
+    }
+
+    upperArm.quaternion.slerp(upperQ, alpha);
+    forearm.quaternion.slerp(lowerQ, alpha);
+
+    this._handTargetEuler.set(wristPitch, 0, wristRoll);
+    this._handTargetQuat.setFromEuler(this._handTargetEuler);
+    hand.quaternion.slerp(this._handTargetQuat, alpha);
+  }
+
+  /**
+   * Smoothly damps off-axis / quaternion-driven IK residuals (hip sway, thigh yaw, foot roll,
+   * clavicle tilt, forearm pronation, neck yaw) whenever transitioning to non-IK keyframe poses.
+   */
+  private dampSecondaryAxes(dt: number, speedVal = 24) {
+    const r = this.rig;
+    const d = (curr: number) => THREE.MathUtils.damp(curr, 0, speedVal, dt);
+    r.hips.position.x = this.hipsXSpring.update(dt, 0);
+    r.hips.rotation.x = d(r.hips.rotation.x);
+    r.hips.rotation.y = d(r.hips.rotation.y);
+    r.hips.rotation.z = d(r.hips.rotation.z);
+    r.spineLumbar.rotation.y = d(r.spineLumbar.rotation.y);
+    r.spineLumbar.rotation.z = d(r.spineLumbar.rotation.z);
+    r.spineThorax.rotation.y = d(r.spineThorax.rotation.y);
+    r.neck.rotation.y = d(r.neck.rotation.y);
+    r.head.rotation.y = d(r.head.rotation.y);
+    r.head.rotation.z = d(r.head.rotation.z);
+    r.rightClavicle.rotation.set(d(r.rightClavicle.rotation.x), d(r.rightClavicle.rotation.y), d(r.rightClavicle.rotation.z));
+    r.leftClavicle.rotation.set(d(r.leftClavicle.rotation.x), d(r.leftClavicle.rotation.y), d(r.leftClavicle.rotation.z));
+    r.rightUpperArm.rotation.y = d(r.rightUpperArm.rotation.y);
+    r.leftUpperArm.rotation.y = d(r.leftUpperArm.rotation.y);
+    r.rightForearm.rotation.y = d(r.rightForearm.rotation.y);
+    r.rightForearm.rotation.z = d(r.rightForearm.rotation.z);
+    r.leftForearm.rotation.y = d(r.leftForearm.rotation.y);
+    r.leftForearm.rotation.z = d(r.leftForearm.rotation.z);
+    r.rightHand.rotation.set(d(r.rightHand.rotation.x), d(r.rightHand.rotation.y), d(r.rightHand.rotation.z));
+    r.leftHand.rotation.set(d(r.leftHand.rotation.x), d(r.leftHand.rotation.y), d(r.leftHand.rotation.z));
+    r.rightThigh.rotation.y = d(r.rightThigh.rotation.y);
+    r.leftThigh.rotation.y = d(r.leftThigh.rotation.y);
+    r.rightShin.rotation.y = d(r.rightShin.rotation.y);
+    r.rightShin.rotation.z = d(r.rightShin.rotation.z);
+    r.leftShin.rotation.y = d(r.leftShin.rotation.y);
+    r.leftShin.rotation.z = d(r.leftShin.rotation.z);
+    r.rightFoot.rotation.set(d(r.rightFoot.rotation.x), d(r.rightFoot.rotation.y), d(r.rightFoot.rotation.z));
+    r.leftFoot.rotation.set(d(r.leftFoot.rotation.x), d(r.leftFoot.rotation.y), d(r.leftFoot.rotation.z));
+  }
+
+  /**
    * Main animation update:
-   * Natural limb kinematics without limb crossing, speed-synchronized strides,
-   * wind scarf simulation, parkour banking, and combat stances.
+   * Analytical Two-Bone IK, Second-Order Spring dynamics, surface foot grounding,
+   * scapulohumeral clavicle coupling, gaze tracking, and combat stances.
    */
   public update(
     dt: number,
@@ -1229,7 +1656,8 @@ export class NinjaCharacter {
     isParrying = false,
     isSkidTurning = false,
     skidTurnSign = 1,
-    accelForwardLean = 0
+    accelForwardLean = 0,
+    bioContext?: NinjaBiomechanicsContext
   ) {
     this.animTime += dt;
     if (this.comboTimer > 0) this.comboTimer -= dt;
@@ -1240,6 +1668,7 @@ export class NinjaCharacter {
     if (this.bolaTimer > 0) this.bolaTimer -= dt;
     if (this.dodgeTimer > 0) this.dodgeTimer -= dt;
     if (this.airJuggleTimer > 0) this.airJuggleTimer -= dt;
+    if (this.rifleFireTimer > 0) this.rifleFireTimer = Math.max(0, this.rifleFireTimer - dt);
 
     const comboActiveNow = this.comboTimer > 0 || this.airJuggleTimer > 0 || this.finisherTimer > 0;
     if (this.prevComboActive && !comboActiveNow) {
@@ -1258,17 +1687,38 @@ export class NinjaCharacter {
       r.spiderSenseAlertMesh.rotation.z = Math.sin(this.animTime * 30) * 0.15;
     }
 
-    // Dynamic wind scarf physics simulation (reacts to air velocity & acrobatic maneuvers)
+    // Second-Order Spring Wind Scarf Physics (Physical inertia + flutter whip)
     const scarfWindSpeed = Math.max(3, speed * 0.15);
-    const scarfFlutter1 = Math.sin(this.animTime * (16 + scarfWindSpeed)) * (0.15 + speed * 0.01);
-    const scarfFlutter2 = Math.cos(this.animTime * (18 + scarfWindSpeed)) * (0.2 + speed * 0.015);
-    const scarfBackPull = isDiving ? 0.95 : isSwinging ? 0.75 : isSprinting ? 0.6 : 0.2;
+    const scarfFlutter1 = Math.sin(this.animTime * (15 + scarfWindSpeed)) * (0.14 + speed * 0.011);
+    const scarfFlutter2 = Math.cos(this.animTime * (18 + scarfWindSpeed)) * (0.20 + speed * 0.016);
+    const scarfBackPull = isDiving ? 0.95 : isSwinging ? 0.78 : isSprinting ? 0.62 : 0.22;
+    const yawVel = bioContext?.yawVelocity ?? 0;
+    const scarfLateralWhip = THREE.MathUtils.clamp(-yawVel * 0.06, -0.45, 0.45);
 
-    r.scarfRoot.rotation.x = damp(r.scarfRoot.rotation.x, -scarfBackPull);
-    r.scarfMid.rotation.x = damp(r.scarfMid.rotation.x, -scarfBackPull * 0.7 + scarfFlutter1);
-    r.scarfMid.rotation.z = damp(r.scarfMid.rotation.z, scarfFlutter1 * 0.5);
-    r.scarfTip.rotation.x = damp(r.scarfTip.rotation.x, -scarfBackPull * 0.5 + scarfFlutter2);
-    r.scarfTip.rotation.z = damp(r.scarfTip.rotation.z, scarfFlutter2 * 0.6);
+    r.scarfRoot.rotation.x = this.scarfPitchSpring1.update(dt, -scarfBackPull);
+    r.scarfMid.rotation.x = this.scarfPitchSpring2.update(dt, -scarfBackPull * 0.72 + scarfFlutter1);
+    r.scarfMid.rotation.z = this.scarfRollSpring.update(dt, scarfFlutter1 * 0.55 + scarfLateralWhip);
+    r.scarfTip.rotation.x = this.scarfPitchSpring3.update(dt, -scarfBackPull * 0.52 + scarfFlutter2);
+    r.scarfTip.rotation.z = r.scarfMid.rotation.z * 0.85 + scarfFlutter2 * 0.35;
+
+    // Gaze look-at angles (smoothed via second-order head springs)
+    if (bioContext?.worldPos && bioContext?.facingAngle !== undefined) {
+      computeHeadLookAngles(
+        bioContext.worldPos,
+        bioContext.facingAngle,
+        bioContext.lookTargetWorld,
+        this._lookAngles
+      );
+    } else {
+      this._lookAngles.yaw = 0;
+      this._lookAngles.pitch = 0;
+    }
+
+    // Smooth ground foot offset probes (for ledges, parapets, rooftop obstacles)
+    const rawLeftOff = THREE.MathUtils.clamp(bioContext?.leftFootGroundOffset ?? 0, -0.34, 0.34);
+    const rawRightOff = THREE.MathUtils.clamp(bioContext?.rightFootGroundOffset ?? 0, -0.34, 0.34);
+    const leftFootGroundDelta = this.leftFootOffsetSpring.update(dt, state === 'GROUND' ? rawLeftOff : 0);
+    const rightFootGroundDelta = this.rightFootOffsetSpring.update(dt, state === 'GROUND' ? rawRightOff : 0);
 
     // Apply dynamic parkour torso banking into turns (strictly zeroed when grounded & idle)
     const effectiveBankAngle = (state === 'GROUND' && speed < 0.2) ? 0 : bankAngle;
@@ -1276,6 +1726,7 @@ export class NinjaCharacter {
 
     // --- PARKOUR LANDING ROLL POSE ---
     if (isLandingRolling) {
+      this.dampSecondaryAxes(dt, 30);
       r.hips.position.y = damp(r.hips.position.y, 0.45, 30);
       r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 1.45, 25);
       r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.7, 25);
@@ -1291,6 +1742,7 @@ export class NinjaCharacter {
 
     // --- SHINOBI ONE-HANDED PARKOUR VAULT POSE ---
     if (state === 'VAULTING') {
+      this.dampSecondaryAxes(dt, 32);
       r.hips.position.y = damp(r.hips.position.y, 1.08, 32);
       r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.48, 30);
       r.spineThorax.rotation.z = damp(r.spineThorax.rotation.z, -0.35, 30);
@@ -1314,6 +1766,7 @@ export class NinjaCharacter {
 
     // --- PARKOUR CROUCH SLIDE POSE ---
     if (isSliding) {
+      this.dampSecondaryAxes(dt, 28);
       r.hips.position.y = damp(r.hips.position.y, 0.38, 25);
       r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, -0.4, 25);
       r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.25, 25);
@@ -1335,6 +1788,7 @@ export class NinjaCharacter {
 
     // --- PARKOUR WALL BOUNCE POSE ---
     if (isWallBouncing) {
+      this.dampSecondaryAxes(dt, 30);
       r.hips.position.y = damp(r.hips.position.y, 1.15, 30);
       r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, -0.45, 30);
       r.head.rotation.x = damp(r.head.rotation.x, -0.3, 30);
@@ -1350,6 +1804,7 @@ export class NinjaCharacter {
     // --- MARVEL'S SPIDER-MAN ATHLETIC SKID-TURN POSE ---
     if (isSkidTurning) {
       const sign = skidTurnSign;
+      this.dampSecondaryAxes(dt, 32);
       r.hips.position.y = damp(r.hips.position.y, 0.46, 32);
       r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.65, 30);
       r.spineThorax.rotation.z = damp(r.spineThorax.rotation.z, sign * 0.42, 30);
@@ -1393,6 +1848,8 @@ export class NinjaCharacter {
 
     // --- KATANA PARRY DEFENSIVE GUARD POSE ---
     if (isParrying) {
+      this.dampSecondaryAxes(dt, 28);
+      this.syncWeaponVisibility(true, false, true, state);
       r.hips.position.y = damp(r.hips.position.y, 0.92, 25);
       r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.18, 25);
       r.spineThorax.rotation.y = damp(r.spineThorax.rotation.y, 0.32, 25);
@@ -1413,37 +1870,44 @@ export class NinjaCharacter {
       return;
     }
 
-    // --- SUPERHERO 3-POINT NINJA LANDING POSE ---
+    // --- SUPERHERO 3-POINT NINJA LANDING POSE (With Ground-Planted Arm IK & Leg IK) ---
     if (superheroLandingTimer > 0) {
-      r.hips.position.y = damp(r.hips.position.y, 0.48, 30);
-      r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.65, 30);
-      r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.3, 30);
-      r.head.rotation.x = damp(r.head.rotation.x, -0.65, 30);
+      const lowOff = Math.min(leftFootGroundDelta, rightFootGroundDelta);
+      const targetHipsY = 0.46 + lowOff * 0.45;
+      const springHipsY = this.hipsYSpring.update(dt, targetHipsY);
+      r.hips.position.y = springHipsY;
+      r.hips.position.x = this.hipsXSpring.update(dt, 0.04);
+      r.spineLumbar.rotation.x = this.spinePitchSpring.update(dt, 0.68);
+      r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.28, 28);
+      r.spineThorax.rotation.y = this.spineYawSpring.update(dt, -0.24);
+      r.head.rotation.x = damp(r.head.rotation.x, -0.62, 28);
+      r.head.rotation.y = damp(r.head.rotation.y, 0.18, 28);
 
-      // Left leg tucked under body
-      r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, -1.35, 30);
-      r.leftThigh.rotation.z = damp(r.leftThigh.rotation.z, 0.25, 30);
-      r.leftShin.rotation.x = damp(r.leftShin.rotation.x, 1.45, 30);
+      // Left leg tucked forward with boot flush on surface
+      this._footTargetL.set(0.16, -springHipsY + 0.08 + leftFootGroundDelta, 0.28);
+      this._kneePoleL.set(0.24, 0.15, 1.0);
+      this.applyLegIK(false, this._footTargetL, this._kneePoleL, 0.04, 28, dt);
 
-      // Right leg swept backward
-      r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, 0.45, 30);
-      r.rightThigh.rotation.z = damp(r.rightThigh.rotation.z, -0.4, 30);
-      r.rightShin.rotation.x = damp(r.rightShin.rotation.x, 0.65, 30);
+      // Right leg braced back on ball of foot
+      this._footTargetR.set(-0.20, -springHipsY + 0.12 + rightFootGroundDelta, -0.34);
+      this._kneePoleR.set(-0.26, 0.05, 1.0);
+      this.applyLegIK(true, this._footTargetR, this._kneePoleR, 0.35, 28, dt);
 
-      // Right fist planted on rooftop stone
-      r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -0.9, 30);
-      r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.2, 30);
-      r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.4, 30);
+      // Right palm/fist planted cleanly onto rooftop surface via Arm Two-Bone IK
+      this._handTargetR.set(-0.22, -springHipsY + 0.04 + rightFootGroundDelta, 0.28);
+      this._elbowPoleR.set(-0.35, 0.45, -0.85);
+      this.applyArmIK(true, this._handTargetR, this._elbowPoleR, 0.15, -0.35, 0, 32, dt);
 
-      // Left arm swept backward for balance
-      r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, 0.8, 30);
-      r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, 0.4, 30);
-      r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -0.5, 30);
+      // Left arm swept backward for dynamic counterweight
+      this._handTargetL.set(0.28, 0.14, -0.32);
+      this._elbowPoleL.set(0.35, 0.25, -0.85);
+      this.applyArmIK(false, this._handTargetL, this._elbowPoleL, -0.1, 0.12, 0, 26, dt);
       return;
     }
 
     // --- ACROBATIC DODGE / EVASION FLIP & PERFECT DODGE ---
     if (this.dodgeTimer > 0) {
+      this.dampSecondaryAxes(dt, 40);
       const p = 1.0 - this.dodgeTimer / this.dodgeDuration;
       const flipPhase = p * Math.PI * 2;
 
@@ -1458,8 +1922,8 @@ export class NinjaCharacter {
         r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.15, 55);
         r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, -1.65, 55);
         r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, 0.15, 55);
-        r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, 0.05, 55);
-        r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, 0.05, 55);
+        r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.08, 55);
+        r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -0.08, 55);
 
         r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, -1.35, 45);
         r.rightShin.rotation.x = damp(r.rightShin.rotation.x, 1.55, 45);
@@ -1483,76 +1947,110 @@ export class NinjaCharacter {
       return;
     }
 
-    // --- SWINGING STATE (GRAPPLE HOOK CABLE SWING) ---
+    // --- SWINGING STATE (GRAPPLE HOOK CABLE SWING WITH ARM IK) ---
     if (state === 'SWINGING') {
       const isRightArm = activeAnchorSide === 'right';
       const anchorSign = isRightArm ? -1 : 1; // Right side is -X, left side is +X
 
-      const swingArmUpper = isRightArm ? r.rightUpperArm : r.leftUpperArm;
-      const swingArmFore = isRightArm ? r.rightForearm : r.leftForearm;
-      const freeArmUpper = isRightArm ? r.leftUpperArm : r.rightUpperArm;
-      const freeArmFore = isRightArm ? r.leftForearm : r.rightForearm;
+      r.hips.position.y = this.hipsYSpring.update(dt, 0.95);
+      r.hips.position.x = this.hipsXSpring.update(dt, 0);
+      r.spineLumbar.rotation.x = this.spinePitchSpring.update(dt, 0.24);
+      r.spineThorax.rotation.y = this.spineYawSpring.update(dt, -anchorSign * 0.16);
+      r.head.rotation.x = this.headPitchSpring.update(dt, -0.32);
+      r.head.rotation.y = this.headYawSpring.update(dt, this._lookAngles.yaw * 0.5);
 
-      // Cable gripping arm raised high
-      swingArmUpper.rotation.x = damp(swingArmUpper.rotation.x, -2.55, 20);
-      swingArmUpper.rotation.z = damp(swingArmUpper.rotation.z, anchorSign * 0.35, 20);
-      swingArmFore.rotation.x = damp(swingArmFore.rotation.x, -0.35, 20);
+      // Compute exact grapple direction in spineThorax space if anchor provided
+      if (bioContext?.grappleAnchorWorld) {
+        this._grappleLocal.copy(bioContext.grappleAnchorWorld);
+        r.spineThorax.worldToLocal(this._grappleLocal);
+        const gLen = Math.max(0.01, this._grappleLocal.length());
+        this._grappleLocal.multiplyScalar(0.50 / gLen);
+        this._grappleLocal.x = THREE.MathUtils.clamp(this._grappleLocal.x, -0.32, 0.32) + anchorSign * 0.12;
+        this._grappleLocal.y = Math.max(0.45, this._grappleLocal.y + 0.24);
+      } else {
+        this._grappleLocal.set(anchorSign * 0.18, 0.72, 0.20);
+      }
 
-      // Trailing arm trailing back
-      freeArmUpper.rotation.x = damp(freeArmUpper.rotation.x, 0.75, 18);
-      freeArmUpper.rotation.z = damp(freeArmUpper.rotation.z, -anchorSign * 0.65, 18);
-      freeArmFore.rotation.x = damp(freeArmFore.rotation.x, -0.75, 18);
+      if (isRightArm) {
+        this._elbowPoleR.set(-0.22, 0.20, -0.85);
+        this.applyArmIK(true, this._grappleLocal, this._elbowPoleR, 0.15, -0.15, 0, 22, dt);
+        this._handTargetL.set(0.32, 0.04, -0.34);
+        this._elbowPoleL.set(0.38, 0.15, -0.85);
+        this.applyArmIK(false, this._handTargetL, this._elbowPoleL, -0.1, 0, 0, 18, dt);
+      } else {
+        this._elbowPoleL.set(0.22, 0.20, -0.85);
+        this.applyArmIK(false, this._grappleLocal, this._elbowPoleL, -0.15, -0.15, 0, 22, dt);
+        this._handTargetR.set(-0.32, 0.04, -0.34);
+        this._elbowPoleR.set(-0.38, 0.15, -0.85);
+        this.applyArmIK(true, this._handTargetR, this._elbowPoleR, 0.1, 0, 0, 18, dt);
+      }
 
-      // Tucked shinobi legs trailing in swing arc
-      r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, 0.45, 18);
-      r.rightThigh.rotation.z = damp(r.rightThigh.rotation.z, -0.15, 18);
-      r.rightShin.rotation.x = damp(r.rightShin.rotation.x, 0.85, 18);
+      // Dynamic tucked shinobi legs trailing naturally in pendulum swing arc via Leg IK
+      const swingSpeedPull = THREE.MathUtils.clamp(speed / 35, 0, 1);
+      this._footTargetR.set(-0.14, -0.68, -0.28 - swingSpeedPull * 0.18);
+      this._kneePoleR.set(-0.18, -0.05, 1.0);
+      this.applyLegIK(true, this._footTargetR, this._kneePoleR, 0.42, 16, dt);
 
-      r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, -0.25, 18);
-      r.leftThigh.rotation.z = damp(r.leftThigh.rotation.z, 0.15, 18);
-      r.leftShin.rotation.x = damp(r.leftShin.rotation.x, 1.25, 18);
-
-      r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.25, 18);
-      r.head.rotation.x = damp(r.head.rotation.x, -0.35, 18);
-      r.hips.position.y = damp(r.hips.position.y, 0.95, 18);
+      this._footTargetL.set(0.15, -0.56, 0.12 - swingSpeedPull * 0.14);
+      this._kneePoleL.set(0.18, 0.08, 1.0);
+      this.applyLegIK(false, this._footTargetL, this._kneePoleL, 0.36, 16, dt);
     } else if (state === 'WALL_RUN') {
-      // Wall-run stride
+      // Wall-run stride with Two-Bone IK knees & contralateral arms
       this.wallStridePhase = (this.wallStridePhase + dt * 18.0) % (Math.PI * 2);
       const legStep = Math.sin(this.wallStridePhase);
 
-      r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.42, 20);
-      r.head.rotation.x = damp(r.head.rotation.x, -0.35, 20);
+      r.hips.position.y = this.hipsYSpring.update(dt, 0.92);
+      r.hips.position.x = this.hipsXSpring.update(dt, 0);
+      r.hips.rotation.set(damp(r.hips.rotation.x, 0.04, 18), damp(r.hips.rotation.y, 0, 18), damp(r.hips.rotation.z, 0, 18));
+      r.spineLumbar.rotation.x = this.spinePitchSpring.update(dt, 0.42);
+      r.spineThorax.rotation.y = this.spineYawSpring.update(dt, -legStep * 0.14);
+      r.neck.rotation.y = damp(r.neck.rotation.y, this._lookAngles.yaw * 0.35, 14);
+      r.head.rotation.x = this.headPitchSpring.update(dt, -0.35 + this._lookAngles.pitch * 0.4);
+      r.head.rotation.y = this.headYawSpring.update(dt, this._lookAngles.yaw * 0.55);
 
-      r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, legStep * 1.1, 25);
-      r.rightThigh.rotation.z = damp(r.rightThigh.rotation.z, -0.05, 25);
-      r.rightShin.rotation.x = damp(r.rightShin.rotation.x, Math.max(0.2, legStep * 1.2), 25);
+      const wallR = computeStrideFootTarget(-1, this.wallStridePhase, 0.85, 0.85, 0.90, 0, this._footTargetR);
+      const wallL = computeStrideFootTarget(1, (this.wallStridePhase + Math.PI) % (Math.PI * 2), 0.85, 0.85, 0.90, 0, this._footTargetL);
+      this._kneePoleR.set(-0.14, 0.06, 1.0);
+      this._kneePoleL.set(0.14, 0.06, 1.0);
+      this.applyLegIK(true, this._footTargetR, this._kneePoleR, wallR, 24, dt);
+      this.applyLegIK(false, this._footTargetL, this._kneePoleL, wallL, 24, dt);
 
-      r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, -legStep * 1.1, 25);
-      r.leftThigh.rotation.z = damp(r.leftThigh.rotation.z, 0.05, 25);
-      r.leftShin.rotation.x = damp(r.leftShin.rotation.x, Math.max(0.2, -legStep * 1.2), 25);
-
-      r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -legStep * 0.9, 25);
-      r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, legStep * 0.9, 25);
+      this._handTargetR.set(-0.24, 0.10 + Math.max(0, -legStep) * 0.24, -legStep * 0.28);
+      this._handTargetL.set(0.24, 0.10 + Math.max(0, legStep) * 0.24, legStep * 0.28);
+      this._elbowPoleR.set(-0.34, -0.18, -0.92);
+      this._elbowPoleL.set(0.34, -0.18, -0.92);
+      this.applyArmIK(true, this._handTargetR, this._elbowPoleR, 0, 0, 0, 22, dt);
+      this.applyArmIK(false, this._handTargetL, this._elbowPoleL, 0, 0, 0, 22, dt);
     } else if (state === 'WALL_STICK') {
-      // 4-point wall perch
-      r.hips.position.y = damp(r.hips.position.y, 0.75, 25);
-      r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.35, 25);
-      r.head.rotation.x = damp(r.head.rotation.x, -0.45, 25);
+      // 4-point spider wall perch: all 4 hands & feet pinned cleanly to vertical facade via Two-Bone IK
+      r.hips.position.y = this.hipsYSpring.update(dt, 0.78);
+      r.hips.position.x = this.hipsXSpring.update(dt, 0);
+      r.hips.rotation.set(damp(r.hips.rotation.x, 0, 18), damp(r.hips.rotation.y, 0, 18), damp(r.hips.rotation.z, 0, 18));
+      r.spineLumbar.rotation.x = this.spinePitchSpring.update(dt, 0.34);
+      r.spineThorax.rotation.y = this.spineYawSpring.update(dt, 0);
+      r.neck.rotation.y = damp(r.neck.rotation.y, this._lookAngles.yaw * 0.35, 14);
+      r.head.rotation.x = this.headPitchSpring.update(dt, -0.46 + this._lookAngles.pitch * 0.45);
+      r.head.rotation.y = this.headYawSpring.update(dt, this._lookAngles.yaw * 0.6);
 
-      r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -1.8, 25);
-      r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.65, 25);
-      r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, -1.8, 25);
-      r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, 0.65, 25);
+      this._handTargetR.set(-0.34, 0.46, 0.30);
+      this._elbowPoleR.set(-0.55, 0.25, -0.75);
+      this.applyArmIK(true, this._handTargetR, this._elbowPoleR, -0.15, -0.45, 0, 24, dt);
 
-      r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, -1.35, 25);
-      r.rightThigh.rotation.z = damp(r.rightThigh.rotation.z, -0.55, 25);
-      r.rightShin.rotation.x = damp(r.rightShin.rotation.x, 1.45, 25);
+      this._handTargetL.set(0.34, 0.46, 0.30);
+      this._elbowPoleL.set(0.55, 0.25, -0.75);
+      this.applyArmIK(false, this._handTargetL, this._elbowPoleL, 0.15, -0.45, 0, 24, dt);
 
-      r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, -1.35, 25);
-      r.leftThigh.rotation.z = damp(r.leftThigh.rotation.z, 0.55, 25);
-      r.leftShin.rotation.x = damp(r.leftShin.rotation.x, 1.45, 25);
+      this._footTargetR.set(-0.26, -0.32, 0.32);
+      this._kneePoleR.set(-0.55, 0.35, 0.75);
+      this.applyLegIK(true, this._footTargetR, this._kneePoleR, -0.45, 24, dt);
+
+      this._footTargetL.set(0.26, -0.32, 0.32);
+      this._kneePoleL.set(0.55, 0.35, 0.75);
+      this.applyLegIK(false, this._footTargetL, this._kneePoleL, -0.45, 24, dt);
     } else if (state === 'ZIP_TO_WALL' || state === 'WEB_STRIKE') {
       // Grapple Point-Zip / Harpoon Strike
+      this.dampSecondaryAxes(dt, 28);
+      r.hips.position.y = this.hipsYSpring.update(dt, 0.95);
       r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -1.58, 30);
       r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.15, 30);
       r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.1, 30);
@@ -1562,9 +2060,13 @@ export class NinjaCharacter {
       r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -0.1, 30);
 
       r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, 0.45, 30);
+      r.rightShin.rotation.x = damp(r.rightShin.rotation.x, 0.25, 30);
       r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, 0.45, 30);
+      r.leftShin.rotation.x = damp(r.leftShin.rotation.x, 0.25, 30);
       r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.35, 30);
     } else if (state === 'AIR') {
+      this.dampSecondaryAxes(dt, 18);
+      r.hips.position.y = this.hipsYSpring.update(dt, 0.95);
       if (isDiving) {
         // High-altitude Swan-dive
         r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.45, 22);
@@ -1572,67 +2074,85 @@ export class NinjaCharacter {
 
         r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, 0.85, 22);
         r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.45, 22);
+        r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.15, 22);
         r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, 0.85, 22);
         r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, 0.45, 22);
+        r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -0.15, 22);
 
         r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, 0.25, 22);
         r.rightThigh.rotation.z = damp(r.rightThigh.rotation.z, -0.1, 22);
+        r.rightShin.rotation.x = damp(r.rightShin.rotation.x, 0.15, 22);
         r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, 0.25, 22);
         r.leftThigh.rotation.z = damp(r.leftThigh.rotation.z, 0.1, 22);
+        r.leftShin.rotation.x = damp(r.leftShin.rotation.x, 0.15, 22);
       } else if (isAirTricking) {
         // Acrobatic Ninja Air-Trick corkscrew
         r.spineThorax.rotation.y = (this.animTime * 14) % (Math.PI * 2);
         r.rightUpperArm.rotation.z = -1.2;
         r.leftUpperArm.rotation.z = 1.2;
         r.rightThigh.rotation.x = -0.8;
+        r.rightShin.rotation.x = 1.1;
         r.leftThigh.rotation.x = 0.8;
+        r.leftShin.rotation.x = 1.1;
       } else {
-        // Free fall / air leap
-        r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.15, 14);
-        r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -0.8, 14);
-        r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.2, 14);
-        r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, -0.8, 14);
-        r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, 0.2, 14);
-        r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, -0.4, 14);
+        // Free fall / athletic air leap (knee & elbow tension responds to vertical velocity)
+        const riseT = THREE.MathUtils.clamp((bioContext?.verticalVelocity ?? 0) / 14, -1, 1);
+        r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.16 - riseT * 0.06, 14);
+        r.head.rotation.x = damp(r.head.rotation.x, -0.12 - riseT * 0.08, 14);
+        r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -0.78, 14);
+        r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.24, 14);
+        r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.48, 14);
+        r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, -0.78, 14);
+        r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, 0.24, 14);
+        r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -0.48, 14);
+        r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, -0.55 - riseT * 0.18, 14);
         r.rightThigh.rotation.z = damp(r.rightThigh.rotation.z, -0.1, 14);
-        r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, 0.3, 14);
+        r.rightShin.rotation.x = damp(r.rightShin.rotation.x, 0.85, 14);
+        r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, 0.26, 14);
         r.leftThigh.rotation.z = damp(r.leftThigh.rotation.z, 0.1, 14);
+        r.leftShin.rotation.x = damp(r.leftShin.rotation.x, 0.45, 14);
       }
     } else {
       // GROUND STATE
       // Crouch is strictly restricted to out-of-combat stealth/exploration only
       if (isCrouching && !isInCombat && this.comboTimer <= 0 && this.airJuggleTimer <= 0 && this.finisherTimer <= 0) {
-        // Deep athletic 3-point ninja perch crouch (wide, stable base, ZERO crossing)
-        r.hips.position.y = damp(r.hips.position.y, 0.42, 25);
-        r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.72, 25);
-        r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.28, 25);
-        r.head.rotation.x = damp(r.head.rotation.x, -0.65, 25);
+        // Deep athletic 3-point ninja perch crouch with surface-grounded Leg IK + Hand IK
+        const lowOff = Math.min(leftFootGroundDelta, rightFootGroundDelta);
+        const targetHipsY = 0.43 + lowOff * 0.45;
+        const springHipsY = this.hipsYSpring.update(dt, targetHipsY);
+        const crouchSway = Math.sin(this.animTime * 2.1) * 0.012;
 
-        // Right hand down touching ground
-        r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -0.85, 25);
-        r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.25, 25);
-        r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.22, 25);
+        r.hips.position.y = springHipsY;
+        r.hips.position.x = this.hipsXSpring.update(dt, 0.02);
+        r.spineLumbar.rotation.x = this.spinePitchSpring.update(dt, 0.68 + crouchSway);
+        r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.26, 22);
+        r.spineThorax.rotation.y = this.spineYawSpring.update(dt, -0.18);
+        r.head.rotation.x = this.headPitchSpring.update(dt, -0.60 + this._lookAngles.pitch * 0.6);
+        r.head.rotation.y = this.headYawSpring.update(dt, this._lookAngles.yaw * 0.65);
 
-        // Left arm raised back for balance
-        r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, 0.75, 25);
-        r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, 0.35, 25);
-        r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -0.65, 25);
+        // Both boots planted onto rooftop / parapet edge via Two-Bone IK
+        this._footTargetR.set(-0.22, -springHipsY + 0.08 + rightFootGroundDelta, -0.05);
+        this._kneePoleR.set(-0.34, 0.12, 1.0);
+        this.applyLegIK(true, this._footTargetR, this._kneePoleR, 0.08, 22, dt);
 
-        // Squat legs spaced naturally apart
-        r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, -1.45, 25);
-        r.rightThigh.rotation.z = damp(r.rightThigh.rotation.z, -0.38, 25);
-        r.rightShin.rotation.x = damp(r.rightShin.rotation.x, 1.55, 25);
-        r.rightFoot.rotation.x = damp(r.rightFoot.rotation.x, 0.35, 25);
+        this._footTargetL.set(0.22, -springHipsY + 0.08 + leftFootGroundDelta, 0.08);
+        this._kneePoleL.set(0.34, 0.12, 1.0);
+        this.applyLegIK(false, this._footTargetL, this._kneePoleL, 0.04, 22, dt);
 
-        r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, -1.45, 25);
-        r.leftThigh.rotation.z = damp(r.leftThigh.rotation.z, 0.38, 25);
-        r.leftShin.rotation.x = damp(r.leftShin.rotation.x, 1.55, 25);
-        r.leftFoot.rotation.x = damp(r.leftFoot.rotation.x, 0.35, 25);
+        // Right palm resting lightly on rooftop stone via Arm Two-Bone IK
+        this._handTargetR.set(-0.22, -springHipsY + 0.04 + rightFootGroundDelta, 0.26);
+        this._elbowPoleR.set(-0.35, 0.45, -0.85);
+        this.applyArmIK(true, this._handTargetR, this._elbowPoleR, 0.12, -0.32, 0, 24, dt);
+
+        // Left arm poised backward for balance
+        this._handTargetL.set(0.28, 0.12, -0.28);
+        this._elbowPoleL.set(0.38, 0.25, -0.85);
+        this.applyArmIK(false, this._handTargetL, this._elbowPoleL, -0.1, 0.1, 0, 22, dt);
       } else if (speed > 0.4) {
-        // ATHLETIC SPEED-SYNCHRONIZED STRIDE (Zero wobble, strict contralateral arm-leg sync)
+        // ATHLETIC SPEED-SYNCHRONIZED GAIT (Two-Bone IK Legs + Heel-to-Toe Rocker + Arm IK + Spring CoG)
         const speedNorm = THREE.MathUtils.clamp((speed - 0.4) / 24.0, 0, 1);
         const sprintBlend = isSprinting ? Math.max(0.58, speedNorm) : speedNorm * 0.68;
-        const strideFreq = Math.max(6.2, Math.min(20.5, speed * 0.66 + 4.8));
+        const strideFreq = Math.max(6.0, Math.min(20.0, speed * 0.65 + 4.7));
         this.stridePhase = (this.stridePhase + dt * strideFreq) % (Math.PI * 2);
 
         const stepNorm = this.stridePhase / (Math.PI * 2);
@@ -1648,240 +2168,212 @@ export class NinjaCharacter {
         const pLeft = (this.stridePhase + Math.PI) % (Math.PI * 2);
         const strideCos = Math.cos(this.stridePhase);
 
-        // 1. STABILIZED PELVIS (Minimal natural hip drop, zero pendulum rocking)
-        const pelvicYaw = -strideCos * (0.045 + sprintBlend * 0.045);
-        const pelvicRoll = strideCos * (0.012 + sprintBlend * 0.010);
+        // 1. SECOND-ORDER SPRING PELVIS (Natural landing squash + double-frequency stride compression)
+        const bouncePhase = this.stridePhase * 2;
+        const hipBounce = -Math.cos(bouncePhase) * (0.022 + sprintBlend * 0.036);
+        const lowGroundDrop = Math.min(0, Math.min(leftFootGroundDelta, rightFootGroundDelta) * 0.55);
+        const targetHipsY = 0.94 - sprintBlend * 0.045 + hipBounce + lowGroundDrop;
+        const springHipsY = this.hipsYSpring.update(dt, targetHipsY);
+
+        const pelvicYaw = -strideCos * (0.055 + sprintBlend * 0.05);
+        const pelvicRoll = strideCos * (0.018 + sprintBlend * 0.014);
+        r.hips.position.y = springHipsY;
+        r.hips.position.x = this.hipsXSpring.update(dt, -strideCos * 0.014);
         r.hips.rotation.x = damp(r.hips.rotation.x, 0.04 + sprintBlend * 0.05, 18);
         r.hips.rotation.y = damp(r.hips.rotation.y, pelvicYaw, 20);
         r.hips.rotation.z = damp(r.hips.rotation.z, pelvicRoll, 24);
 
-        // 2. COUNTER-BALANCED SPINE & LEVEL GAZE (Keeps head & shoulders composed)
+        // 2. COUNTER-BALANCED SPINE & SECOND-ORDER ACCELERATION INERTIA
         const thoraxCounterYaw = -pelvicYaw * 1.45;
-        r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.08 + sprintBlend * 0.16 + accelForwardLean, 16);
+        const targetLumbarPitch = 0.08 + sprintBlend * 0.17 + accelForwardLean;
+        r.spineLumbar.rotation.x = this.spinePitchSpring.update(dt, targetLumbarPitch);
         r.spineLumbar.rotation.y = damp(r.spineLumbar.rotation.y, 0, 20);
         r.spineLumbar.rotation.z = damp(r.spineLumbar.rotation.z, -pelvicRoll * 0.85, 24);
 
         r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.04 + sprintBlend * 0.06, 18);
-        r.spineThorax.rotation.y = damp(r.spineThorax.rotation.y, thoraxCounterYaw, 20);
-        r.spineThorax.rotation.z = damp(r.spineThorax.rotation.z, effectiveBankAngle, 18);
+        r.spineThorax.rotation.y = this.spineYawSpring.update(dt, thoraxCounterYaw);
+        r.spineThorax.rotation.z = this.spineRollSpring.update(dt, effectiveBankAngle);
 
-        r.head.rotation.x = damp(r.head.rotation.x, -(0.10 + sprintBlend * 0.17), 18);
-        r.head.rotation.y = damp(r.head.rotation.y, -thoraxCounterYaw * 0.75, 20);
+        // Stabilized level gaze + look-ahead turn glance
+        const turnGlance = THREE.MathUtils.clamp((bioContext?.yawVelocity ?? 0) * 0.08, -0.25, 0.25);
+        r.neck.rotation.y = damp(r.neck.rotation.y, (this._lookAngles.yaw + turnGlance) * 0.35, 14);
+        r.head.rotation.x = this.headPitchSpring.update(dt, -(0.10 + sprintBlend * 0.17) + this._lookAngles.pitch * 0.45);
+        r.head.rotation.y = this.headYawSpring.update(dt, -thoraxCounterYaw * 0.72 + (this._lookAngles.yaw + turnGlance) * 0.65);
         r.head.rotation.z = damp(r.head.rotation.z, -effectiveBankAngle * 0.5, 20);
 
-        // 3. CONTRALATERAL ARM DRIVE (Synced to Math.cos(stridePhase), exact 180 deg opposite to thighs!)
-        const armSwingAmp = 0.38 + sprintBlend * 0.58;
-        const armSwing = strideCos * armSwingAmp; // + when right leg is forward (-cos), driving right arm back!
-        const clavicleLead = strideCos * (0.08 + sprintBlend * 0.10);
+        // 3. CONTRALATERAL ARM DRIVE VIA TWO-BONE IK + SCAPULOHUMERAL CLAVICLES
+        // Arms hang relaxed during slow walks and progressively bend/pump during running & sprinting
+        const armBendBlend = isSprinting ? Math.max(0.65, speedNorm) : THREE.MathUtils.clamp((speed - 3.5) / 11.0, 0, 1);
+        const armMinBend = THREE.MathUtils.lerp(0.02, 0.18, armBendBlend);
+        const armReachFwd = 0.14 + armBendBlend * (0.10 + sprintBlend * 0.20);
+        const armReachBack = -0.12 - armBendBlend * (0.10 + sprintBlend * 0.16);
+        const rArmPhase = strideCos; // + when right leg is forward (-cos), driving right arm back!
+        const lArmPhase = -strideCos;
 
-        r.rightClavicle.rotation.x = damp(r.rightClavicle.rotation.x, 0, 18);
-        r.rightClavicle.rotation.y = damp(r.rightClavicle.rotation.y, -clavicleLead, 18);
-        r.rightClavicle.rotation.z = damp(r.rightClavicle.rotation.z, 0, 18);
-
-        r.leftClavicle.rotation.x = damp(r.leftClavicle.rotation.x, 0, 18);
-        r.leftClavicle.rotation.y = damp(r.leftClavicle.rotation.y, clavicleLead, 18);
-        r.leftClavicle.rotation.z = damp(r.leftClavicle.rotation.z, 0, 18);
+        const rFwdBlend = THREE.MathUtils.clamp(-rArmPhase, 0, 1);
+        const lFwdBlend = THREE.MathUtils.clamp(-lArmPhase, 0, 1);
 
         if (isInCombat && !isSprinting) {
-          // Combat-ready run: katana carried diagonally clear of torso while sprinting/moving smoothly
-          r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, 0.24 + armSwing * 0.28, 18);
-          r.rightUpperArm.rotation.y = damp(r.rightUpperArm.rotation.y, 0.12, 18);
-          r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.24, 18);
-          r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.72, 18);
-          r.rightForearm.rotation.y = damp(r.rightForearm.rotation.y, 0.06, 18);
-          r.rightHand.rotation.x = damp(r.rightHand.rotation.x, -0.22, 18);
-          r.rightHand.rotation.y = damp(r.rightHand.rotation.y, -0.05, 18);
-          r.rightHand.rotation.z = damp(r.rightHand.rotation.z, 0, 18);
+          // Combat-ready jog: katana carried poised clear of torso while left arm balances naturally
+          this._handTargetR.set(-0.24, 0.02 + Math.sin(this.stridePhase) * 0.03, 0.24 - rArmPhase * 0.06);
+          this._elbowPoleR.set(-0.34, -0.18, -0.92);
+          this.applyArmIK(true, this._handTargetR, this._elbowPoleR, 0.22, -0.24, 0, 20, dt, 0.14);
         } else {
-          // Athletic sprint/jog arm pump with crisp elbow flexion on forward drive
-          const baseElbowFlex = -0.52 - sprintBlend * 0.48;
-          const rFwd = Math.max(0, -armSwing);
-          r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, armSwing, 20);
-          r.rightUpperArm.rotation.y = damp(r.rightUpperArm.rotation.y, 0, 18);
-          r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.14 - rFwd * 0.06, 20);
-          r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, baseElbowFlex - rFwd * 0.42, 20);
-          r.rightForearm.rotation.y = damp(r.rightForearm.rotation.y, 0, 18);
-          r.rightHand.rotation.x = damp(r.rightHand.rotation.x, -0.16, 18);
-          r.rightHand.rotation.y = damp(r.rightHand.rotation.y, 0, 18);
-          r.rightHand.rotation.z = damp(r.rightHand.rotation.z, 0, 18);
+          // Smoothly transitions from straight walking arm swing to curved athletic sprint arm pump
+          const rZ = THREE.MathUtils.lerp(armReachBack, armReachFwd, 0.5 - rArmPhase * 0.5);
+          const rWalkY = -0.26 + rFwdBlend * 0.04;
+          const rRunY = -0.12 + rFwdBlend * 0.22 + (1 - rFwdBlend) * 0.04;
+          const rY = THREE.MathUtils.lerp(rWalkY, rRunY, armBendBlend);
+          const rX = THREE.MathUtils.lerp(-0.285, -0.21 + rFwdBlend * 0.06, armBendBlend);
+          this._handTargetR.set(rX, rY, rZ);
+          this._elbowPoleR.set(-0.32, -0.22, -0.92);
+          const rCurledHand = this.rightHandSpring.update(dt, this._handTargetR);
+          this.applyArmIK(true, rCurledHand, this._elbowPoleR, rFwdBlend * 0.28 * armBendBlend, -0.14 * armBendBlend, 0, 24, dt, armMinBend);
         }
         r.katanaPivotGroup.rotation.y = damp(r.katanaPivotGroup.rotation.y, 0, 18);
 
-        const lFwd = Math.max(0, armSwing);
-        const baseLeftFlex = -0.52 - sprintBlend * 0.48;
-        r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, -armSwing, 20);
-        r.leftUpperArm.rotation.y = damp(r.leftUpperArm.rotation.y, 0, 18);
-        r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, 0.14 + lFwd * 0.06, 20);
-        r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, baseLeftFlex - lFwd * 0.42, 20);
-        r.leftForearm.rotation.y = damp(r.leftForearm.rotation.y, 0, 18);
-        r.leftHand.rotation.x = damp(r.leftHand.rotation.x, 0, 18);
-        r.leftHand.rotation.y = damp(r.leftHand.rotation.y, 0, 18);
-        r.leftHand.rotation.z = damp(r.leftHand.rotation.z, 0, 18);
+        const lZ = THREE.MathUtils.lerp(armReachBack, armReachFwd, 0.5 - lArmPhase * 0.5);
+        const lWalkY = -0.26 + lFwdBlend * 0.04;
+        const lRunY = -0.12 + lFwdBlend * 0.22 + (1 - lFwdBlend) * 0.04;
+        const lY = THREE.MathUtils.lerp(lWalkY, lRunY, armBendBlend);
+        const lX = THREE.MathUtils.lerp(0.285, 0.21 - lFwdBlend * 0.06, armBendBlend);
+        this._handTargetL.set(lX, lY, lZ);
+        this._elbowPoleL.set(0.32, -0.22, -0.92);
+        const lCurledHand = this.leftHandSpring.update(dt, this._handTargetL);
+        this.applyArmIK(false, lCurledHand, this._elbowPoleL, -lFwdBlend * 0.28 * armBendBlend, -0.08 * armBendBlend, 0, 24, dt, armMinBend);
 
-        // 4. ATHLETIC LEG STRIDE (Clean sagittal tracking, high knee drive, ankle push-off)
-        const swingAmp = 0.46 + sprintBlend * 0.64;
-        const calcLeg = (phase: number) => {
-          const cosP = Math.cos(phase);
-          const sinP = Math.sin(phase);
-          const thighX = -cosP * swingAmp;
+        // 4. ATHLETIC LEG STRIDE VIA ANALYTICAL TWO-BONE IK + HEEL-TOE FOOT ROCKER
+        const footPitchR = computeStrideFootTarget(
+          -1,
+          pRight,
+          speedNorm,
+          sprintBlend,
+          springHipsY,
+          rightFootGroundDelta,
+          this._footTargetR
+        );
+        const footPitchL = computeStrideFootTarget(
+          1,
+          pLeft,
+          speedNorm,
+          sprintBlend,
+          springHipsY,
+          leftFootGroundDelta,
+          this._footTargetL
+        );
 
-          // Knee bends dynamically during swing-through (sinP < 0) and absorbs lightly on heel strike
-          const kneeSwing = sinP < 0
-            ? 0.16 + (0.65 + sprintBlend * 0.85) * Math.pow(-sinP, 1.2)
-            : 0.16 + (0.14 + sprintBlend * 0.16) * Math.pow(sinP, 0.85);
-
-          const footX = cosP > 0
-            ? -cosP * (0.18 + sprintBlend * 0.16)
-            : -cosP * (0.28 + sprintBlend * 0.28);
-
-          return { thighX, shinX: kneeSwing, footX };
-        };
-
-        const legR = calcLeg(pRight);
-        const legL = calcLeg(pLeft);
-
-        r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, legR.thighX, 22);
-        r.rightThigh.rotation.z = damp(r.rightThigh.rotation.z, -0.04, 22);
-        r.rightShin.rotation.x = damp(r.rightShin.rotation.x, legR.shinX, 22);
-        r.rightFoot.rotation.x = damp(r.rightFoot.rotation.x, legR.footX, 22);
-
-        r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, legL.thighX, 22);
-        r.leftThigh.rotation.z = damp(r.leftThigh.rotation.z, 0.04, 22);
-        r.leftShin.rotation.x = damp(r.leftShin.rotation.x, legL.shinX, 22);
-        r.leftFoot.rotation.x = damp(r.leftFoot.rotation.x, legL.footX, 22);
-
-        // 5. VERTICAL CENTER OF GRAVITY SPRING (Subtle, grounded, zero hopping)
-        const bouncePhase = this.stridePhase * 2;
-        const hipBounce = -Math.cos(bouncePhase) * (0.018 + sprintBlend * 0.032);
-        r.hips.position.y = damp(r.hips.position.y, 0.95 - sprintBlend * 0.03 + hipBounce, 24);
+        this._kneePoleR.set(-0.08, 0.04, 1.0);
+        this._kneePoleL.set(0.08, 0.04, 1.0);
+        this.applyLegIK(true, this._footTargetR, this._kneePoleR, footPitchR, 26, dt);
+        this.applyLegIK(false, this._footTargetL, this._kneePoleL, footPitchL, 26, dt);
       } else if (isInCombat) {
-        // FLUID GEDAN-NO-KAMAE COMBAT READY STANCE WITH ORGANIC BREATHING WEIGHT SHIFT
+        // FLUID GEDAN-NO-KAMAE COMBAT READY STANCE WITH IK GROUNDING & LIVING WEIGHT SHIFT
         this.prevFootstepSide = null;
-        const combatBreath = Math.sin(this.animTime * 2.6) * 0.014;
-        const weightSway = Math.sin(this.animTime * 1.7) * 0.018;
-        const recoverDamp = this.combatRecoverTimer > 0 ? 18 : 22;
+        const combatBreath = Math.sin(this.animTime * 2.5) * 0.015;
+        const weightSway = Math.sin(this.animTime * 1.45) * 0.022;
+        const recoverSpeed = this.combatRecoverTimer > 0 ? 16 : 22;
+        const lowGroundDrop = Math.min(0, Math.min(leftFootGroundDelta, rightFootGroundDelta) * 0.58);
+        const springHipsY = this.hipsYSpring.update(dt, 0.90 + combatBreath + lowGroundDrop);
 
-        r.hips.position.y = damp(r.hips.position.y, 0.93 + combatBreath, recoverDamp);
-        r.hips.rotation.x = damp(r.hips.rotation.x, 0.02, recoverDamp);
-        r.hips.rotation.y = damp(r.hips.rotation.y, 0.14 + weightSway, recoverDamp);
-        r.hips.rotation.z = damp(r.hips.rotation.z, 0, recoverDamp);
+        r.hips.position.y = springHipsY;
+        r.hips.position.x = this.hipsXSpring.update(dt, weightSway * 0.65);
+        r.hips.rotation.x = damp(r.hips.rotation.x, 0.02, recoverSpeed);
+        r.hips.rotation.y = damp(r.hips.rotation.y, 0.16 + weightSway * 0.5, recoverSpeed);
+        r.hips.rotation.z = damp(r.hips.rotation.z, weightSway * 0.45, recoverSpeed);
 
-        r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.10 + combatBreath, recoverDamp);
-        r.spineLumbar.rotation.y = damp(r.spineLumbar.rotation.y, 0, recoverDamp);
-        r.spineLumbar.rotation.z = damp(r.spineLumbar.rotation.z, 0, recoverDamp);
+        r.spineLumbar.rotation.x = this.spinePitchSpring.update(dt, 0.10 + combatBreath);
+        r.spineLumbar.rotation.y = damp(r.spineLumbar.rotation.y, 0, recoverSpeed);
+        r.spineLumbar.rotation.z = damp(r.spineLumbar.rotation.z, -weightSway * 0.35, recoverSpeed);
 
-        r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.06, recoverDamp);
-        r.spineThorax.rotation.y = damp(r.spineThorax.rotation.y, 0.16 - weightSway * 0.6, recoverDamp);
-        r.spineThorax.rotation.z = damp(r.spineThorax.rotation.z, 0, recoverDamp);
+        r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.06, recoverSpeed);
+        r.spineThorax.rotation.y = this.spineYawSpring.update(dt, 0.18 - weightSway * 0.6);
+        r.spineThorax.rotation.z = this.spineRollSpring.update(dt, 0);
 
-        r.head.rotation.x = damp(r.head.rotation.x, -0.06, recoverDamp);
-        r.head.rotation.y = damp(r.head.rotation.y, -0.22, recoverDamp);
-        r.head.rotation.z = damp(r.head.rotation.z, 0, recoverDamp);
+        r.neck.rotation.y = damp(r.neck.rotation.y, (-0.18 + this._lookAngles.yaw) * 0.4, recoverSpeed);
+        r.head.rotation.x = this.headPitchSpring.update(dt, -0.06 + this._lookAngles.pitch * 0.65);
+        r.head.rotation.y = this.headYawSpring.update(dt, -0.22 + this._lookAngles.yaw * 0.6);
+        r.head.rotation.z = damp(r.head.rotation.z, 0, recoverSpeed);
 
-        r.rightClavicle.rotation.x = damp(r.rightClavicle.rotation.x, 0, recoverDamp);
-        r.rightClavicle.rotation.y = damp(r.rightClavicle.rotation.y, 0.08, recoverDamp);
-        r.rightClavicle.rotation.z = damp(r.rightClavicle.rotation.z, -0.04, recoverDamp);
-        r.leftClavicle.rotation.x = damp(r.leftClavicle.rotation.x, 0, recoverDamp);
-        r.leftClavicle.rotation.y = damp(r.leftClavicle.rotation.y, -0.08, recoverDamp);
-        r.leftClavicle.rotation.z = damp(r.leftClavicle.rotation.z, 0.04, recoverDamp);
+        // Relaxed Gedan-no-Kamae katana guard via Arm Two-Bone IK + pronation
+        this._handTargetR.set(-0.22, -0.04 + combatBreath * 0.8, 0.26);
+        this._elbowPoleR.set(-0.34, -0.22, -0.88);
+        this.applyArmIK(true, this._handTargetR, this._elbowPoleR, 0.25, -0.34, 0, recoverSpeed, dt);
+        r.katanaPivotGroup.rotation.y = damp(r.katanaPivotGroup.rotation.y, 0, recoverSpeed);
 
-        // Relaxed athletic Gedan guard with living breath float
-        r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -0.34 + combatBreath * 1.4, recoverDamp);
-        r.rightUpperArm.rotation.y = damp(r.rightUpperArm.rotation.y, 0.06, recoverDamp);
-        r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.18, recoverDamp);
-        r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.24, recoverDamp);
-        r.rightForearm.rotation.y = damp(r.rightForearm.rotation.y, 0.05, recoverDamp);
+        this._handTargetL.set(0.24, 0.04 - combatBreath * 0.5, 0.18);
+        this._elbowPoleL.set(0.36, -0.22, -0.88);
+        this.applyArmIK(false, this._handTargetL, this._elbowPoleL, -0.22, 0.08, 0, recoverSpeed, dt);
 
-        r.rightHand.rotation.x = damp(r.rightHand.rotation.x, -0.36, recoverDamp);
-        r.rightHand.rotation.y = damp(r.rightHand.rotation.y, -0.05, recoverDamp);
-        r.rightHand.rotation.z = damp(r.rightHand.rotation.z, 0, recoverDamp);
-        r.katanaPivotGroup.rotation.y = damp(r.katanaPivotGroup.rotation.y, 0, recoverDamp);
+        // Grounded staggered fencing footwork locked accurately onto rooftop/parapet surface
+        this._footTargetR.set(-0.15, -springHipsY + 0.08 + rightFootGroundDelta, 0.18);
+        this._kneePoleR.set(-0.18, 0.04, 1.0);
+        this.applyLegIK(true, this._footTargetR, this._kneePoleR, 0, recoverSpeed, dt);
 
-        r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, 0.12 - combatBreath, recoverDamp);
-        r.leftUpperArm.rotation.y = damp(r.leftUpperArm.rotation.y, 0, recoverDamp);
-        r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, 0.22, recoverDamp);
-        r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -0.68, recoverDamp);
-        r.leftForearm.rotation.y = damp(r.leftForearm.rotation.y, 0, recoverDamp);
-        r.leftHand.rotation.x = damp(r.leftHand.rotation.x, 0.10, recoverDamp);
-        r.leftHand.rotation.y = damp(r.leftHand.rotation.y, 0, recoverDamp);
-        r.leftHand.rotation.z = damp(r.leftHand.rotation.z, 0, recoverDamp);
-
-        // Grounded staggered fencing footwork
-        r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, -0.18, recoverDamp);
-        r.rightThigh.rotation.z = damp(r.rightThigh.rotation.z, -0.06, recoverDamp);
-        r.rightShin.rotation.x = damp(r.rightShin.rotation.x, 0.26, recoverDamp);
-        r.rightFoot.rotation.x = damp(r.rightFoot.rotation.x, 0.0, recoverDamp);
-
-        r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, 0.16, recoverDamp);
-        r.leftThigh.rotation.z = damp(r.leftThigh.rotation.z, 0.06, recoverDamp);
-        r.leftShin.rotation.x = damp(r.leftShin.rotation.x, 0.22, recoverDamp);
-        r.leftFoot.rotation.x = damp(r.leftFoot.rotation.x, 0.08, recoverDamp);
+        this._footTargetL.set(0.16, -springHipsY + 0.08 + leftFootGroundDelta, -0.18);
+        this._kneePoleL.set(0.18, 0.04, 1.0);
+        this.applyLegIK(false, this._footTargetL, this._kneePoleL, 0.04, recoverSpeed, dt);
       } else {
-        // --- NATURAL IDLE STANCE (STRICTLY VERTICAL, ZERO SIDEWAYS TILT) ---
-        // Smooth organic release from combat guard into relaxed standing posture
+        // --- LIVING NATURAL IDLE STANCE (Asymmetric Weight Shift, Breathing, Gaze, Grounded Leg IK) ---
         this.prevFootstepSide = null;
-        const breath = Math.sin(this.animTime * 2.5) * 0.03;
-        r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.10 + breath, 12);
+        this.idleShiftPhase += dt * 0.72;
+        const breath = Math.sin(this.animTime * 2.15);
+        const weightShift = Math.sin(this.idleShiftPhase); // Smoothly shifts weight between left and right leg
+        const microLookYaw = Math.sin(this.animTime * 0.55) * 0.07;
+
+        // Lower pelvis automatically when one foot rests lower than the other (ledge / curb adaptation)
+        const lowGroundDrop = Math.min(0, Math.min(leftFootGroundDelta, rightFootGroundDelta) * 0.60);
+        const springHipsY = this.hipsYSpring.update(dt, 0.935 + Math.max(0, breath) * 0.008 + lowGroundDrop);
+
+        r.hips.position.y = springHipsY;
+        r.hips.position.x = this.hipsXSpring.update(dt, weightShift * 0.026);
+        r.hips.rotation.x = damp(r.hips.rotation.x, 0.01, 12);
+        r.hips.rotation.y = damp(r.hips.rotation.y, -weightShift * 0.04, 12);
+        r.hips.rotation.z = damp(r.hips.rotation.z, weightShift * 0.032, 12);
+
+        // Counter-tilted ribcage & living breath expansion
+        r.spineLumbar.rotation.x = this.spinePitchSpring.update(dt, 0.07 + breath * 0.022);
         r.spineLumbar.rotation.y = damp(r.spineLumbar.rotation.y, 0, 14);
-        r.spineLumbar.rotation.z = damp(r.spineLumbar.rotation.z, 0, 14); // Zero lumbar tilt!
+        r.spineLumbar.rotation.z = damp(r.spineLumbar.rotation.z, -weightShift * 0.022, 12);
 
-        r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.06, 12);
-        r.spineThorax.rotation.y = damp(r.spineThorax.rotation.y, 0, 14);
-        r.spineThorax.rotation.z = damp(r.spineThorax.rotation.z, 0, 14); // Zero thorax tilt!
+        r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.04 + breath * 0.015, 12);
+        r.spineThorax.rotation.y = this.spineYawSpring.update(dt, weightShift * 0.03);
+        r.spineThorax.rotation.z = this.spineRollSpring.update(dt, -weightShift * 0.015);
 
-        r.hips.rotation.x = damp(r.hips.rotation.x, 0, 14);
-        r.hips.rotation.y = damp(r.hips.rotation.y, 0, 14);
-        r.hips.rotation.z = damp(r.hips.rotation.z, 0, 14); // Zero pelvic roll!
-
-        r.head.rotation.x = damp(r.head.rotation.x, -breath, 12);
-        r.head.rotation.y = damp(r.head.rotation.y, 0, 14);
+        // Natural gaze tracking (camera / threat + subtle idle awareness scan)
+        const totalLookYaw = this._lookAngles.yaw + (Math.abs(this._lookAngles.yaw) < 0.05 ? microLookYaw : 0);
+        r.neck.rotation.y = damp(r.neck.rotation.y, totalLookYaw * 0.35, 10);
+        r.head.rotation.x = this.headPitchSpring.update(dt, -breath * 0.025 + this._lookAngles.pitch * 0.72);
+        r.head.rotation.y = this.headYawSpring.update(dt, totalLookYaw * 0.65);
         r.head.rotation.z = damp(r.head.rotation.z, 0, 14);
 
-        // Arms hanging naturally with slight outward clearance from torso
-        r.rightClavicle.rotation.x = damp(r.rightClavicle.rotation.x, 0, 14);
-        r.rightClavicle.rotation.y = damp(r.rightClavicle.rotation.y, 0, 14);
-        r.rightClavicle.rotation.z = damp(r.rightClavicle.rotation.z, 0, 14);
-        r.leftClavicle.rotation.x = damp(r.leftClavicle.rotation.x, 0, 14);
-        r.leftClavicle.rotation.y = damp(r.leftClavicle.rotation.y, 0, 14);
-        r.leftClavicle.rotation.z = damp(r.leftClavicle.rotation.z, 0, 14);
-
-        // In natural standing posture: relaxed athletic stance
-        r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -0.10, 14);
-        r.rightUpperArm.rotation.y = damp(r.rightUpperArm.rotation.y, 0.04, 14);
-        r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.14, 14);
-        r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.18, 14);
-        r.rightForearm.rotation.y = damp(r.rightForearm.rotation.y, 0.02, 14);
-        r.rightHand.rotation.x = damp(r.rightHand.rotation.x, -0.16, 14);
-        r.rightHand.rotation.y = damp(r.rightHand.rotation.y, 0, 14);
-        r.rightHand.rotation.z = damp(r.rightHand.rotation.z, 0, 14);
+        // Straight, relaxed hanging arms at rest via full-extension Arm IK + subtle breath float
+        const shoulderBreathY = breath * 0.010;
+        this._handTargetR.set(-0.295, -0.282 + shoulderBreathY, 0.015);
+        this._elbowPoleR.set(-0.32, -0.15, -0.95);
+        this.applyArmIK(true, this._handTargetR, this._elbowPoleR, 0.04, -0.04, 0, 14, dt, 0.015);
         r.katanaPivotGroup.rotation.y = damp(r.katanaPivotGroup.rotation.y, 0, 14);
 
-        r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, 0.06, 14);
-        r.leftUpperArm.rotation.y = damp(r.leftUpperArm.rotation.y, 0, 14);
-        r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, 0.14, 14);
-        r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -0.14, 14);
-        r.leftForearm.rotation.y = damp(r.leftForearm.rotation.y, 0, 14);
-        r.leftHand.rotation.x = damp(r.leftHand.rotation.x, 0, 14);
-        r.leftHand.rotation.y = damp(r.leftHand.rotation.y, 0, 14);
-        r.leftHand.rotation.z = damp(r.leftHand.rotation.z, 0, 14);
+        this._handTargetL.set(0.295, -0.282 + shoulderBreathY, 0.015);
+        this._elbowPoleL.set(0.32, -0.15, -0.95);
+        this.applyArmIK(false, this._handTargetL, this._elbowPoleL, -0.04, -0.04, 0, 14, dt, 0.015);
 
-        // Legs symmetrically straight and grounded, shoulder-width apart
-        r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, 0.04, 14);
-        r.rightThigh.rotation.z = damp(r.rightThigh.rotation.z, -0.05, 14);
-        r.rightShin.rotation.x = damp(r.rightShin.rotation.x, 0.08, 14);
-        r.rightFoot.rotation.x = damp(r.rightFoot.rotation.x, 0.0, 14);
+        // Both boots grounded cleanly on uneven rooftops/parapets via Two-Bone Leg IK
+        const rKneeRelax = Math.max(0, weightShift) * 0.03; // Unloaded leg bends slightly at knee
+        const lKneeRelax = Math.max(0, -weightShift) * 0.03;
+        this._footTargetR.set(-0.135, -springHipsY + 0.08 + rightFootGroundDelta, 0.04 + rKneeRelax);
+        this._kneePoleR.set(-0.16, 0.05, 1.0);
+        this.applyLegIK(true, this._footTargetR, this._kneePoleR, 0, 16, dt);
 
-        r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, 0.04, 14);
-        r.leftThigh.rotation.z = damp(r.leftThigh.rotation.z, 0.05, 14);
-        r.leftShin.rotation.x = damp(r.leftShin.rotation.x, 0.08, 14);
-        r.leftFoot.rotation.x = damp(r.leftFoot.rotation.x, 0.0, 14);
-
-        // Calibrated baseline: boot sole sits flush on rooftop surface
-        r.hips.position.y = damp(r.hips.position.y, 0.96 + Math.max(0, breath * 0.03), 14);
+        this._footTargetL.set(0.135, -springHipsY + 0.08 + leftFootGroundDelta, -0.02 + lKneeRelax);
+        this._kneePoleL.set(0.16, 0.05, 1.0);
+        this.applyLegIK(false, this._footTargetL, this._kneePoleL, 0, 16, dt);
       }
     }
 
     // --- ANATOMICAL MARTIAL ARTS RIGGING: 15 STRIKES + 2 FINISHERS ---
+    if (this.airJuggleTimer > 0 || this.finisherTimer > 0 || this.comboTimer > 0) {
+      this.dampSecondaryAxes(dt, 45);
+    }
 
     // --- MARVEL'S SPIDER-MAN AIR JUGGLE COMBAT POSES (BIOMECHANICAL ARTICULATION) ---
     if (this.airJuggleTimer > 0) {
@@ -2068,38 +2560,7 @@ export class NinjaCharacter {
             r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, 0.12, 40);
             r.leftShin.rotation.x = damp(r.leftShin.rotation.x, 0.15, 40);
           } else if (t < 0.68) {
-            // ФАЗА 2: УДАР — МАКСИМАЛЬНЫЙ ВЫНОС РУКИ ВПЕРЕД С ВЫПРЯМЛЕНИЕМ ПЛЕЧА И ЛОКТЯ НА 180°
-            const p = (t - 0.36) / 0.32;
-            const torsoAngle = -0.78 + p * 1.95;
-            r.hips.position.y = damp(r.hips.position.y, 0.95, 50); // Без приседаний!
-            r.hips.rotation.y = torsoAngle * 0.55;
-            r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, 0.16, 50);
-            r.spineThorax.rotation.y = torsoAngle;
-            r.head.rotation.y = -torsoAngle * 0.30;
-
-            // Выдвижение ключицы и плеча вперед для предельной длины поражения (+15см клинкового охвата)
-            r.rightClavicle.rotation.y = damp(r.rightClavicle.rotation.y, -0.55, 75);
-            r.leftClavicle.rotation.y = damp(r.leftClavicle.rotation.y, 0.42, 60);
-
-            // Полное выпрямление руки в плечевом и локтевом суставах на 180° (0.00 рад)
-            r.rightUpperArm.rotation.x = -1.57; // Параллельно земле вперед
-            r.rightUpperArm.rotation.y = -0.25 + p * 1.65; // Мощный горизонтальный рез
-            r.rightUpperArm.rotation.z = 0.00;
-            r.rightForearm.rotation.x = 0.00; // АБСОЛЮТНО ПРЯМОЙ ЛОКОТЬ (180°)! НИКАКОГО СГИБА!
-            r.rightForearm.rotation.y = 0.00;
-            r.rightHand.rotation.x = 0.00;
-            r.rightHand.rotation.y = 0.15;
-            r.rightHand.rotation.z = 0.00;
-
-            r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, 0.65, 45);
-            r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -1.15, 45);
-
-            r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, -0.32, 45);
-            r.rightShin.rotation.x = damp(r.rightShin.rotation.x, 0.38, 45);
-            r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, 0.25, 45);
-            r.leftShin.rotation.x = damp(r.leftShin.rotation.x, 0.18, 45);
-          } else if (t < 0.68) {
-            // ФАЗА 2: УДАР — ПЛАВНО-ВЗРЫВНОЙ ВЫНОС РУКИ ВПЕРЕД НА 180° С ПЕРЕНОСОМ ВЕСА В НОГАХ
+            // ФАЗА 2: УДАР — ПЛАВНО-ВЗРЫВНОЙ ВЫНОС РУКИ ВПЕРЕД С ЕСТЕСТВЕННЫМ ЛОКТЕМ И ПЕРЕНОСОМ ВЕСА В НОГАХ
             const rawP = (t - 0.36) / 0.32;
             const p = THREE.MathUtils.smoothstep(rawP, 0, 1);
             const torsoAngle = -0.78 + p * 1.92;
@@ -2113,12 +2574,12 @@ export class NinjaCharacter {
             r.rightClavicle.rotation.y = damp(r.rightClavicle.rotation.y, -0.55, 65);
             r.leftClavicle.rotation.y = damp(r.leftClavicle.rotation.y, 0.42, 55);
 
-            // Полное выпрямление руки в плечевом и локтевом суставах на 180° (0.00 рад) без жёсткого щелчка
+            // Живой сгиб-амортизация локтя (-0.08 рад вместо жёсткой блокировки)
             r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -1.57, 70);
             r.rightUpperArm.rotation.y = damp(r.rightUpperArm.rotation.y, -0.25 + p * 1.65, 70);
             r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, 0.00, 70);
-            r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, 0.00, 80); // 180° прямой локоть
-            r.rightForearm.rotation.y = damp(r.rightForearm.rotation.y, 0.00, 70);
+            r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.08, 80);
+            r.rightForearm.rotation.y = damp(r.rightForearm.rotation.y, 0.08, 70);
             r.rightHand.rotation.x = damp(r.rightHand.rotation.x, 0.00, 70);
             r.rightHand.rotation.y = damp(r.rightHand.rotation.y, 0.15, 70);
             r.rightHand.rotation.z = damp(r.rightHand.rotation.z, 0.00, 70);
@@ -2652,27 +3113,41 @@ export class NinjaCharacter {
       r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.2, 30);
     }
 
-    // --- KATANA BLADE VISIBILITY & NEON RIBBON TRAIL UPDATE ---
+    // --- RIFLE SHOOT / AIM OVERRIDE ---
+    if (this.activeTrophyWeapon === 'rifle' && (this.rifleFireTimer > 0 || (isInCombat && state === 'GROUND'))) {
+      const recoil = this.rifleFireTimer > 0 ? Math.sin((this.rifleFireTimer / 0.24) * Math.PI) * 0.28 : 0;
+      r.rightClavicle.rotation.y = damp(r.rightClavicle.rotation.y, 0.14, 40);
+      r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -1.48 - recoil, 48);
+      r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, 0.08, 40);
+      r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.22 + recoil * 0.4, 48);
+      r.rightHand.rotation.x = damp(r.rightHand.rotation.x, -0.05, 45);
+      r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, -1.25 - recoil * 0.5, 45);
+      r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, -0.35, 45);
+      r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -0.58, 45);
+    }
+
+    // --- WEAPON VISIBILITY & NEON RIBBON TRAIL UPDATE ---
     const isSwingingBlade =
       (this.comboTimer > 0 && (this.comboSeries === 0 || (this.comboSeries === 2 && this.comboStep === 4))) ||
       this.katanaTimer > 0 ||
       this.finisherTimer > 0 ||
       isParrying;
     const isDoingUnarmed = this.comboTimer > 0 && this.comboSeries === 1;
-    const shouldHoldKatana =
-      !isDoingUnarmed &&
-      (isSwingingBlade || (isInCombat && (state === 'GROUND' || state === 'WALL_RUN')));
+    this.syncWeaponVisibility(isSwingingBlade, isDoingUnarmed, isInCombat, state);
 
-    if (shouldHoldKatana) {
-      r.katanaHandGroup.visible = true;
-      r.scabbardHilt.visible = false;
-    } else {
-      r.katanaHandGroup.visible = false;
-      r.scabbardHilt.visible = true;
-    }
-
+    const w = this.activeTrophyWeapon;
     const trailMat = r.bladeTrailMesh.material as THREE.MeshBasicMaterial;
-    if (isSwingingBlade) {
+    if (r.bladeMat) {
+      r.bladeMat.emissive.setHex(0x38bdf8);
+      r.bladeMat.emissiveIntensity = 0.35;
+    }
+    if (r.bladeEdgeMat) {
+      r.bladeEdgeMat.emissive.setHex(0x7dd3fc);
+      r.bladeEdgeMat.emissiveIntensity = 0.55;
+    }
+    trailMat.color.setHex(w === 'ninjato' ? 0x38bdf8 : 0xe0f2fe);
+
+    if (isSwingingBlade && (w === null || w === 'ninjato')) {
       this.trailFadeTimer = this.TRAIL_FADE_DURATION;
       trailMat.opacity = 0.92;
 
@@ -2721,6 +3196,47 @@ export class NinjaCharacter {
     } else {
       r.bladeTrailMesh.visible = false;
       this.trailHistory.length = 0;
+    }
+  }
+
+  private syncWeaponVisibility(
+    isSwingingBlade: boolean,
+    isDoingUnarmed: boolean,
+    isInCombat: boolean,
+    state: string
+  ) {
+    const r = this.rig;
+    const w = this.activeTrophyWeapon;
+
+    r.batHandGroup.visible = false;
+    r.ninjatoHandGroup.visible = false;
+    r.rifleHandGroup.visible = false;
+    r.knuckleHandGroup.visible = false;
+    r.leftKnuckleGroup.visible = false;
+
+    if (w !== null) {
+      r.katanaHandGroup.visible = false;
+      r.scabbardHilt.visible = true;
+      if (w === 'bat') r.batHandGroup.visible = true;
+      else if (w === 'ninjato') r.ninjatoHandGroup.visible = true;
+      else if (w === 'rifle') r.rifleHandGroup.visible = true;
+      else if (w === 'knuckle') {
+        r.knuckleHandGroup.visible = true;
+        r.leftKnuckleGroup.visible = true;
+      }
+      return;
+    }
+
+    const shouldHoldKatana =
+      !isDoingUnarmed &&
+      (isSwingingBlade || (isInCombat && (state === 'GROUND' || state === 'WALL_RUN')));
+
+    if (shouldHoldKatana) {
+      r.katanaHandGroup.visible = true;
+      r.scabbardHilt.visible = false;
+    } else {
+      r.katanaHandGroup.visible = false;
+      r.scabbardHilt.visible = true;
     }
   }
 

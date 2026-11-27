@@ -113,6 +113,9 @@ export class SpiderPhysics {
   private prevHorizVel = new THREE.Vector2();
   private prevMoveDir = new THREE.Vector3();
 
+  // Skill Upgrade Multiplier (shinobiAgility)
+  public speedMultiplier = 1.0;
+
   // Constants & tuning for realistic heavy inertia
   private gravity = -24.0;
   private groundFriction = 8.5;
@@ -354,7 +357,9 @@ export class SpiderPhysics {
       if (this.landingRollTimer <= 0) this.isLandingRolling = false;
     }
 
-    const maxSpeed = this.isCrouching ? 6.0 : input.sprint ? this.sprintSpeed : this.normalSpeed;
+    const maxSpeed = this.isCrouching
+      ? 6.0 * this.speedMultiplier
+      : (input.sprint ? this.sprintSpeed : this.normalSpeed) * this.speedMultiplier;
 
     if (this.superheroLandingTimer > 0) {
       this.superheroLandingTimer -= delta;
@@ -647,9 +652,9 @@ export class SpiderPhysics {
           if (input.forward > 0) {
             const tangDir = this.velocity.clone().normalize();
             if (tangDir.lengthSq() > 0.1) {
-              this.velocity.addScaledVector(tangDir, 22.0 * delta);
+              this.velocity.addScaledVector(tangDir, 22.0 * this.speedMultiplier * delta);
             } else {
-              this.velocity.addScaledVector(forwardVec, 16.0 * delta);
+              this.velocity.addScaledVector(forwardVec, 16.0 * this.speedMultiplier * delta);
             }
           }
 
@@ -841,14 +846,13 @@ export class SpiderPhysics {
       case 'WALL_RUN': {
         // High-speed athletic vertical wall sprint
         this.wallRunTimer += delta;
-        const runMultiplier = input.sprint || this.wallRunTimer < 1.0 ? 1.35 : 1.0;
-        this.velocity.y = Math.max(this.wallRunSpeed * runMultiplier, this.velocity.y * (1 - 0.3 * delta));
+        const runMultiplier = (input.sprint || this.wallRunTimer < 1.0 ? 1.35 : 1.0) * this.speedMultiplier;
+        this.velocity.y = Math.max(this.wallRunSpeed * runMultiplier, 18.0, this.velocity.y * (1 - 0.3 * delta));
 
-        // Lateral wall movement & secure adhesion
+        // Lateral wall movement & strong inward adhesion (keeps curved cylindrical towers glued cleanly)
         if (this.wallNormal) {
-          // Gentle adhesion force pressing into wall so character stays solidly grounded on the vertical surface
-          this.velocity.x = -this.wallNormal.x * 2.5;
-          this.velocity.z = -this.wallNormal.z * 2.5;
+          this.velocity.x = -this.wallNormal.x * 6.5;
+          this.velocity.z = -this.wallNormal.z * 6.5;
 
           const wallTangent = new THREE.Vector3(-this.wallNormal.z, 0, this.wallNormal.x);
           this.velocity.addScaledVector(wallTangent, input.strafe * 14);
@@ -896,7 +900,7 @@ export class SpiderPhysics {
       const subCol = city.resolveCollision(this.position, this.prevPosition, 0.65, 1.8);
       this.position.copy(subCol.pos);
       if (subCol.isGrounded) finalCol.isGrounded = true;
-      if (subCol.wallNormal) finalCol.wallNormal = subCol.wallNormal;
+      finalCol.wallNormal = subCol.wallNormal;
       if (subCol.roofY !== null) finalCol.roofY = subCol.roofY;
       if (subCol.vaultCandidate) finalCol.vaultCandidate = subCol.vaultCandidate;
     }
@@ -917,7 +921,12 @@ export class SpiderPhysics {
       const alignMove = moveDir.lengthSq() > 0.05 ? moveDir.dot(col.vaultCandidate.pushDir) : 0;
       const alignVel = horizVelDir.dot(col.vaultCandidate.pushDir);
 
-      if ((input.forward > 0 || currentHorizSpeed > 5.0) && (alignMove > 0.2 || alignVel > 0.2)) {
+      const shouldAutoVault =
+        this.state === 'WALL_RUN'
+          ? input.forward >= 0
+          : (input.forward > 0 || currentHorizSpeed > 5.0) && (alignMove > 0.15 || alignVel > 0.15);
+
+      if (shouldAutoVault) {
         this.isVaulting = true;
         this.state = 'VAULTING';
         this.vaultTimer = 0;
@@ -959,15 +968,20 @@ export class SpiderPhysics {
           this.onLanding?.(dropSpeed, 'soft');
         }
       }
-      this.state = 'GROUND';
-      this.activeAnchor = null;
-      this.velocity.y = Math.max(0, this.velocity.y);
-    } else if (col.wallNormal) {
+      if (!col.wallNormal) {
+        this.state = 'GROUND';
+        this.activeAnchor = null;
+        this.velocity.y = Math.max(0, this.velocity.y);
+      }
+    }
+
+    if (col.wallNormal) {
       this.wallNormal = col.wallNormal.clone();
+      const wallHeightAbove = (col.roofY ?? this.position.y + 50) - this.position.y;
+
       if (this.state === 'SWINGING') {
         // AUTOMATIC WALL-RUN FROM WEB SWING:
-        // As soon as Spider-Man reaches the building facade while swinging,
-        // convert kinetic swinging momentum directly into vertical wall run!
+        // Convert kinetic swinging momentum directly into vertical wall run
         const horizSpeed = Math.sqrt(this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z);
         this.state = 'WALL_RUN';
         this.wallRunTimer = 0;
@@ -976,22 +990,36 @@ export class SpiderPhysics {
         this.facingAngle = Math.atan2(-col.wallNormal.x, -col.wallNormal.z);
         soundEngine.playWebAttach();
         soundEngine.playFootstep(true, true);
-      } else if (this.state === 'GROUND') {
-        // While walking on ground or roof: slide cleanly against wall without unexpected latching
+      } else if (this.state === 'GROUND' || (col.isGrounded && this.state !== 'WALL_RUN' && this.state !== 'WALL_STICK')) {
+        // Slide cleanly against wall while running/walking on street, podium roof, or terrace
         const dot = this.velocity.dot(col.wallNormal);
         if (dot < 0) {
           this.velocity.sub(col.wallNormal.clone().multiplyScalar(dot));
         }
-        // Only initiate vertical wall run if actively sprinting into the wall or pressing jump!
-        if ((input.sprint && input.forward > 0) || input.jump) {
+
+        const pushingIntoWall = moveDir.lengthSq() > 0.05 && moveDir.dot(col.wallNormal) < -0.22;
+        const wantsWallRun =
+          wallHeightAbove > 2.2 &&
+          ((pushingIntoWall && (input.sprint || (input.forward > 0 && currentHorizSpeed > 6.5))) ||
+            (input.jump && (pushingIntoWall || input.forward > 0)));
+
+        if (wantsWallRun) {
           this.state = 'WALL_RUN';
           this.wallRunTimer = 0;
+          this.activeAnchor = null;
+          this.velocity.y = Math.max(this.wallRunSpeed, 18.0);
+          this.facingAngle = Math.atan2(-col.wallNormal.x, -col.wallNormal.z);
           soundEngine.playWebAttach();
+          soundEngine.playFootstep(true, true);
+        } else if (col.isGrounded) {
+          this.state = 'GROUND';
+          this.activeAnchor = null;
+          this.velocity.y = Math.max(0, this.velocity.y);
         }
       } else if (this.state === 'AIR') {
         // Approaching wall in mid-air: smoothly latch into wall-run if moving forward or swinging into wall
         const incomingDot = this.velocity.dot(col.wallNormal);
-        if (input.forward > 0 || input.sprint || incomingDot < -3) {
+        if (input.forward > 0 || input.sprint || incomingDot < -2) {
           this.state = 'WALL_RUN';
           this.wallRunTimer = 0;
           this.velocity.y = Math.max(18, Math.abs(incomingDot) * 1.05 + Math.max(0, this.velocity.y));
@@ -1006,17 +1034,36 @@ export class SpiderPhysics {
       }
       if ((this.state === 'WALL_RUN' || this.state === 'WALL_STICK') && !col.wallNormal) {
         // Vaulted over roof ledge onto the rooftop!
-        if (col.roofY && this.position.y >= col.roofY - 1.6) {
+        if (col.roofY !== null && this.position.y >= col.roofY - 2.4) {
           this.position.y = col.roofY;
           if (this.wallNormal) {
             // Step cleanly inward onto the roof floor with forward parkour hop
-            this.position.addScaledVector(this.wallNormal, -1.6);
-            this.velocity.set(-this.wallNormal.x * 8.5, 3.8, -this.wallNormal.z * 8.5);
+            this.position.addScaledVector(this.wallNormal, -1.7);
+            this.velocity.set(-this.wallNormal.x * 9.5, 3.8, -this.wallNormal.z * 9.5);
           }
           this.prevPosition.copy(this.position);
           this.state = 'GROUND';
           this.superheroLandingTimer = 0.22;
           soundEngine.playJump();
+        } else if (this.state === 'WALL_RUN' && this.wallNormal) {
+          // Curved cylinder / lateral strafe adhesion probe: re-acquire wall within 0.9m inward
+          const probePos = this.position.clone().addScaledVector(this.wallNormal, -0.9);
+          const probeCol = city.resolveCollision(probePos, this.position, 0.65, 1.8);
+          if (probeCol.wallNormal) {
+            this.position.copy(probeCol.pos);
+            this.wallNormal = probeCol.wallNormal.clone();
+            this.facingAngle = Math.atan2(-this.wallNormal.x, -this.wallNormal.z);
+          } else if (probeCol.roofY !== null && this.position.y >= probeCol.roofY - 2.4) {
+            this.position.y = probeCol.roofY;
+            this.position.addScaledVector(this.wallNormal, -1.7);
+            this.velocity.set(-this.wallNormal.x * 9.5, 3.8, -this.wallNormal.z * 9.5);
+            this.prevPosition.copy(this.position);
+            this.state = 'GROUND';
+            this.superheroLandingTimer = 0.22;
+            soundEngine.playJump();
+          } else {
+            this.state = 'AIR';
+          }
         } else {
           this.state = 'AIR';
         }
@@ -1027,7 +1074,9 @@ export class SpiderPhysics {
     // 1. Safety Floor: ensure player never falls through the asphalt ground
     if (this.position.y < 0.6) {
       this.position.y = 0.6;
-      this.velocity.y = 0;
+      if (this.state !== 'WALL_RUN') {
+        this.velocity.y = 0;
+      }
       if (this.state === 'AIR') {
         this.state = 'GROUND';
       }

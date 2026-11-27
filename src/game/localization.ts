@@ -108,6 +108,151 @@ export interface Translations {
   telemetryHint: string;
   stealthTakedownPrompt: string;
   rooftopKnockoffBanner: string;
+  armorLabel: string;
+  lootCoins: string;
+  lootShuriken: string;
+  lootSmoke: string;
+  lootHeal: string;
+  lootArmor: string;
+  lootBat: string;
+  lootNinjato: string;
+  lootRifle: string;
+  lootKnuckle: string;
+  // Portal Glossary & SafeSave v2
+  play: string;
+  pause: string;
+  shop: string;
+  settings: string;
+  record: string;
+  coins: string;
+  level: string;
+  score: string;
+  exit: string;
+  saveSynced: string;
+  resetProgress: string;
+  confirmReset: string;
+  cancel: string;
+  // Shop & Economy
+  shopTitle: string;
+  shopSubtitle: string;
+  tabArmors: string;
+  tabSkills: string;
+  tabArsenal: string;
+  tabBag: string;
+  tabTreasury: string;
+  bagEmptyTitle: string;
+  bagEmptyDesc: string;
+  bagWeaponsSection: string;
+  bagSuppliesSection: string;
+  bagUseBtn: string;
+  bagEquipWeaponBtn: string;
+  bagEquippedWeapon: string;
+  bagUnequipWeaponBtn: string;
+  bagRefillBeltBtn: string;
+  bagSellBtn: string;
+  bagHealTitle: string;
+  bagHealDesc: string;
+  bagArmorTitle: string;
+  bagArmorDesc: string;
+  bagBatTitle: string;
+  bagBatDesc: string;
+  bagNinjatoTitle: string;
+  bagNinjatoDesc: string;
+  bagRifleTitle: string;
+  bagRifleDesc: string;
+  bagKnuckleTitle: string;
+  bagKnuckleDesc: string;
+  bagShurikenTitle: string;
+  bagShurikenDesc: string;
+  bagSmokeTitle: string;
+  bagSmokeDesc: string;
+  bagStoredBanner: string;
+  bagBeltOverflowBanner: string;
+  bagHpFullHint: string;
+  bagArmorFullHint: string;
+  bagBeltFullHint: string;
+  bagSoldBanner: string;
+  bagQuickHint: string;
+  weaponEquippedBanner: string;
+  weaponBrokenBanner: string;
+  bagNoWeaponsHint: string;
+  buy: string;
+  equip: string;
+  equipped: string;
+  unlocked: string;
+  upgrade: string;
+  maxed: string;
+  notEnoughCoins: string;
+  // Skills
+  skillVitality: string;
+  skillVitalityDesc: string;
+  skillKatana: string;
+  skillKatanaDesc: string;
+  skillAgility: string;
+  skillAgilityDesc: string;
+  skillGear: string;
+  skillGearDesc: string;
+  // Arsenal
+  shurikenPackTitle: string;
+  shurikenPackDesc: string;
+  smokePackTitle: string;
+  smokePackDesc: string;
+  refill: string;
+  full: string;
+  // Mission Victory & 2x Ad & Checkout
+  missionClearReward: string;
+  claimDoubleAd: string;
+  adClaimed: string;
+  watchAdCoins: string;
+  watchAdDesc: string;
+  watchAdBtn: string;
+  realMoneyPacks: string;
+  bestValue: string;
+  adPlayingTitle: string;
+  adPlayingSubtitle: string;
+  adCountdown: string;
+  checkoutTitle: string;
+  payWith: string;
+  confirmPurchase: string;
+  purchaseSuccess: string;
+  coinPickedUp: string;
+  // Loading Screen, Studio Attribution, Title Start Menu & 30-Day Daily Rewards
+  byStudio: string;
+  loadingStageDefault: string;
+  loadingStageSdk: string;
+  loadingStageCity: string;
+  loadingStageHero: string;
+  loadingStageReady: string;
+  continueGame: string;
+  titleSubtitle: string;
+  dailyBtn: string;
+  dailyReadyBadge: string;
+  dailyDoneBadge: string;
+  dailyTitle: string;
+  dailySubtitle: string;
+  dailyCycleLabel: string;
+  dailyClaimedLabel: string;
+  dailyDayPrefix: string;
+  dailyReadyLabel: string;
+  dailyClaimBtn: string;
+  dailyClaim2xBtn: string;
+  dailyComeBackTomorrow: string;
+  dailyMilestoneArsenal: string;
+  dailyMilestoneSkill: string;
+  dailyMilestoneGhost: string;
+  dailyMilestoneOni: string;
+  dailyClaimToast: string;
+  // Adaptive Cyber-Shinobi Soundtrack & Audio Settings
+  audioSettings: string;
+  musicVolume: string;
+  musicToggle: string;
+  musicOn: string;
+  musicOff: string;
+  musicTrackLabel: string;
+  themeMenu: string;
+  themeExplore: string;
+  themeCombat: string;
+  sfxLabel: string;
 }
 
 export const translations: Record<Language, Translations> = {
@@ -208,6 +353,144 @@ export const translations: Record<Language, Translations> = {
     telemetryHint: 'F1 — телеметрия FPS и скорости',
     stealthTakedownPrompt: '[F / ЛКМ] СКРЫТНОЕ УСТРАНЕНИЕ',
     rooftopKnockoffBanner: '💀 СБРОШЕН С КРЫШИ! +200',
+    armorLabel: 'БРОНЯ',
+    lootCoins: 'ЗОЛОТЫХ РЁ',
+    lootShuriken: 'СЮРИКЕНА',
+    lootSmoke: 'ДЫМОВАЯ БОМБА',
+    lootHeal: 'ЗДОРОВЬЕ',
+    lootArmor: 'БРОНЯ ТЭЦУ-ДО',
+    lootBat: 'ДУБИНА ПАНКА',
+    lootNinjato: 'НИНДЗЯТО ВРАГА',
+    lootRifle: 'ТАКТИЧЕСКАЯ ВИНТОВКА',
+    lootKnuckle: 'СТАЛЬНОЙ КАСТЕТ',
+    play: 'Играть',
+    pause: 'Пауза',
+    shop: 'Магазин',
+    settings: 'Настройки',
+    record: 'Рекорд',
+    coins: 'Монеты',
+    level: 'Уровень',
+    score: 'Счёт',
+    exit: 'Выход',
+    saveSynced: 'SafeSave v2 · Сохранено',
+    resetProgress: 'Сбросить прогресс',
+    confirmReset: 'Подтвердить сброс',
+    cancel: 'Отмена',
+    shopTitle: 'МАГАЗИН СИНОБИ',
+    shopSubtitle: 'Снаряжение клана, техники и казна',
+    tabArmors: 'Доспехи',
+    tabSkills: 'Навыки',
+    tabArsenal: 'Арсенал',
+    tabBag: 'Сумочка',
+    tabTreasury: 'Казна',
+    bagEmptyTitle: 'Сумочка пока пуста',
+    bagEmptyDesc: 'Побеждайте врагов на крышах — их оружие выпадает прямо из рук, а вы можете подбирать его и складывать сюда.',
+    bagWeaponsSection: 'Трофейное оружие врагов',
+    bagSuppliesSection: 'Расходники и боезапас',
+    bagUseBtn: 'Применить',
+    bagEquipWeaponBtn: 'Взять в руки',
+    bagEquippedWeapon: 'В руках',
+    bagUnequipWeaponBtn: 'Убрать',
+    bagRefillBeltBtn: 'В пояс',
+    bagSellBtn: 'Продать',
+    bagHealTitle: 'Лечебный эликсир',
+    bagHealDesc: 'Восстанавливает +35 здоровья при применении вручную.',
+    bagArmorTitle: 'Пластина Тэцу-до',
+    bagArmorDesc: 'Добавляет +45 брони поверх здоровья (до 100).',
+    bagBatTitle: 'Дубина панка',
+    bagBatDesc: 'Дробящий удар (+25% урона, сильное оглушение и отбрасывание). Прочность: 15 ударов.',
+    bagNinjatoTitle: 'Ниндзято врага',
+    bagNinjatoDesc: 'Прямой клинок клана (+40% урона в ближнем бою). Прочность: 16 ударов.',
+    bagRifleTitle: 'Тактическая винтовка',
+    bagRifleDesc: 'Стрельба по прицелу на ЛКМ с крыш. Магазин: 18 выстрелов.',
+    bagKnuckleTitle: 'Стальной кастет громилы',
+    bagKnuckleDesc: 'Тяжёлые удары ушу (+45% урона, пробивает блок врага). Прочность: 16 ударов.',
+    bagShurikenTitle: 'Запасные сюрикены',
+    bagShurikenDesc: 'Избыточные звёзды сверх пояса — переложите в пояс или продайте.',
+    bagSmokeTitle: 'Запасные дымовые бомбы',
+    bagSmokeDesc: 'Дополнительные дымовые заряды — переложите в пояс или продайте.',
+    bagStoredBanner: 'в сумочку',
+    bagBeltOverflowBanner: 'пояс полон · в сумочку',
+    bagHpFullHint: 'Здоровье уже полное',
+    bagArmorFullHint: 'Броня уже 100/100',
+    bagBeltFullHint: 'Пояс уже полон',
+    bagSoldBanner: 'Продано',
+    bagQuickHint: '1-2: Применить · 3: Оружие · I: Сумочка',
+    weaponEquippedBanner: 'В руках',
+    weaponBrokenBanner: 'Трофейное оружие израсходовано!',
+    bagNoWeaponsHint: 'В сумочке нет трофейного оружия',
+    buy: 'Купить',
+    equip: 'Надеть',
+    equipped: 'Надето',
+    unlocked: 'Открыто',
+    upgrade: 'Улучшить',
+    maxed: 'МАКС.',
+    notEnoughCoins: 'Недостаточно монет',
+    skillVitality: 'Закалка тела',
+    skillVitalityDesc: '+20 к макс. здоровью за каждый ранг',
+    skillKatana: 'Путь клинка',
+    skillKatanaDesc: '+15% к урону катаной и сюрикенами за ранг',
+    skillAgility: 'Поступь тени',
+    skillAgilityDesc: '+8% к скорости бега и рывку кошки за ранг',
+    skillGear: 'Пояс синоби',
+    skillGearDesc: '+1 ячейка кошки, +3 сюрикена и +1 дымовая шашка за ранг',
+    shurikenPackTitle: 'Связка сюрикенов (+10)',
+    shurikenPackDesc: 'Пополняет запас метательных звёзд для атак на Q.',
+    smokePackTitle: 'Дымовые шашки (+3)',
+    smokePackDesc: 'Пополняет ослепляющие дымовые заряды для клавиши R.',
+    refill: 'Пополнить',
+    full: 'Максимум',
+    missionClearReward: 'Награда за сектор',
+    claimDoubleAd: 'Удвоить x2 за рекламу',
+    adClaimed: 'Бонус x2 получен!',
+    watchAdCoins: 'Бонусные монеты за просмотр',
+    watchAdDesc: 'Посмотрите короткий 5-секундный ролик и получите золотые монеты.',
+    watchAdBtn: 'Получить',
+    realMoneyPacks: 'Наборы монет (USD)',
+    bestValue: 'ВЫГОДНО',
+    adPlayingTitle: 'Рекламная пауза синоби',
+    adPlayingSubtitle: 'Награда x2 будет зачислена автоматически по окончании таймера',
+    adCountdown: 'Осталось',
+    checkoutTitle: 'Оформление набора монет',
+    payWith: 'Способ оплаты',
+    confirmPurchase: 'Оплатить',
+    purchaseSuccess: 'Монеты зачислены!',
+    coinPickedUp: 'Золотой кобан',
+    byStudio: 'by PlayGameFreeStudio',
+    loadingStageDefault: 'Подготовка ночного мегаполиса...',
+    loadingStageSdk: 'Инициализация SafeSave v2 и портала...',
+    loadingStageCity: 'Генерация небоскрёбов и кварталов...',
+    loadingStageHero: 'Подготовка синоби и боевой системы...',
+    loadingStageReady: 'Город готов к патрулю!',
+    continueGame: 'Продолжить',
+    titleSubtitle: 'Ночной мегаполис ждёт мастера тени. Патрулируйте крыши, собирайте монеты и улучшайте снаряжение.',
+    dailyBtn: 'Ежедневные награды',
+    dailyReadyBadge: 'Готово!',
+    dailyDoneBadge: 'Получено',
+    dailyTitle: '30 дней наград Синоби',
+    dailySubtitle: 'Заходите каждый день за золотыми кобанами и редкими бонусами клана на 7, 14, 21 и 30 дни.',
+    dailyCycleLabel: 'Цикл',
+    dailyClaimedLabel: 'получено',
+    dailyDayPrefix: 'День',
+    dailyReadyLabel: 'СЕГОДНЯ',
+    dailyClaimBtn: 'Забрать',
+    dailyClaim2xBtn: 'Забрать x2 (Реклама)',
+    dailyComeBackTomorrow: 'Награда за сегодня получена — возвращайтесь завтра!',
+    dailyMilestoneArsenal: 'Полный боезапас',
+    dailyMilestoneSkill: '+1 ранг навыка',
+    dailyMilestoneGhost: 'Броня Белый Призрак',
+    dailyMilestoneOni: 'Броня Демон Они',
+    dailyClaimToast: 'Награда дня получена',
+    audioSettings: 'ЗВУК И МУЗЫКА',
+    musicVolume: 'Громкость музыки',
+    musicToggle: 'Фоновая музыка',
+    musicOn: 'Музыка вкл.',
+    musicOff: 'Музыка выкл.',
+    musicTrackLabel: 'Адаптивная тема',
+    themeMenu: 'Ночь клана (Меню)',
+    themeExplore: 'Паркур по крышам',
+    themeCombat: 'Схватка с Синдикатом',
+    sfxLabel: 'Звуковые эффекты (SFX)',
   },
   en: {
     gameTitle: 'SHADOW NINJA: NIGHT CITY',
@@ -306,6 +589,144 @@ export const translations: Record<Language, Translations> = {
     telemetryHint: 'F1 — FPS & Speed Telemetry Overlay',
     stealthTakedownPrompt: '[F / LMB] STEALTH TAKEDOWN',
     rooftopKnockoffBanner: '💀 ROOFTOP KNOCKOFF! +200',
+    armorLabel: 'ARMOR',
+    lootCoins: 'GOLD RYO',
+    lootShuriken: 'SHURIKENS',
+    lootSmoke: 'SMOKE BOMB',
+    lootHeal: 'HEALTH RESTORED',
+    lootArmor: 'TETSU-DO ARMOR',
+    lootBat: 'PUNK BAT',
+    lootNinjato: 'ENEMY NINJATO',
+    lootRifle: 'TACTICAL RIFLE',
+    lootKnuckle: 'IRON KNUCKLE',
+    play: 'Play',
+    pause: 'Pause',
+    shop: 'Shop',
+    settings: 'Settings',
+    record: 'Best',
+    coins: 'Coins',
+    level: 'Level',
+    score: 'Score',
+    exit: 'Exit',
+    saveSynced: 'SafeSave v2 · Synced',
+    resetProgress: 'Reset Progress',
+    confirmReset: 'Confirm Reset',
+    cancel: 'Cancel',
+    shopTitle: 'SHINOBI SHOP',
+    shopSubtitle: 'Clan Armor, Mastery & Treasury',
+    tabArmors: 'Armors',
+    tabSkills: 'Skills',
+    tabArsenal: 'Arsenal',
+    tabBag: 'Bag',
+    tabTreasury: 'Treasury',
+    bagEmptyTitle: 'Shinobi Bag is empty',
+    bagEmptyDesc: 'Defeat enemies on rooftops — their held weapon drops straight from their hand for you to collect and store here.',
+    bagWeaponsSection: 'Captured Enemy Weapons',
+    bagSuppliesSection: 'Supplies & Reserve Ammo',
+    bagUseBtn: 'Use',
+    bagEquipWeaponBtn: 'Equip',
+    bagEquippedWeapon: 'Equipped',
+    bagUnequipWeaponBtn: 'Unequip',
+    bagRefillBeltBtn: 'To Belt',
+    bagSellBtn: 'Sell',
+    bagHealTitle: 'Healing Elixir',
+    bagHealDesc: 'Restores +35 Health when activated manually.',
+    bagArmorTitle: 'Tetsu-Do Armor Plate',
+    bagArmorDesc: 'Grants +45 Armor shielding above Health (up to 100).',
+    bagBatTitle: 'Punk Wooden Bat',
+    bagBatDesc: 'Heavy blunt strike (+25% damage, strong stun & knockback). 15 hits.',
+    bagNinjatoTitle: 'Syndicate Ninjato',
+    bagNinjatoDesc: 'Straight ninja blade (+40% melee damage). 16 hits.',
+    bagRifleTitle: 'Mercenary Rifle',
+    bagRifleDesc: 'Aimed gunshot on LMB across rooftops. Magazine: 18 rounds.',
+    bagKnuckleTitle: 'Bruiser Iron Knuckles',
+    bagKnuckleDesc: 'Heavy Wushu strikes (+45% damage, shatters enemy blocks). 16 hits.',
+    bagShurikenTitle: 'Spare Shurikens',
+    bagShurikenDesc: 'Overflow throwing stars — move to combat belt or sell for coins.',
+    bagSmokeTitle: 'Spare Smoke Bombs',
+    bagSmokeDesc: 'Reserve blinding smoke charges — move to belt or sell for coins.',
+    bagStoredBanner: 'stored in Bag',
+    bagBeltOverflowBanner: 'belt full · stored in Bag',
+    bagHpFullHint: 'Health already full',
+    bagArmorFullHint: 'Armor already 100/100',
+    bagBeltFullHint: 'Belt already full',
+    bagSoldBanner: 'Sold',
+    bagQuickHint: '1-2: Use · 3: Weapon · I: Bag',
+    weaponEquippedBanner: 'Equipped',
+    weaponBrokenBanner: 'Captured weapon depleted!',
+    bagNoWeaponsHint: 'No captured weapons in Bag',
+    buy: 'Buy',
+    equip: 'Equip',
+    equipped: 'Equipped',
+    unlocked: 'Unlocked',
+    upgrade: 'Upgrade',
+    maxed: 'MAX',
+    notEnoughCoins: 'Not enough coins',
+    skillVitality: 'Iron Vitality',
+    skillVitalityDesc: '+20 Max Health per rank',
+    skillKatana: 'Katana Mastery',
+    skillKatanaDesc: '+15% Katana & Shuriken damage per rank',
+    skillAgility: 'Shadow Agility',
+    skillAgilityDesc: '+8% Sprint & Grapple speed per rank',
+    skillGear: 'Shinobi Belt',
+    skillGearDesc: '+1 Grapple cell, +3 max Shurikens & +1 Smoke Bomb per rank',
+    shurikenPackTitle: 'Shuriken Bundle (+10)',
+    shurikenPackDesc: 'Restocks throwing stars for Q attacks.',
+    smokePackTitle: 'Smoke Bombs (+3)',
+    smokePackDesc: 'Restocks blinding smoke charges for R.',
+    refill: 'Refill',
+    full: 'Full',
+    missionClearReward: 'Sector Reward',
+    claimDoubleAd: 'Claim 2x Coins (Ad)',
+    adClaimed: '2x Bonus Claimed!',
+    watchAdCoins: 'Rewarded Ad Bonus',
+    watchAdDesc: 'Watch a brief 5-second spot to claim bonus gold coins.',
+    watchAdBtn: 'Watch Ad',
+    realMoneyPacks: 'Coin Packs (USD)',
+    bestValue: 'POPULAR',
+    adPlayingTitle: 'Sponsor Break',
+    adPlayingSubtitle: 'Your coin reward will be credited automatically when the timer finishes',
+    adCountdown: 'Remaining',
+    checkoutTitle: 'Complete Coin Pack Order',
+    payWith: 'Payment Method',
+    confirmPurchase: 'Pay Now',
+    purchaseSuccess: 'Coins credited!',
+    coinPickedUp: 'Gold Koban',
+    byStudio: 'by PlayGameFreeStudio',
+    loadingStageDefault: 'Preparing Neon Metropolis...',
+    loadingStageSdk: 'Syncing SafeSave v2 & portal locale...',
+    loadingStageCity: 'Building skyscrapers & night districts...',
+    loadingStageHero: 'Equipping shinobi & combat AI...',
+    loadingStageReady: 'Night City ready!',
+    continueGame: 'Continue',
+    titleSubtitle: 'The neon skyline awaits the Shadow Clan. Swing across rooftops, collect Koban coins, and upgrade your arsenal.',
+    dailyBtn: 'Daily Rewards',
+    dailyReadyBadge: 'Ready!',
+    dailyDoneBadge: 'Claimed',
+    dailyTitle: '30-Day Shinobi Login Rewards',
+    dailySubtitle: 'Log in daily to claim escalating gold Kobans and milestone clan gifts on Days 7, 14, 21 & 30.',
+    dailyCycleLabel: 'Cycle',
+    dailyClaimedLabel: 'claimed',
+    dailyDayPrefix: 'Day',
+    dailyReadyLabel: 'TODAY',
+    dailyClaimBtn: 'Claim',
+    dailyClaim2xBtn: 'Claim 2x (Ad)',
+    dailyComeBackTomorrow: 'Today’s reward claimed — come back tomorrow!',
+    dailyMilestoneArsenal: 'Full Arsenal Refill',
+    dailyMilestoneSkill: '+1 Free Skill Rank',
+    dailyMilestoneGhost: 'Stealth Phantom Armor',
+    dailyMilestoneOni: 'Oni Demon Armor',
+    dailyClaimToast: 'Daily reward claimed',
+    audioSettings: 'AUDIO & MUSIC',
+    musicVolume: 'Music Volume',
+    musicToggle: 'Background Music',
+    musicOn: 'Music On',
+    musicOff: 'Music Off',
+    musicTrackLabel: 'Adaptive Theme',
+    themeMenu: 'Clan Nocturne (Menu)',
+    themeExplore: 'Rooftop Traversal',
+    themeCombat: 'Syndicate Clash',
+    sfxLabel: 'Sound Effects (SFX)',
   },
   zh: {
     gameTitle: '暗影忍者：夜之城',
@@ -359,14 +780,14 @@ export const translations: Record<Language, Translations> = {
     ctrlMelee: '鼠标左键 (LMB)',
     ctrlMeleeDesc: '3套动态5连击招式(15种武术架势): I. 武士刀极意, II. 综合武术掌腿, III. 腾空回旋飞踢。战斗中随机流畅轮换！',
     ctrlWebPellet: 'F 键',
-    ctrlWebPelletDesc: '高速投掷四角精钢手里剑',
+    ctrlWebPelletDesc: '武士刀处决终结技（贯穿突刺并收刀入鞘）/ 刀势斩击',
     ctrlWebCocoon: '鼠标右键 (RMB)',
-    ctrlWebCocoonDesc: '飞钩突进到建筑 / 钢丝流星索束缚敌人',
+    ctrlWebCocoonDesc: '飞钩突进到建筑 / 苦无抓钩突袭',
     ctrlSprint: 'Shift 键',
     ctrlSprintDesc: '屋顶极速冲刺与垂直爬墙飞奔',
     ctrlZip: 'Q 键',
-    ctrlZipDesc: '抓钩拖拽敌人 / 敏捷翻滚闪避',
-    ctrlCamera: 'V 键',
+    ctrlZipDesc: '手里剑（空中后空翻扇形散射 / 地面低姿甩射）',
+    ctrlCamera: 'B 键',
     ctrlCameraDesc: '切换摄像机视角 (动态 / 电影级)',
     ctrlMenu: 'Esc 键',
     ctrlMenuDesc: '打开/关闭暂停及设置菜单',
@@ -375,7 +796,7 @@ export const translations: Record<Language, Translations> = {
     ctrlSmokeBomb: 'R 键',
     ctrlSmokeBombDesc: '烟雾弹 (半径12米内失明并眩晕敌人5秒)',
     ctrlParry: 'V / F 键',
-    ctrlParryDesc: '武士刀格挡反击 (弹反飞行物并震晕敌人)',
+    ctrlParryDesc: '武士刀格挡反击 (弹反飞行物与居合斩击)',
     activeMission: '当前任务',
     missionDistance: '目标距离',
     ninjaScore: '忍者声望',
@@ -404,5 +825,143 @@ export const translations: Record<Language, Translations> = {
     telemetryHint: 'F1 — 帧率与速度监控面板',
     stealthTakedownPrompt: '[F / 左键] 暗影刺杀',
     rooftopKnockoffBanner: '💀 屋顶击落淘汰！+200',
+    armorLabel: '护甲',
+    lootCoins: '金币两',
+    lootShuriken: '手里剑',
+    lootSmoke: '烟雾弹',
+    lootHeal: '生命恢复',
+    lootArmor: '铁胴护甲',
+    lootBat: '混混木棒',
+    lootNinjato: '忍者直刀',
+    lootRifle: '战术步枪',
+    lootKnuckle: '精钢指虎',
+    play: '开始游戏',
+    pause: '暂停',
+    shop: '商店',
+    settings: '设置',
+    record: '最高分',
+    coins: '金币',
+    level: '等级',
+    score: '分数',
+    exit: '退出',
+    saveSynced: 'SafeSave v2 · 已同步',
+    resetProgress: '重置进度',
+    confirmReset: '确认重置',
+    cancel: '取消',
+    shopTitle: '忍者商店',
+    shopSubtitle: '宗族战甲、忍术强化与金库',
+    tabArmors: '战甲',
+    tabSkills: '技能',
+    tabArsenal: '军械',
+    tabBag: '忍具袋',
+    tabTreasury: '金库',
+    bagEmptyTitle: '忍具袋空空如也',
+    bagEmptyDesc: '击败屋顶敌人即可缴获他们手中掉落的真实武器并存入忍具袋。',
+    bagWeaponsSection: '缴获的敌方武器',
+    bagSuppliesSection: '补给与备用忍具',
+    bagUseBtn: '使用',
+    bagEquipWeaponBtn: '装备',
+    bagEquippedWeapon: '手持中',
+    bagUnequipWeaponBtn: '收起',
+    bagRefillBeltBtn: '装填腰带',
+    bagSellBtn: '出售',
+    bagHealTitle: '疗伤秘药',
+    bagHealDesc: '手动使用可立即恢复 +35 生命值。',
+    bagArmorTitle: '铁胴护甲片',
+    bagArmorDesc: '提供 +45 护甲值（上限 100）。',
+    bagBatTitle: '混混木棒',
+    bagBatDesc: '重击钝器（+25% 伤害，强力眩晕与击退）。耐久：15次。',
+    bagNinjatoTitle: '敌方忍者直刀',
+    bagNinjatoDesc: '直刃忍刀（+40% 近战伤害）。耐久：16次。',
+    bagRifleTitle: '战术步枪',
+    bagRifleDesc: '左键按准星远距离射击。弹匣：18发。',
+    bagKnuckleTitle: '重装钢指虎',
+    bagKnuckleDesc: '重型拳击（+45% 伤害，直接破除敌人格挡）。耐久：16次。',
+    bagShurikenTitle: '备用手里剑',
+    bagShurikenDesc: '超出腰带上限的备用手里剑，可装填或出售换取金币。',
+    bagSmokeTitle: '备用烟雾弹',
+    bagSmokeDesc: '备用致盲烟雾弹，可装填至腰带或出售换取金币。',
+    bagStoredBanner: '已存入忍具袋',
+    bagBeltOverflowBanner: '腰带已满 · 存入忍具袋',
+    bagHpFullHint: '生命值已满',
+    bagArmorFullHint: '护甲已满 100/100',
+    bagBeltFullHint: '腰带已满',
+    bagSoldBanner: '已出售',
+    bagQuickHint: '1-2: 道具 · 3: 武器 · I: 忍具袋',
+    weaponEquippedBanner: '已装备',
+    weaponBrokenBanner: '缴获武器已耗尽！',
+    bagNoWeaponsHint: '忍具袋中没有武器',
+    buy: '购买',
+    equip: '装备',
+    equipped: '已装备',
+    unlocked: '已解锁',
+    upgrade: '升级',
+    maxed: '已满级',
+    notEnoughCoins: '金币不足',
+    skillVitality: '铁血体魄',
+    skillVitalityDesc: '每级增加 20 点生命上限',
+    skillKatana: '剑道极意',
+    skillKatanaDesc: '每级提升 15% 武士刀与手里剑伤害',
+    skillAgility: '影步身法',
+    skillAgilityDesc: '每级提升 8% 冲刺与抓钩速度',
+    skillGear: '忍者腰带',
+    skillGearDesc: '每级增加 1 格抓钩、3 枚手里剑与 1 枚烟雾弹上限',
+    shurikenPackTitle: '手里剑补充包 (+10)',
+    shurikenPackDesc: '补充 Q 键投掷所需的精钢手里剑。',
+    smokePackTitle: '烟雾弹补充包 (+3)',
+    smokePackDesc: '补充 R 键致盲烟雾弹数量。',
+    refill: '补充',
+    full: '已满',
+    missionClearReward: '区域奖励',
+    claimDoubleAd: '看广告双倍领取 x2',
+    adClaimed: '已领取 x2 奖励！',
+    watchAdCoins: '观看广告领金币',
+    watchAdDesc: '观看 5 秒短片即可免费领取金币奖励。',
+    watchAdBtn: '观看领取',
+    realMoneyPacks: '金币充值礼包 (USD)',
+    bestValue: '超值推荐',
+    adPlayingTitle: '赞助商短片',
+    adPlayingSubtitle: '倒计时结束后将自动发放双倍金币奖励',
+    adCountdown: '剩余时间',
+    checkoutTitle: '确认金币礼包订单',
+    payWith: '支付方式',
+    confirmPurchase: '立即支付',
+    purchaseSuccess: '金币已到账！',
+    coinPickedUp: '黄金小判',
+    byStudio: 'by PlayGameFreeStudio',
+    loadingStageDefault: '正在准备夜之城...',
+    loadingStageSdk: '正在同步 SafeSave v2 与语言设置...',
+    loadingStageCity: '正在生成摩天大楼与霓虹街区...',
+    loadingStageHero: '正在装载忍者战甲与敌人 AI...',
+    loadingStageReady: '都市巡逻准备就绪！',
+    continueGame: '继续游戏',
+    titleSubtitle: '暗夜都市等待暗影之主降临。穿梭于摩天大楼屋顶，收集金币并强化忍者装备。',
+    dailyBtn: '每日登录奖励',
+    dailyReadyBadge: '可领取',
+    dailyDoneBadge: '已领取',
+    dailyTitle: '30日忍者签到奖励',
+    dailySubtitle: '每日登录领取递增金币，并在第 7、14、21、30 天解锁专属豪礼！',
+    dailyCycleLabel: '轮次',
+    dailyClaimedLabel: '已签到',
+    dailyDayPrefix: '第',
+    dailyReadyLabel: '今日可领',
+    dailyClaimBtn: '领取奖励',
+    dailyClaim2xBtn: '看广告双倍领取 x2',
+    dailyComeBackTomorrow: '今日奖励已领取，请明天再来！',
+    dailyMilestoneArsenal: '全套军械补满',
+    dailyMilestoneSkill: '免费技能 +1 级',
+    dailyMilestoneGhost: '隐秘幽灵战甲',
+    dailyMilestoneOni: '鬼神修罗战甲',
+    dailyClaimToast: '已领取每日奖励',
+    audioSettings: '音频与配乐',
+    musicVolume: '音乐音量',
+    musicToggle: '背景音乐',
+    musicOn: '音乐开启',
+    musicOff: '音乐关闭',
+    musicTrackLabel: '动态主题曲',
+    themeMenu: '暗影夜曲（菜单）',
+    themeExplore: '屋顶疾走（探索）',
+    themeCombat: '激战辛迪加（战斗）',
+    sfxLabel: '游戏音效 (SFX)',
   },
 };

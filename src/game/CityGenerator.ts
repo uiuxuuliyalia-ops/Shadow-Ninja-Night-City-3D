@@ -71,6 +71,14 @@ export interface TrafficLight {
   greenLens: THREE.Mesh;
 }
 
+export interface WorldCoin {
+  basePos: THREE.Vector3;
+  pos: THREE.Vector3;
+  phase: number;
+  collected: boolean;
+  scale: number;
+}
+
 export class CityGenerator {
   public cityGroup: THREE.Group;
   public buildings: BuildingData[] = [];
@@ -89,6 +97,9 @@ export class CityGenerator {
   public citySize = 420;
   public streetLines: number[] = [];
   public obstacles: THREE.Box3[] = [];
+  public worldCoins: WorldCoin[] = [];
+  private coinMesh: THREE.InstancedMesh | null = null;
+  private coinDummy = new THREE.Object3D();
 
   private maxAnisotropy: number;
   private roadTexture: THREE.CanvasTexture;
@@ -109,6 +120,7 @@ export class CityGenerator {
     this.createWaterfrontAndPerimeter();
 
     this.generateSkyscrapers();
+    this.generateWorldCoins();
     this.generateStreetProps();
     this.generateTraffic();
     this.generateTrafficLights();
@@ -1020,7 +1032,7 @@ export class CityGenerator {
       ctx.lineWidth = 6;
       ctx.strokeRect(6, 6, 500, 116);
       ctx.fillStyle = textColor;
-      ctx.font = 'bold 54px Bangers, sans-serif';
+      ctx.font = 'bold 48px Tektur, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(text, 256, 64);
@@ -3421,6 +3433,138 @@ export class CityGenerator {
     }
   }
 
+  private generateWorldCoins() {
+    this.worldCoins = [];
+    const candidates: THREE.Vector3[] = [];
+
+    // 1. Rooftops & skybridges
+    for (const b of this.buildings) {
+      if (b.hasUpperTier) continue;
+      if (b.isBridge) {
+        candidates.push(new THREE.Vector3(b.center.x, b.roofY + 1.35, b.center.z));
+      } else if (b.roofY >= 10 && b.width >= 12 && b.depth >= 12) {
+        candidates.push(new THREE.Vector3(b.center.x, b.roofY + 1.35, b.center.z));
+        if (b.width >= 22 && b.depth >= 22) {
+          candidates.push(new THREE.Vector3(b.center.x + b.width * 0.25, b.roofY + 1.35, b.center.z - b.depth * 0.25));
+        }
+      }
+    }
+
+    // 2. Old market & Shogun Plaza street intersections / alleys
+    for (let i = 0; i < this.streetLines.length; i++) {
+      const s = this.streetLines[i];
+      if (Math.abs(s) <= 130) {
+        candidates.push(new THREE.Vector3(s, 1.45, ((i * 53) % 160) - 80));
+      }
+    }
+
+    // Limit to 72 evenly distributed coins for optimal performance
+    const step = Math.max(1, Math.floor(candidates.length / 72));
+    for (let i = 0; i < candidates.length && this.worldCoins.length < 72; i += step) {
+      const base = candidates[i];
+      this.worldCoins.push({
+        basePos: base.clone(),
+        pos: base.clone(),
+        phase: Math.random() * Math.PI * 2,
+        collected: false,
+        scale: 1,
+      });
+    }
+
+    if (this.worldCoins.length === 0) return;
+
+    const coinGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.12, 16);
+    coinGeo.rotateX(Math.PI / 2);
+    const coinMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.75,
+      metalness: 0.88,
+      roughness: 0.18,
+    });
+    const inst = new THREE.InstancedMesh(coinGeo, coinMat, this.worldCoins.length);
+    inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    inst.frustumCulled = false;
+
+    for (let i = 0; i < this.worldCoins.length; i++) {
+      this.coinDummy.position.copy(this.worldCoins[i].pos);
+      this.coinDummy.rotation.set(0, this.worldCoins[i].phase, 0);
+      this.coinDummy.scale.setScalar(1);
+      this.coinDummy.updateMatrix();
+      inst.setMatrixAt(i, this.coinDummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    this.coinMesh = inst;
+    this.cityGroup.add(inst);
+  }
+
+  public respawnCoins() {
+    if (!this.coinMesh) return;
+    for (let i = 0; i < this.worldCoins.length; i++) {
+      const c = this.worldCoins[i];
+      c.collected = false;
+      c.scale = 1;
+      c.pos.copy(c.basePos);
+    }
+  }
+
+  public updateCoins(dt: number, playerPos: THREE.Vector3): number {
+    if (!this.coinMesh || this.worldCoins.length === 0) return 0;
+    const delta = Math.min(dt, 0.05);
+    let collectedThisFrame = 0;
+    const targetY = playerPos.y + 1.05;
+
+    for (let i = 0; i < this.worldCoins.length; i++) {
+      const c = this.worldCoins[i];
+      if (c.collected) {
+        if (c.scale > 0) {
+          c.scale = 0;
+          this.coinDummy.position.set(0, -999, 0);
+          this.coinDummy.scale.setScalar(0);
+          this.coinDummy.updateMatrix();
+          this.coinMesh.setMatrixAt(i, this.coinDummy.matrix);
+        }
+        continue;
+      }
+
+      c.phase += delta * 2.6;
+      const dx = playerPos.x - c.pos.x;
+      const dy = targetY - c.pos.y;
+      const dz = playerPos.z - c.pos.z;
+      const distSq = dx * dx + dy * dy + dz * dz;
+
+      // Magnet pull within 4.5m, pickup within 1.9m
+      if (distSq < 3.61) {
+        c.collected = true;
+        c.scale = 0;
+        collectedThisFrame += 1;
+        this.coinDummy.position.set(0, -999, 0);
+        this.coinDummy.scale.setScalar(0);
+        this.coinDummy.updateMatrix();
+        this.coinMesh.setMatrixAt(i, this.coinDummy.matrix);
+        continue;
+      } else if (distSq < 20.25) {
+        const pull = Math.min(1, delta * 9.5);
+        c.pos.x += dx * pull;
+        c.pos.y += dy * pull;
+        c.pos.z += dz * pull;
+      } else {
+        c.pos.x = c.basePos.x;
+        c.pos.z = c.basePos.z;
+        c.pos.y = c.basePos.y + Math.sin(c.phase) * 0.28;
+      }
+
+      this.coinDummy.position.copy(c.pos);
+      this.coinDummy.rotation.set(0, c.phase, 0);
+      this.coinDummy.scale.setScalar(1);
+      this.coinDummy.updateMatrix();
+      this.coinMesh.setMatrixAt(i, this.coinDummy.matrix);
+    }
+
+    this.coinMesh.instanceMatrix.needsUpdate = true;
+    return collectedThisFrame;
+  }
+
   /**
    * Insomniac-style Smart Skyscraper Web Anchor Finder:
    * Scans a conical field of view with 14 angled rays across both sides of the street.
@@ -3699,11 +3843,12 @@ export class CityGenerator {
         if (canSnapToRoof && horizDist <= cylR + 0.4) {
           const isNearPerimeter = horizDist >= cylR - 0.85;
           const targetFloorY = isNearPerimeter && prevPos.y >= roofY + 0.4 ? roofY + 0.75 : roofY;
+          const isMovingUpward = result.pos.y > prevPos.y + 0.04;
           const wasAbove = prevPos.y >= targetFloorY - 0.25;
           const reachedOrPierced = result.pos.y <= targetFloorY + 0.15;
-          const fallingThrough = result.pos.y < targetFloorY && prevPos.y >= targetFloorY - 2.8;
-          const mantlingOntoRoof = prevPos.y >= targetFloorY - 1.2 && result.pos.y >= targetFloorY - 0.45;
-          if ((wasAbove && reachedOrPierced) || fallingThrough || mantlingOntoRoof) {
+          const fallingThrough = !isMovingUpward && result.pos.y < targetFloorY && prevPos.y >= targetFloorY - 2.8;
+          const mantlingOntoRoof = !isMovingUpward && prevPos.y >= targetFloorY - 1.2 && result.pos.y >= targetFloorY - 0.45;
+          if ((wasAbove && reachedOrPierced && !isMovingUpward) || fallingThrough || mantlingOntoRoof) {
             result.pos.y = targetFloorY;
             result.isGrounded = true;
             result.roofY = targetFloorY;
@@ -3767,12 +3912,13 @@ export class CityGenerator {
         const parapetTopY = roofY + 0.85;
         const targetFloorY = isNearPerimeter && prevPos.y >= roofY + 0.4 ? parapetTopY : roofY;
 
+        const isMovingUpward = result.pos.y > prevPos.y + 0.04;
         const wasAbove = prevPos.y >= targetFloorY - 0.25;
         const reachedOrPierced = result.pos.y <= targetFloorY + 0.15;
-        const fallingThrough = result.pos.y < targetFloorY && prevPos.y >= targetFloorY - 2.8;
-        const mantlingOntoRoof = prevPos.y >= targetFloorY - 1.2 && result.pos.y >= targetFloorY - 0.45;
+        const fallingThrough = !isMovingUpward && result.pos.y < targetFloorY && prevPos.y >= targetFloorY - 2.8;
+        const mantlingOntoRoof = !isMovingUpward && prevPos.y >= targetFloorY - 1.2 && result.pos.y >= targetFloorY - 0.45;
 
-        if ((wasAbove && reachedOrPierced) || fallingThrough || mantlingOntoRoof) {
+        if ((wasAbove && reachedOrPierced && !isMovingUpward) || fallingThrough || mantlingOntoRoof) {
           result.pos.y = targetFloorY;
           result.isGrounded = true;
           result.roofY = targetFloorY;
@@ -3856,11 +4002,13 @@ export class CityGenerator {
               result.pos.z = obs.max.z + radius;
               obsNormal = new THREE.Vector3(0, 0, 1);
             }
-            result.wallNormal = obsNormal;
+            if (!result.wallNormal || topY >= (result.roofY ?? 0)) {
+              result.wallNormal = obsNormal;
+            }
 
             // Auto-vault candidate over HVAC / solar panels / low rooftop structures
             const obsHeightDiff = topY - result.pos.y;
-            if (obsHeightDiff >= 0.30 && obsHeightDiff <= 2.75) {
+            if (!result.vaultCandidate && obsHeightDiff >= 0.30 && obsHeightDiff <= 2.75) {
               const inward = obsNormal.clone().negate();
               result.vaultCandidate = {
                 targetPos: new THREE.Vector3(
@@ -3919,5 +4067,93 @@ export class CityGenerator {
     }
 
     return result;
+  }
+
+  /**
+   * Fast, Zero-GC surface height probe under a foot world (x, z) near reference height refY.
+   * Detects rooftop slabs, perimeter parapets, HVAC/rooftop obstacles, bridges, and car roofs.
+   */
+  public sampleSurfaceHeight(worldX: number, worldZ: number, refY: number): number {
+    let bestY = refY < 0.85 ? refY : -9999;
+
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      const roofY = b.roofY;
+      if (roofY > refY + 0.85 || roofY < refY - 1.8) continue;
+
+      if (b.shape === 'cylinder' && b.radius) {
+        const dx = worldX - b.center.x;
+        const dz = worldZ - b.center.z;
+        const horizDist = Math.hypot(dx, dz);
+        if (horizDist <= b.radius + 0.18) {
+          const isNearPerimeter = horizDist >= b.radius - 0.85;
+          const parapetY = roofY + 0.75;
+          const surfY =
+            isNearPerimeter && Math.abs(parapetY - refY) <= 0.65 ? parapetY : roofY;
+          if (surfY <= refY + 0.75 && surfY >= refY - 1.25 && surfY > bestY) {
+            bestY = surfY;
+          }
+        }
+        continue;
+      }
+
+      const minX = b.box.min.x;
+      const maxX = b.box.max.x;
+      const minZ = b.box.min.z;
+      const maxZ = b.box.max.z;
+      if (
+        worldX >= minX - 0.18 &&
+        worldX <= maxX + 0.18 &&
+        worldZ >= minZ - 0.18 &&
+        worldZ <= maxZ + 0.18
+      ) {
+        const isNearPerimeter =
+          !b.isBridge &&
+          (worldX <= minX + 0.75 ||
+            worldX >= maxX - 0.75 ||
+            worldZ <= minZ + 0.75 ||
+            worldZ >= maxZ - 0.75);
+        const parapetY = roofY + 0.85;
+        const surfY =
+          isNearPerimeter && Math.abs(parapetY - refY) <= 0.65 ? parapetY : roofY;
+        if (surfY <= refY + 0.75 && surfY >= refY - 1.25 && surfY > bestY) {
+          bestY = surfY;
+        }
+      }
+    }
+
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const obs = this.obstacles[i];
+      const topY = obs.max.y;
+      if (topY > refY + 0.75 || topY < refY - 1.25) continue;
+      if (
+        worldX >= obs.min.x - 0.1 &&
+        worldX <= obs.max.x + 0.1 &&
+        worldZ >= obs.min.z - 0.1 &&
+        worldZ <= obs.max.z + 0.1
+      ) {
+        if (topY > bestY) bestY = topY;
+      }
+    }
+
+    if (refY < 3.5) {
+      for (let i = 0; i < this.vehicles.length; i++) {
+        const v = this.vehicles[i];
+        const dx = worldX - v.group.position.x;
+        const dz = worldZ - v.group.position.z;
+        if (Math.abs(dx) < 6.0 && Math.abs(dz) < 6.0 && v.height <= refY + 0.75 && v.height >= refY - 1.25) {
+          const angle = -v.group.rotation.y;
+          const cosA = Math.cos(angle);
+          const sinA = Math.sin(angle);
+          const localX = cosA * dx - sinA * dz;
+          const localZ = sinA * dx + cosA * dz;
+          if (Math.abs(localX) <= v.width * 0.52 && Math.abs(localZ) <= v.length * 0.52) {
+            if (v.height > bestY) bestY = v.height;
+          }
+        }
+      }
+    }
+
+    return bestY === -9999 ? refY - 0.28 : bestY;
   }
 }
