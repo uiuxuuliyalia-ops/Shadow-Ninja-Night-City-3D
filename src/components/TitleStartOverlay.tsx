@@ -7,6 +7,7 @@ import {
   Volume2,
   VolumeX,
   Music,
+  Tv,
 } from 'lucide-react';
 import { Language, translations } from '../game/localization';
 import { PlayGameFreeLogo } from './PlayGameFreeLogo';
@@ -22,12 +23,15 @@ interface TitleStartOverlayProps {
   hasProgress: boolean;
   canClaimDaily: boolean;
   streakDay: number;
+  nextDailyCoins: number;
+  adPending?: boolean;
   isMuted: boolean;
   onToggleMute: () => void;
   musicMuted: boolean;
   onToggleMusicMuted: () => void;
   onStartPlay: () => void;
   onOpenDaily: () => void;
+  onQuickClaimDaily2x: () => void;
   onOpenShop: () => void;
   onOpenSettings: () => void;
 }
@@ -47,12 +51,15 @@ export const TitleStartOverlay: React.FC<TitleStartOverlayProps> = ({
   hasProgress,
   canClaimDaily,
   streakDay,
+  nextDailyCoins,
+  adPending = false,
   isMuted,
   onToggleMute,
   musicMuted,
   onToggleMusicMuted,
   onStartPlay,
   onOpenDaily,
+  onQuickClaimDaily2x,
   onOpenShop,
   onOpenSettings,
 }) => {
@@ -171,27 +178,51 @@ export const TitleStartOverlay: React.FC<TitleStartOverlayProps> = ({
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={onOpenDaily}
-              className={`w-full min-h-[44px] py-2.5 px-4 shinobi-bevel border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer whitespace-nowrap ${
-                canClaimDaily
-                  ? 'bg-amber-500/15 border-amber-400/60 text-amber-200 hover:bg-amber-500/25'
-                  : 'bg-[#0b1121] border-cyan-500/20 text-slate-200 hover:border-cyan-400/45'
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>{t.dailyBtn}</span>
-              </span>
-              <span className="font-mono text-xs tabular-nums flex items-center gap-1.5">
-                <span className={canClaimDaily ? 'text-amber-300' : 'text-emerald-400'}>
-                  {canClaimDaily ? t.dailyReadyBadge : t.dailyDoneBadge}
+            {canClaimDaily ? (
+              <div className="flex items-stretch gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenDaily}
+                  className="flex-1 min-w-0 min-h-[44px] py-2.5 px-3 shinobi-bevel bg-amber-500/15 border border-amber-400/60 text-amber-200 hover:bg-amber-500/25 text-xs font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className="truncate">{t.dailyBtn}</span>
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums text-amber-300 shrink-0">
+                    {streakDay}/30
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={adPending}
+                  onClick={onQuickClaimDaily2x}
+                  className="shrink-0 min-h-[44px] py-2.5 px-3.5 shinobi-bevel bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+                >
+                  <Tv className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {t.dailyQuick2xBtn} (+{(nextDailyCoins * 2).toLocaleString()})
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenDaily}
+                className="w-full min-h-[44px] py-2.5 px-4 shinobi-bevel border bg-[#0b1121] border-cyan-500/20 text-slate-200 hover:border-cyan-400/45 text-xs sm:text-sm font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>{t.dailyBtn}</span>
                 </span>
-                <span className="text-slate-600" aria-hidden="true">·</span>
-                <span className="text-slate-300">{streakDay}/30</span>
-              </span>
-            </button>
+                <span className="font-mono text-xs tabular-nums flex items-center gap-1.5">
+                  <span className="text-emerald-400">{t.dailyDoneBadge}</span>
+                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <span className="text-slate-300">{streakDay}/30</span>
+                </span>
+              </button>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <button

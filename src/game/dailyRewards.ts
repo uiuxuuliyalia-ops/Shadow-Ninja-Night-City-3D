@@ -89,6 +89,50 @@ export function normalizeDailyRewards(raw?: Partial<DailyRewardsSave> | null): D
   return { streakDay, lastClaimDate, claimedDays, cycleCount, lastClaimTimestamp };
 }
 
+export function parseLocalDateKey(dateKey: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const dt = new Date(year, month - 1, day);
+  if (
+    dt.getFullYear() !== year ||
+    dt.getMonth() !== month - 1 ||
+    dt.getDate() !== day
+  ) {
+    return null;
+  }
+  return dt.getTime();
+}
+
+export function getCalendarDaysDiff(fromKey: string, toKey: string): number | null {
+  const fromMs = parseLocalDateKey(fromKey);
+  const toMs = parseLocalDateKey(toKey);
+  if (fromMs === null || toMs === null) return null;
+  return Math.round((toMs - fromMs) / 86_400_000);
+}
+
+export function getEffectiveDailyRewards(
+  daily: DailyRewardsSave,
+  todayKey: string = getLocalDateKey()
+): { effective: DailyRewardsSave; wasReset: boolean } {
+  if (daily.lastClaimDate && daily.streakDay > 0 && daily.streakDay < 30) {
+    const diffDays = getCalendarDaysDiff(daily.lastClaimDate, todayKey);
+    if (diffDays !== null && diffDays > 1) {
+      return {
+        effective: {
+          ...daily,
+          streakDay: 0,
+          claimedDays: [],
+        },
+        wasReset: true,
+      };
+    }
+  }
+  return { effective: daily, wasReset: false };
+}
+
 export function canClaimDailyToday(
   daily: DailyRewardsSave,
   todayKey: string = getLocalDateKey(),
@@ -101,7 +145,19 @@ export function canClaimDailyToday(
   return true;
 }
 
-export function getNextClaimDay(daily: DailyRewardsSave): number {
-  if (daily.streakDay >= 30) return 1;
-  return daily.streakDay + 1;
+export function getNextClaimDay(
+  daily: DailyRewardsSave,
+  todayKey: string = getLocalDateKey()
+): number {
+  const { effective } = getEffectiveDailyRewards(daily, todayKey);
+  if (effective.streakDay >= 30) return 1;
+  return effective.streakDay + 1;
+}
+
+export function getNextDailyEntry(
+  daily: DailyRewardsSave,
+  todayKey: string = getLocalDateKey()
+): DailyRewardDay {
+  const day = getNextClaimDay(daily, todayKey);
+  return DAILY_REWARD_SCHEDULE[day - 1] || DAILY_REWARD_SCHEDULE[0];
 }

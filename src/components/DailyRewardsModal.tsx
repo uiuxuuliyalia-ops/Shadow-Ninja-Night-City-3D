@@ -5,6 +5,7 @@ import {
   DAILY_REWARD_SCHEDULE,
   DailyMilestoneType,
   canClaimDailyToday,
+  getEffectiveDailyRewards,
   getNextClaimDay,
 } from '../game/dailyRewards';
 import type { DailyRewardsSave } from '../types/pgf';
@@ -34,8 +35,9 @@ export const DailyRewardsModal: React.FC<DailyRewardsModalProps> = ({
 
   const t = translations[currentLang] || translations.ru;
   const canClaimToday = canClaimDailyToday(dailyRewards);
+  const { effective: effectiveDaily, wasReset } = getEffectiveDailyRewards(dailyRewards);
   const nextDay = getNextClaimDay(dailyRewards);
-  const isFreshCycleReady = dailyRewards.streakDay >= 30 && canClaimToday;
+  const isFreshCycleReady = effectiveDaily.streakDay >= 30 && canClaimToday;
   const todayEntry = DAILY_REWARD_SCHEDULE[nextDay - 1] || DAILY_REWARD_SCHEDULE[0];
 
   const getMilestoneLabel = (m?: DailyMilestoneType): string | null => {
@@ -85,11 +87,11 @@ export const DailyRewardsModal: React.FC<DailyRewardsModalProps> = ({
               <p className="text-xs text-slate-400 mt-1">{t.dailySubtitle}</p>
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300 mt-2 font-mono tabular-nums">
                 <span className="font-semibold text-cyan-300">
-                  {t.dailyCycleLabel} {dailyRewards.cycleCount + 1}
+                  {t.dailyCycleLabel} {effectiveDaily.cycleCount + 1}
                 </span>
                 <span className="text-slate-600" aria-hidden="true">·</span>
                 <span>
-                  {dailyRewards.streakDay}/30 {t.dailyClaimedLabel}
+                  {effectiveDaily.streakDay}/30 {t.dailyClaimedLabel}
                 </span>
                 <span className="text-slate-600" aria-hidden="true">·</span>
                 <span className="text-amber-300 font-bold flex items-center gap-1">
@@ -97,6 +99,11 @@ export const DailyRewardsModal: React.FC<DailyRewardsModalProps> = ({
                   {coins.toLocaleString()}
                 </span>
               </div>
+              {wasReset && canClaimToday && (
+                <p className="text-xs font-medium text-amber-300 mt-1.5">
+                  {t.dailyResetNotice}
+                </p>
+              )}
             </div>
 
             <button
@@ -115,7 +122,7 @@ export const DailyRewardsModal: React.FC<DailyRewardsModalProps> = ({
             <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2">
               {DAILY_REWARD_SCHEDULE.map((entry) => {
                 const isClaimed =
-                  !isFreshCycleReady && dailyRewards.claimedDays.includes(entry.day);
+                  !isFreshCycleReady && effectiveDaily.claimedDays.includes(entry.day);
                 const isTodayReady = canClaimToday && entry.day === nextDay;
                 const isMilestone = Boolean(entry.milestone);
                 const milestoneLabel = getMilestoneLabel(entry.milestone);

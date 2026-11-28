@@ -251,6 +251,8 @@ export interface Translations {
   dailyMilestoneGhost: string;
   dailyMilestoneOni: string;
   dailyClaimToast: string;
+  dailyResetNotice: string;
+  dailyQuick2xBtn: string;
   // Adaptive Cyber-Shinobi Soundtrack & Audio Settings
   audioSettings: string;
   musicVolume: string;
@@ -499,6 +501,8 @@ export const translations: Record<Language, Translations> = {
     dailyMilestoneGhost: 'Броня Белый Призрак',
     dailyMilestoneOni: 'Броня Демон Они',
     dailyClaimToast: 'Награда дня получена',
+    dailyResetNotice: 'Серия сброшена на День 1 из-за пропуска дня',
+    dailyQuick2xBtn: 'Забрать x2',
     audioSettings: 'ЗВУК И МУЗЫКА',
     musicVolume: 'Громкость музыки',
     musicToggle: 'Фоновая музыка',
@@ -744,6 +748,8 @@ export const translations: Record<Language, Translations> = {
     dailyMilestoneGhost: 'Stealth Phantom Armor',
     dailyMilestoneOni: 'Oni Demon Armor',
     dailyClaimToast: 'Daily reward claimed',
+    dailyResetNotice: 'Streak reset to Day 1 after a missed day',
+    dailyQuick2xBtn: 'Claim 2x',
     audioSettings: 'AUDIO & MUSIC',
     musicVolume: 'Music Volume',
     musicToggle: 'Background Music',
@@ -989,6 +995,8 @@ export const translations: Record<Language, Translations> = {
     dailyMilestoneGhost: '隐秘幽灵战甲',
     dailyMilestoneOni: '鬼神修罗战甲',
     dailyClaimToast: '已领取每日奖励',
+    dailyResetNotice: '因未连续签到，奖励已重置为第 1 天',
+    dailyQuick2xBtn: '双倍领取 x2',
     audioSettings: '音频与配乐',
     musicVolume: '音乐音量',
     musicToggle: '背景音乐',

@@ -24,8 +24,10 @@ import {
   DAILY_REWARD_SCHEDULE,
   canClaimDailyToday,
   createDefaultDailyRewards,
+  getEffectiveDailyRewards,
   getLocalDateKey,
   getNextClaimDay,
+  getNextDailyEntry,
   normalizeDailyRewards,
 } from './dailyRewards';
 import {
@@ -265,6 +267,7 @@ export const SpiderGame: React.FC = () => {
   const isMenuOpenRef = useRef(false);
   const isShopOpenRef = useRef(false);
   const isDailyOpenRef = useRef(false);
+  const hasAutoOpenedDailyRef = useRef(false);
   const isPausedRef = useRef(true);
   const currentSuitRef = useRef<SuitType>(initialSave.activeSuit);
   const currentLangRef = useRef<Language>(currentLang);
@@ -574,6 +577,16 @@ export const SpiderGame: React.FC = () => {
       checkoutPack !== null ||
       missionComplete;
   }, [screenMode, isMenuOpen, isShopOpen, isDailyOpen, adModalState.open, checkoutPack, missionComplete]);
+
+  // Auto-open Daily Login Rewards once at startup when entering the Title Menu (Shark Empire style)
+  useEffect(() => {
+    if (hasAutoOpenedDailyRef.current) return;
+    if (screenMode !== 'title' || showLoadingOverlay) return;
+    hasAutoOpenedDailyRef.current = true;
+    if (canClaimDailyToday(dailyRewards)) {
+      setIsDailyOpen(true);
+    }
+  }, [screenMode, showLoadingOverlay, dailyRewards]);
 
   useEffect(() => {
     currentSuitRef.current = currentSuit;
@@ -1170,8 +1183,9 @@ export const SpiderGame: React.FC = () => {
       if (!canClaimDailyToday(dailyRewards, getLocalDateKey(), nowMs)) return;
 
       const todayKey = getLocalDateKey();
-      const isNewCycle = dailyRewards.streakDay >= 30;
-      const targetDay = getNextClaimDay(dailyRewards);
+      const { effective: effectiveDaily } = getEffectiveDailyRewards(dailyRewards, todayKey);
+      const isNewCycle = effectiveDaily.streakDay >= 30;
+      const targetDay = getNextClaimDay(effectiveDaily, todayKey);
       const entry = DAILY_REWARD_SCHEDULE[targetDay - 1] || DAILY_REWARD_SCHEDULE[0];
 
       let coinsGranted = entry.coins * mult;
@@ -1232,10 +1246,11 @@ export const SpiderGame: React.FC = () => {
       const nextDaily: DailyRewardsSave = {
         streakDay: targetDay,
         lastClaimDate: todayKey,
-        claimedDays: isNewCycle
-          ? [targetDay]
-          : Array.from(new Set([...dailyRewards.claimedDays, targetDay])).sort((a, b) => a - b),
-        cycleCount: isNewCycle ? dailyRewards.cycleCount + 1 : dailyRewards.cycleCount,
+        claimedDays:
+          isNewCycle || effectiveDaily.streakDay === 0
+            ? [targetDay]
+            : Array.from(new Set([...effectiveDaily.claimedDays, targetDay])).sort((a, b) => a - b),
+        cycleCount: isNewCycle ? effectiveDaily.cycleCount + 1 : effectiveDaily.cycleCount,
         lastClaimTimestamp: nowMs,
       };
 
@@ -1273,7 +1288,7 @@ export const SpiderGame: React.FC = () => {
     };
 
     if (multiplier === 2) {
-      const todayEntry = DAILY_REWARD_SCHEDULE[getNextClaimDay(dailyRewards) - 1] || DAILY_REWARD_SCHEDULE[0];
+      const todayEntry = getNextDailyEntry(dailyRewards);
       const bonusLabel = `+${(todayEntry.coins * 2).toLocaleString()} ${translations[currentLangRef.current].coins}`;
       const runSim = (onComplete: () => void) => {
         setAdModalState({ open: true, secondsLeft: 5, rewardLabel: bonusLabel });
@@ -4098,7 +4113,7 @@ export const SpiderGame: React.FC = () => {
 
       {/* Acrobatic Parkour Stunt & Trick Banner */}
       {trickBadge && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-20 pointer-events-none animate-bounce">
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[60] pointer-events-none animate-bounce">
           <div className="bg-[#070b16]/92 text-cyan-200 font-shinobi font-bold text-base sm:text-lg px-5 py-1.5 shinobi-bevel shadow-[0_0_25px_rgba(6,182,212,0.35)] border border-cyan-400/60 tracking-wider flex items-center gap-2 backdrop-blur-md">
             <Zap className="w-4 h-4 text-amber-300 animate-spin" />
             <span>{trickBadge}</span>
@@ -4325,7 +4340,9 @@ export const SpiderGame: React.FC = () => {
           highScore={Math.max(highScore, ninjaScore)}
           hasProgress={missionsCompleted > 0 || highScore > 0 || ninjaScore > 0}
           canClaimDaily={canClaimDailyToday(dailyRewards)}
-          streakDay={dailyRewards.streakDay}
+          streakDay={getEffectiveDailyRewards(dailyRewards).effective.streakDay}
+          nextDailyCoins={getNextDailyEntry(dailyRewards).coins}
+          adPending={adModalState.open}
           isMuted={isMuted}
           onToggleMute={() => {
             const next = !isMuted;
@@ -4336,6 +4353,7 @@ export const SpiderGame: React.FC = () => {
           onToggleMusicMuted={handleToggleMusicMuted}
           onStartPlay={handleStartFromTitle}
           onOpenDaily={openDailyModal}
+          onQuickClaimDaily2x={() => handleClaimDailyReward(2)}
           onOpenShop={() => openShopModal('armors')}
           onOpenSettings={() => setIsMenuOpen(true)}
         />
@@ -4352,7 +4370,7 @@ export const SpiderGame: React.FC = () => {
         coins={coins}
         level={playerLevel}
         highScore={Math.max(highScore, ninjaScore)}
-        dailyStreakDay={dailyRewards.streakDay}
+        dailyStreakDay={getEffectiveDailyRewards(dailyRewards).effective.streakDay}
         canClaimDaily={canClaimDailyToday(dailyRewards)}
         onOpenDaily={openDailyModal}
         onOpenShop={() => openShopModal('armors')}
