@@ -176,6 +176,15 @@ export interface Translations {
   weaponEquippedBanner: string;
   weaponBrokenBanner: string;
   bagNoWeaponsHint: string;
+  katanaName: string;
+  weaponShortKatana: string;
+  weaponShortBat: string;
+  weaponShortNinjato: string;
+  weaponShortRifle: string;
+  weaponShortKnuckle: string;
+  weaponCycleHint: string;
+  ctrlWeaponSwitch: string;
+  ctrlWeaponSwitchDesc: string;
   buy: string;
   equip: string;
   equipped: string;
@@ -415,10 +424,19 @@ export const translations: Record<Language, Translations> = {
     bagArmorFullHint: 'Броня уже 100/100',
     bagBeltFullHint: 'Пояс уже полон',
     bagSoldBanner: 'Продано',
-    bagQuickHint: '1-2: Применить · 3: Оружие · I: Сумочка',
+    bagQuickHint: '1-2: Применить · Tab / 3: Смена оружия · I: Сумочка',
     weaponEquippedBanner: 'В руках',
     weaponBrokenBanner: 'Трофейное оружие израсходовано!',
     bagNoWeaponsHint: 'В сумочке нет трофейного оружия',
+    katanaName: 'Катана клана',
+    weaponShortKatana: 'Катана',
+    weaponShortBat: 'Дубина',
+    weaponShortNinjato: 'Ниндзято',
+    weaponShortRifle: 'Автомат',
+    weaponShortKnuckle: 'Кастет',
+    weaponCycleHint: 'Tab / Колесо',
+    ctrlWeaponSwitch: 'Tab / Колесо',
+    ctrlWeaponSwitchDesc: 'Переключение между катаной и подобранным оружием',
     buy: 'Купить',
     equip: 'Надеть',
     equipped: 'Надето',
@@ -651,10 +669,19 @@ export const translations: Record<Language, Translations> = {
     bagArmorFullHint: 'Armor already 100/100',
     bagBeltFullHint: 'Belt already full',
     bagSoldBanner: 'Sold',
-    bagQuickHint: '1-2: Use · 3: Weapon · I: Bag',
+    bagQuickHint: '1-2: Use · Tab / 3: Switch Weapon · I: Bag',
     weaponEquippedBanner: 'Equipped',
     weaponBrokenBanner: 'Captured weapon depleted!',
     bagNoWeaponsHint: 'No captured weapons in Bag',
+    katanaName: 'Clan Katana',
+    weaponShortKatana: 'Katana',
+    weaponShortBat: 'Bat',
+    weaponShortNinjato: 'Ninjato',
+    weaponShortRifle: 'Rifle',
+    weaponShortKnuckle: 'Knuckles',
+    weaponCycleHint: 'Tab / Wheel',
+    ctrlWeaponSwitch: 'Tab / Wheel',
+    ctrlWeaponSwitchDesc: 'Cycle between Katana and captured enemy weapons',
     buy: 'Buy',
     equip: 'Equip',
     equipped: 'Equipped',
@@ -887,10 +914,19 @@ export const translations: Record<Language, Translations> = {
     bagArmorFullHint: '护甲已满 100/100',
     bagBeltFullHint: '腰带已满',
     bagSoldBanner: '已出售',
-    bagQuickHint: '1-2: 道具 · 3: 武器 · I: 忍具袋',
+    bagQuickHint: '1-2: 道具 · Tab / 3: 切换武器 · I: 忍具袋',
     weaponEquippedBanner: '已装备',
     weaponBrokenBanner: '缴获武器已耗尽！',
     bagNoWeaponsHint: '忍具袋中没有武器',
+    katanaName: '宗族武士刀',
+    weaponShortKatana: '刀',
+    weaponShortBat: '棒',
+    weaponShortNinjato: '忍刀',
+    weaponShortRifle: '步枪',
+    weaponShortKnuckle: '指虎',
+    weaponCycleHint: 'Tab / 滚轮',
+    ctrlWeaponSwitch: 'Tab / 鼠标滚轮',
+    ctrlWeaponSwitchDesc: '在武士刀与缴获武器之间快速切换',
     buy: '购买',
     equip: '装备',
     equipped: '已装备',

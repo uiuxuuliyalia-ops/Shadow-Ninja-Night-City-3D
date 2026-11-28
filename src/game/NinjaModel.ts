@@ -1088,8 +1088,9 @@ export class NinjaCharacter {
         ninjatoHandGroup.visible = false;
 
         // --- CAPTURED ENEMY TROPHY WEAPON 3: TACTICAL RIFLE ('rifle') ---
+        // Rotated +PI/2 on X so barrel (+Z local) extends straight out along arm (-Y) when arm is raised horizontally (-PI/2)
         rifleHandGroup = new THREE.Group();
-        rifleHandGroup.position.set(0, -0.05, 0.02);
+        rifleHandGroup.position.set(0, -0.04, 0.03);
         const rifleGunMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.3 });
         const rifleBody = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.13, 0.62), rifleGunMat);
         rifleBody.position.set(0, 0.04, 0.16);
@@ -1105,7 +1106,7 @@ export class NinjaCharacter {
         rifleMuzzleNode = new THREE.Object3D();
         rifleMuzzleNode.position.set(0, 0.07, 0.74);
         rifleHandGroup.add(rifleMuzzleNode);
-        rifleHandGroup.rotation.x = 0.12;
+        rifleHandGroup.rotation.x = Math.PI / 2;
         hand.add(rifleHandGroup);
         rifleHandGroup.visible = false;
 
@@ -3113,17 +3114,63 @@ export class NinjaCharacter {
       r.spineThorax.rotation.x = damp(r.spineThorax.rotation.x, 0.2, 30);
     }
 
-    // --- RIFLE SHOOT / AIM OVERRIDE ---
-    if (this.activeTrophyWeapon === 'rifle' && (this.rifleFireTimer > 0 || (isInCombat && state === 'GROUND'))) {
-      const recoil = this.rifleFireTimer > 0 ? Math.sin((this.rifleFireTimer / 0.24) * Math.PI) * 0.28 : 0;
-      r.rightClavicle.rotation.y = damp(r.rightClavicle.rotation.y, 0.14, 40);
-      r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -1.48 - recoil, 48);
-      r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, 0.08, 40);
-      r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.22 + recoil * 0.4, 48);
-      r.rightHand.rotation.x = damp(r.rightHand.rotation.x, -0.05, 45);
-      r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, -1.25 - recoil * 0.5, 45);
-      r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, -0.35, 45);
-      r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -0.58, 45);
+    // --- RIFLE HORIZONTAL EXTENDED-ARM VECTOR AIM OVERRIDE ---
+    if (
+      this.activeTrophyWeapon === 'rifle' &&
+      state === 'GROUND' &&
+      this.shurikenTimer <= 0 &&
+      this.bolaTimer <= 0 &&
+      this.finisherTimer <= 0 &&
+      this.dodgeTimer <= 0 &&
+      !isSliding &&
+      !isParrying
+    ) {
+      let aimPitch = 0;
+      let aimYaw = 0;
+      if (bioContext?.worldPos && bioContext?.facingAngle !== undefined && bioContext?.lookTargetWorld) {
+        const fAng = bioContext.facingAngle;
+        const shoulderX = bioContext.worldPos.x - Math.cos(fAng) * 0.28;
+        const shoulderY = bioContext.worldPos.y + 1.38;
+        const shoulderZ = bioContext.worldPos.z + Math.sin(fAng) * 0.28;
+        const dx = bioContext.lookTargetWorld.x - shoulderX;
+        const dy = bioContext.lookTargetWorld.y - shoulderY;
+        const dz = bioContext.lookTargetWorld.z - shoulderZ;
+        const localZ = dx * Math.sin(fAng) + dz * Math.cos(fAng);
+        const localX = dx * Math.cos(fAng) - dz * Math.sin(fAng);
+        const horizDist = Math.max(0.25, Math.hypot(localX, localZ));
+        aimPitch = THREE.MathUtils.clamp(Math.atan2(dy, horizDist), -1.1, 1.1);
+        aimYaw = THREE.MathUtils.clamp(Math.atan2(localX, Math.max(0.2, localZ)), -0.95, 0.95);
+      }
+
+      const recoil = this.rifleFireTimer > 0 ? Math.sin((this.rifleFireTimer / 0.24) * Math.PI) * 0.22 : 0;
+      const spinePitch = r.spineLumbar.rotation.x + r.spineThorax.rotation.x;
+      const torsoYaw = r.hips.rotation.y + r.spineLumbar.rotation.y + r.spineThorax.rotation.y;
+
+      r.rightClavicle.rotation.set(
+        damp(r.rightClavicle.rotation.x, 0, 48),
+        damp(r.rightClavicle.rotation.y, 0.04, 48),
+        damp(r.rightClavicle.rotation.z, 0, 48)
+      );
+      r.rightUpperArm.rotation.x = damp(
+        r.rightUpperArm.rotation.x,
+        -Math.PI / 2 - aimPitch - spinePitch - recoil,
+        55
+      );
+      r.rightUpperArm.rotation.y = damp(r.rightUpperArm.rotation.y, 0, 55);
+      r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, aimYaw - torsoYaw * 0.85, 55);
+      r.rightForearm.rotation.x = damp(r.rightForearm.rotation.x, -0.04 + recoil * 0.25, 55);
+      r.rightForearm.rotation.y = damp(r.rightForearm.rotation.y, 0, 55);
+      r.rightForearm.rotation.z = damp(r.rightForearm.rotation.z, 0, 55);
+      r.rightHand.rotation.set(
+        damp(r.rightHand.rotation.x, 0, 55),
+        damp(r.rightHand.rotation.y, 0, 55),
+        damp(r.rightHand.rotation.z, 0, 55)
+      );
+
+      // Left arm stays relaxed in balanced ready counter-posture
+      r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, 0.24, 34);
+      r.leftUpperArm.rotation.z = damp(r.leftUpperArm.rotation.z, 0.22, 34);
+      r.leftForearm.rotation.x = damp(r.leftForearm.rotation.x, -0.52, 34);
     }
 
     // --- WEAPON VISIBILITY & NEON RIBBON TRAIL UPDATE ---

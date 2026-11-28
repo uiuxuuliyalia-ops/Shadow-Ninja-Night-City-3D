@@ -19,6 +19,7 @@ import { GameLoadingScreen } from '../components/GameLoadingScreen';
 import { TitleStartOverlay } from '../components/TitleStartOverlay';
 import { DailyRewardsModal } from '../components/DailyRewardsModal';
 import { ShinobiCrest } from '../components/ShinobiCrest';
+import { WeaponWheelHud, WeaponSlotId } from '../components/WeaponWheelHud';
 import {
   DAILY_REWARD_SCHEDULE,
   canClaimDailyToday,
@@ -59,25 +60,14 @@ import {
   Zap,
   Volume2,
   VolumeX,
-  Music,
-  Eye,
-  RotateCcw,
-  Compass,
   Crosshair,
-  Sparkles,
-  Sliders,
   Menu,
   Target,
-  Award,
   Activity,
   Coins,
   Gem,
   Tv,
-  Trophy,
-  Shield,
-  Sword,
   Backpack,
-  Heart,
 } from 'lucide-react';
 
 export interface CityMission {
@@ -182,11 +172,11 @@ export const SpiderGame: React.FC = () => {
   const [health, setHealth] = useState(() => getMaxHealth(initialSave.skills));
   const [playerArmor, setPlayerArmor] = useState(0);
   const [activeWeapon, setActiveWeapon] = useState<{ type: EnemyWeaponType; charges: number; maxCharges: number } | null>(null);
-  const [webFluid, setWebFluid] = useState(() => getMaxGearStats(initialSave.skills).maxWebFluid);
+  const [partialWeapons, setPartialWeapons] = useState<Partial<Record<EnemyWeaponType, { charges: number; maxCharges: number }>>>({});
+  const [, setWebFluid] = useState(() => getMaxGearStats(initialSave.skills).maxWebFluid);
   const [combo, setCombo] = useState(0);
   const [comboRating, setComboRating] = useState('');
   const [speedKmh, setSpeedKmh] = useState(0);
-  const [altitudeM, setAltitudeM] = useState(0);
   const [spiderSenseActive, setSpiderSenseActive] = useState(false);
   const [isCombatHud, setIsCombatHud] = useState(false);
   const [, setIsSwinging] = useState(false);
@@ -196,12 +186,10 @@ export const SpiderGame: React.FC = () => {
   const [musicVolume, setMusicVolume] = useState<number>(() => initialSave.musicVolume);
   const [musicMuted, setMusicMuted] = useState<boolean>(() => initialSave.musicMuted);
   const [musicTheme, setMusicTheme] = useState<MusicTheme>('menu');
-  const [showControlsDock, setShowControlsDock] = useState(true);
   const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [cameraMode, setCameraMode] = useState<'dynamic' | 'cinematic'>('dynamic');
   const [missionComplete, setMissionComplete] = useState(false);
   const [trickBadge, setTrickBadge] = useState<string | null>(null);
-  const [nearestTargetM, setNearestTargetM] = useState<number | null>(null);
   const [stealthPromptVisible, setStealthPromptVisible] = useState(false);
   const trickTimeoutRef = useRef<number | null>(null);
   const radarCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -215,6 +203,8 @@ export const SpiderGame: React.FC = () => {
   const [bag, setBag] = useState<ShinobiBagInventory>(() => initialSave.bag ?? createDefaultBag());
   const beaconGroupRef = useRef<THREE.Group | null>(null);
   const spawnMissionRef = useRef<() => void>(() => {});
+  const currentMissionRef = useRef<CityMission | null>(null);
+  currentMissionRef.current = currentMission;
 
   const triggerTrickBanner = (text: string) => {
     setTrickBadge(text);
@@ -288,6 +278,8 @@ export const SpiderGame: React.FC = () => {
   const bagRef = useRef<ShinobiBagInventory>(bag);
   const playerArmorRef = useRef(0);
   const activeWeaponRef = useRef<{ type: EnemyWeaponType; charges: number; maxCharges: number } | null>(null);
+  const partialWeaponsRef = useRef<Partial<Record<EnemyWeaponType, { charges: number; maxCharges: number }>>>({});
+  const lastWheelSwitchRef = useRef<number>(0);
   const missionCompleteTimeoutRef = useRef<number | null>(null);
   healthRef.current = health;
   shurikensCountRef.current = shurikensCount;
@@ -824,18 +816,122 @@ export const SpiderGame: React.FC = () => {
       ? tr.bagRifleTitle
       : tr.bagKnuckleTitle;
 
-  const handleUnequipWeapon = useCallback(() => {
-    const cur = activeWeaponRef.current;
-    if (!cur) return;
-    if (cur.charges >= cur.maxCharges) {
-      const k = getWeaponBagKey(cur.type);
-      const nextBag = { ...bagRef.current, [k]: bagRef.current[k] + 1 };
+  const selectWeaponSlot = useCallback(
+    (slot: WeaponSlotId) => {
+      const tr = translations[currentLangRef.current];
+      const cur = activeWeaponRef.current;
+
+      if (slot === 'katana') {
+        if (!cur) return;
+        const nextBag = { ...bagRef.current };
+        const nextPartial = { ...partialWeaponsRef.current };
+        let bagChanged = false;
+        if (cur.charges > 0) {
+          if (cur.charges >= cur.maxCharges) {
+            const k = getWeaponBagKey(cur.type);
+            nextBag[k] = (nextBag[k] || 0) + 1;
+            bagChanged = true;
+          } else {
+            nextPartial[cur.type] = { charges: cur.charges, maxCharges: cur.maxCharges };
+          }
+        }
+        bagRef.current = nextBag;
+        partialWeaponsRef.current = nextPartial;
+        setBag(nextBag);
+        setPartialWeapons(nextPartial);
+        setSyncedActiveWeapon(null);
+        soundEngine.playDodgeWhoosh();
+        triggerTrickBanner(`⚔️ ${tr.katanaName}`);
+        if (bagChanged) {
+          saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
+        }
+        return;
+      }
+
+      if (cur?.type === slot) return;
+
+      const bagKey = getWeaponBagKey(slot);
+      const nextBag = { ...bagRef.current };
+      const nextPartial = { ...partialWeaponsRef.current };
+      const savedPartial = nextPartial[slot];
+      const hasPartial = Boolean(savedPartial && savedPartial.charges > 0);
+      const hasInBag = (nextBag[bagKey] || 0) > 0;
+
+      if (!hasPartial && !hasInBag) return;
+
+      let bagChanged = false;
+      if (cur && cur.charges > 0) {
+        if (cur.charges >= cur.maxCharges) {
+          const prevKey = getWeaponBagKey(cur.type);
+          nextBag[prevKey] = (nextBag[prevKey] || 0) + 1;
+          bagChanged = true;
+        } else {
+          nextPartial[cur.type] = { charges: cur.charges, maxCharges: cur.maxCharges };
+        }
+      }
+
+      let nextEquipped: { type: EnemyWeaponType; charges: number; maxCharges: number };
+      if (hasPartial && savedPartial) {
+        nextEquipped = { type: slot, charges: savedPartial.charges, maxCharges: savedPartial.maxCharges };
+        delete nextPartial[slot];
+      } else {
+        const maxCharges = BAG_ITEM_CONFIG[bagKey].charges;
+        nextBag[bagKey] = Math.max(0, (nextBag[bagKey] || 0) - 1);
+        bagChanged = true;
+        nextEquipped = { type: slot, charges: maxCharges, maxCharges };
+      }
+
       bagRef.current = nextBag;
+      partialWeaponsRef.current = nextPartial;
       setBag(nextBag);
-      saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
-    }
-    setSyncedActiveWeapon(null);
-  }, [setSyncedActiveWeapon]);
+      setPartialWeapons(nextPartial);
+      setSyncedActiveWeapon(nextEquipped);
+      soundEngine.playPurchaseSuccess();
+      triggerTrickBanner(`⚔️ ${tr.weaponEquippedBanner}: ${getWeaponTitle(slot, tr)} (${nextEquipped.charges}/${nextEquipped.maxCharges})`);
+      if (bagChanged) {
+        saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
+      }
+    },
+    [setSyncedActiveWeapon]
+  );
+  const selectWeaponSlotRef = useRef(selectWeaponSlot);
+  selectWeaponSlotRef.current = selectWeaponSlot;
+
+  const cycleWeapon = useCallback(
+    (direction: 1 | -1 = 1, showEmptyHint = true) => {
+      const tr = translations[currentLangRef.current];
+      const slotOrder: WeaponSlotId[] = ['katana', 'bat', 'ninjato', 'rifle', 'knuckle'];
+      const curBag = bagRef.current;
+      const curPartial = partialWeaponsRef.current;
+      const curActive = activeWeaponRef.current;
+
+      const available = slotOrder.filter((id) => {
+        if (id === 'katana') return true;
+        if (curActive?.type === id) return true;
+        if ((curPartial[id]?.charges ?? 0) > 0) return true;
+        return (curBag[getWeaponBagKey(id)] || 0) > 0;
+      });
+
+      if (available.length <= 1) {
+        if (showEmptyHint) {
+          triggerTrickBanner(tr.bagNoWeaponsHint);
+        }
+        return;
+      }
+
+      const currentId: WeaponSlotId = curActive?.type ?? 'katana';
+      const idx = Math.max(0, available.indexOf(currentId));
+      const nextIdx = (idx + direction + available.length) % available.length;
+      selectWeaponSlot(available[nextIdx]);
+    },
+    [selectWeaponSlot]
+  );
+  const cycleWeaponRef = useRef(cycleWeapon);
+  cycleWeaponRef.current = cycleWeapon;
+
+  const handleUnequipWeapon = useCallback(() => {
+    selectWeaponSlot('katana');
+  }, [selectWeaponSlot]);
 
   const handleUseBagItem = useCallback(
     (item: BagItemKey) => {
@@ -852,21 +948,7 @@ export const SpiderGame: React.FC = () => {
             : item === 'rifles'
             ? 'rifle'
             : 'knuckle';
-        const maxCharges = BAG_ITEM_CONFIG[item].charges;
-        const nextBag = { ...currentBag, [item]: currentBag[item] - 1 };
-
-        const prev = activeWeaponRef.current;
-        if (prev && prev.charges >= prev.maxCharges) {
-          const prevKey = getWeaponBagKey(prev.type);
-          nextBag[prevKey] = (nextBag[prevKey] || 0) + 1;
-        }
-
-        bagRef.current = nextBag;
-        setBag(nextBag);
-        setSyncedActiveWeapon({ type: weaponType, charges: maxCharges, maxCharges });
-        soundEngine.playPurchaseSuccess();
-        triggerTrickBanner(`⚔️ ${tr.weaponEquippedBanner}: ${getWeaponTitle(weaponType, tr)}`);
-        saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
+        selectWeaponSlot(weaponType);
         return;
       }
 
@@ -949,25 +1031,8 @@ export const SpiderGame: React.FC = () => {
   handleUseBagItemRef.current = handleUseBagItem;
 
   const handleQuickEquipWeapon = useCallback(() => {
-    const tr = translations[currentLangRef.current];
-    const order: ('rifles' | 'ninjatos' | 'knuckles' | 'bats')[] = ['rifles', 'ninjatos', 'knuckles', 'bats'];
-    const currentBag = bagRef.current;
-    const available = order.filter((k) => currentBag[k] > 0);
-
-    if (available.length === 0) {
-      if (activeWeaponRef.current) {
-        handleUnequipWeapon();
-      } else {
-        triggerTrickBanner(tr.bagNoWeaponsHint);
-      }
-      return;
-    }
-
-    const curKey = activeWeaponRef.current ? getWeaponBagKey(activeWeaponRef.current.type) : null;
-    const curIdx = curKey ? available.indexOf(curKey) : -1;
-    const nextKey = curIdx >= 0 ? available[(curIdx + 1) % available.length] : available[0];
-    handleUseBagItemRef.current(nextKey);
-  }, [handleUnequipWeapon]);
+    cycleWeapon(1, true);
+  }, [cycleWeapon]);
   const handleQuickEquipWeaponRef = useRef(handleQuickEquipWeapon);
   handleQuickEquipWeaponRef.current = handleQuickEquipWeapon;
 
@@ -1264,6 +1329,8 @@ export const SpiderGame: React.FC = () => {
     setHealth(getMaxHealth(fresh.skills));
     playerArmorRef.current = 0;
     setPlayerArmor(0);
+    partialWeaponsRef.current = {};
+    setPartialWeapons({});
     setSyncedActiveWeapon(null);
     setWebFluid(getMaxGearStats(fresh.skills).maxWebFluid);
     webFluidRef.current = getMaxGearStats(fresh.skills).maxWebFluid;
@@ -1766,6 +1833,11 @@ export const SpiderGame: React.FC = () => {
     physics.onLanding = (impactSpeed, type) => {
       spawnLandingBurst(physics.position, impactSpeed, type === 'heavy' || type === 'roll');
       spiderman.notifyLandingImpact(impactSpeed);
+      city.notifyPedestrianThreat(
+        physics.position,
+        impactSpeed >= 10 || type === 'heavy' || type === 'roll' ? 20 : 11,
+        3.8
+      );
       _bioLandingImpulsedThisFrame = true;
     };
     physics.onSlideStart = (pos) => {
@@ -2058,6 +2130,11 @@ export const SpiderGame: React.FC = () => {
       }
       if (isPausedRef.current) return;
       if (e.code === 'Space') e.preventDefault();
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        cycleWeaponRef.current(1, true);
+        return;
+      }
 
       switch (e.code) {
         case 'KeyW':
@@ -2242,6 +2319,7 @@ export const SpiderGame: React.FC = () => {
               -Math.cos(camAngleRef.current.yaw)
             ).normalize();
             enemies.shootShurikens(wristPos, shootDir);
+            city.notifyPedestrianThreat(physics.position, 14, 3.2);
             triggerTrickBanner(isAir ? '🗡️ AIR BACKFLIP SHURIKEN FAN!' : '🗡️ LOW WHIP SHURIKEN VOLLEY!');
             combatTimerRef.current = 4.0;
           }
@@ -2258,6 +2336,7 @@ export const SpiderGame: React.FC = () => {
               -Math.cos(camAngleRef.current.yaw)
             ).normalize();
             enemies.throwSmokeBomb(physics.position, shootDir);
+            city.notifyPedestrianThreat(physics.position, 18, 4.0);
             spiderman.triggerWebPellet();
             triggerTrickBanner('🌫️ SMOKE-SCREEN! BLINDED!');
             combatTimerRef.current = 4.0;
@@ -2312,9 +2391,6 @@ export const SpiderGame: React.FC = () => {
             soundEngine.setMuted(!m);
             return !m;
           });
-          break;
-        case 'KeyH':
-          setShowControlsDock((v) => !v);
           break;
       }
     };
@@ -2425,7 +2501,7 @@ export const SpiderGame: React.FC = () => {
         -Math.cos(camAngleRef.current.yaw)
       );
 
-      // TROPHY RIFLE: Fire instant high-velocity tracer round toward crosshair/target!
+      // TROPHY RIFLE: Fire instant high-velocity tracer round toward visible enemy or crosshair!
       if (equipped?.type === 'rifle') {
         const camForward = new THREE.Vector3(
           -Math.sin(camAngleRef.current.yaw) * Math.cos(camAngleRef.current.pitch),
@@ -2433,21 +2509,28 @@ export const SpiderGame: React.FC = () => {
           -Math.cos(camAngleRef.current.yaw) * Math.cos(camAngleRef.current.pitch)
         ).normalize();
 
-        physics.facingAngle = aimAngle;
-        spiderman.mesh.rotation.y = aimAngle;
+        const aimTarget = enemies.findTargetEnemy(physics.position, camForward, 58, 0.25);
+        const targetWorld = aimTarget
+          ? aimTarget.position.clone().add(new THREE.Vector3(0, 1.15, 0))
+          : physics.position.clone().add(new THREE.Vector3(0, 1.38, 0)).addScaledVector(camForward, 42);
+
+        const targetFacingYaw = aimTarget
+          ? Math.atan2(targetWorld.x - physics.position.x, targetWorld.z - physics.position.z)
+          : aimAngle;
+
+        physics.facingAngle = targetFacingYaw;
+        spiderman.mesh.rotation.y = targetFacingYaw;
         spiderman.mesh.updateMatrixWorld(true);
 
         const muzzlePos = new THREE.Vector3();
         spiderman.getRifleMuzzlePosition(muzzlePos);
 
-        const aimTarget = enemies.findTargetEnemy(physics.position, camForward, 58, 0.78);
-        const shootDir = aimTarget
-          ? aimTarget.position.clone().add(new THREE.Vector3(0, 1.05, 0)).sub(muzzlePos).normalize()
-          : camForward;
+        const shootDir = targetWorld.sub(muzzlePos).normalize();
 
         enemies.shootPlayerBullet(muzzlePos, shootDir, (defeated) => {
           registerHit(1, defeated);
         });
+        city.notifyPedestrianThreat(physics.position, 24, 4.4);
         spiderman.triggerRifleShot();
         triggerCameraShake(0.08, 0.06);
         combatTimerRef.current = 4.0;
@@ -2711,6 +2794,7 @@ export const SpiderGame: React.FC = () => {
             -Math.cos(camAngleRef.current.yaw)
           ).normalize();
           const { trappedCount } = enemies.shootWebCocoonNet(wristPos, blastDir);
+          city.notifyPedestrianThreat(physics.position, 14, 3.2);
           registerHit(trappedCount, 0);
         }
       }
@@ -2740,12 +2824,23 @@ export const SpiderGame: React.FC = () => {
       inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, webSwing: false, crouch: false, isInCombat: false, isAttacking: false };
     };
 
+    const onWheel = (e: WheelEvent) => {
+      if (isPausedRef.current || screenModeRef.current !== 'playing') return;
+      if (isMenuOpenRef.current || isShopOpenRef.current || isDailyOpenRef.current) return;
+      if (Math.abs(e.deltaY) < 4) return;
+      const now = performance.now();
+      if (now - lastWheelSwitchRef.current < 90) return;
+      lastWheelSwitchRef.current = now;
+      cycleWeaponRef.current(e.deltaY > 0 ? 1 : -1, false);
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('contextmenu', onContextMenu);
+    window.addEventListener('wheel', onWheel, { passive: true });
     document.addEventListener('pointerlockchange', onPointerLockChange);
     window.addEventListener('blur', onBlur);
 
@@ -3020,11 +3115,15 @@ export const SpiderGame: React.FC = () => {
         inputRef.current.isInCombat = isInCombat;
         inputRef.current.isAttacking = isAttacking;
         physics.update(dt, inputRef.current, camAngleRef.current.yaw, city);
+        if (_bioPrevState === 'GROUND' && physics.state !== 'GROUND' && physics.position.y < 6) {
+          city.notifyPedestrianThreat(physics.position, 9, 2.8);
+        }
         if (!_bioLandingImpulsedThisFrame && _bioPrevState !== 'GROUND' && physics.state === 'GROUND' && _bioPrevVelY < -2.2) {
           spiderman.notifyLandingImpact(Math.abs(_bioPrevVelY));
+          city.notifyPedestrianThreat(physics.position, Math.abs(_bioPrevVelY) >= 10 ? 18 : 11, 3.4);
         }
         _bioLandingImpulsedThisFrame = false;
-        city.update(dt);
+        city.update(dt, physics.position, Math.hypot(physics.velocity.x, physics.velocity.z));
         const pickedWorldCoins = city.updateCoins(dt, physics.position);
         if (pickedWorldCoins > 0) {
           collectWorldCoinsRef.current(pickedWorldCoins);
@@ -3041,13 +3140,36 @@ export const SpiderGame: React.FC = () => {
         triggerTrickBanner('🌪️ SHADOW FLIP +50');
       }
 
+      // Continuous rifle target tracking & facing alignment on rooftops/ground
+      let rifleAimEnemy: any = null;
+      if (activeWeaponRef.current?.type === 'rifle') {
+        _bioLookDir
+          .set(
+            -Math.sin(camAngleRef.current.yaw) * Math.cos(camAngleRef.current.pitch),
+            -Math.sin(camAngleRef.current.pitch),
+            -Math.cos(camAngleRef.current.yaw) * Math.cos(camAngleRef.current.pitch)
+          )
+          .normalize();
+        rifleAimEnemy = enemies.findTargetEnemy(physics.position, _bioLookDir, 58, 0.25);
+
+        if (physics.state === 'GROUND' && !physics.isDodging && !physics.isSliding && !inputRef.current.sprint) {
+          const desiredYaw = rifleAimEnemy
+            ? Math.atan2(rifleAimEnemy.position.x - physics.position.x, rifleAimEnemy.position.z - physics.position.z)
+            : Math.atan2(-Math.sin(camAngleRef.current.yaw), -Math.cos(camAngleRef.current.yaw));
+          let aimDiff = desiredYaw - physics.facingAngle;
+          while (aimDiff < -Math.PI) aimDiff += Math.PI * 2;
+          while (aimDiff > Math.PI) aimDiff -= Math.PI * 2;
+          physics.facingAngle += aimDiff * Math.min(1, dt * 16);
+        }
+      }
+
       spiderman.mesh.position.copy(physics.position);
 
-      // Smooth shortest-path angular rotation (locked crisply on enemy during strikes)
+      // Smooth shortest-path angular rotation (locked crisply on enemy during strikes/aiming)
       let diff = physics.facingAngle - spiderman.mesh.rotation.y;
       while (diff < -Math.PI) diff += Math.PI * 2;
       while (diff > Math.PI) diff -= Math.PI * 2;
-      spiderman.mesh.rotation.y += diff * Math.min(1, dt * (isAttacking ? 34 : 18));
+      spiderman.mesh.rotation.y += diff * Math.min(1, dt * (isAttacking || activeWeaponRef.current?.type === 'rifle' ? 34 : 18));
 
       // Dynamic body pitch (athletic lean into wall run, swan dive, or acrobatic tumble)
       let targetPitch = 0;
@@ -3116,7 +3238,17 @@ export const SpiderGame: React.FC = () => {
         _bioCtx.rightFootGroundOffset = 0;
       }
 
-      if (nearestActiveEnemy && nearestActiveEnemy.position.distanceTo(physics.position) < 14) {
+      if (activeWeaponRef.current?.type === 'rifle') {
+        if (rifleAimEnemy) {
+          _bioLookTarget.copy(rifleAimEnemy.position);
+          _bioLookTarget.y += 1.15;
+          _bioCtx.lookTargetWorld = _bioLookTarget;
+        } else {
+          _bioLookTarget.copy(physics.position).addScaledVector(_bioLookDir, 36);
+          _bioLookTarget.y += 1.38;
+          _bioCtx.lookTargetWorld = _bioLookTarget;
+        }
+      } else if (nearestActiveEnemy && nearestActiveEnemy.position.distanceTo(physics.position) < 14) {
         _bioLookTarget.copy(nearestActiveEnemy.position);
         _bioLookTarget.y += 1.45;
         _bioCtx.lookTargetWorld = _bioLookTarget;
@@ -3171,8 +3303,9 @@ export const SpiderGame: React.FC = () => {
         groundPulseRing.rotation.z += dt * 1.1;
         beamMat.opacity = 0.35 + Math.sin(clock.getElapsedTime() * 3.5) * 0.15;
       }
-      if (currentMission) {
-        setMissionDistance(Math.round(physics.position.distanceTo(currentMission.targetPos)));
+      const activeMission = currentMissionRef.current;
+      if (activeMission) {
+        setMissionDistance(Math.round(physics.position.distanceTo(activeMission.targetPos)));
       }
 
       // VOLUMETRIC BRAIDED STEEL WIRE & SHINOBI KAGINAWA / KUNAI ANCHORS
@@ -3558,7 +3691,6 @@ export const SpiderGame: React.FC = () => {
       }
 
       setSpeedKmh(Math.round(totalSpeed * 3.6));
-      setAltitudeM(Math.round(physics.position.y));
       setIsSwinging(physics.state === 'SWINGING');
       setIsWallRunning(physics.state === 'WALL_RUN');
 
@@ -3579,7 +3711,7 @@ export const SpiderGame: React.FC = () => {
         });
       }
 
-      // --- DYNAMIC ROTATING RADAR RENDERING (CAMERA-RELATIVE COORDS & LIVE DISTANCE) ---
+      // --- PROTOTYPE-STYLE CIRCULAR STREET & BLOCK MINIMAP ---
       if (radarCanvasRef.current) {
         const cvs = radarCanvasRef.current;
         const ctx = cvs.getContext('2d');
@@ -3588,72 +3720,115 @@ export const SpiderGame: React.FC = () => {
           const h = cvs.height;
           const cx = w / 2;
           const cy = h / 2;
-          const R = cx - 6;
-          const maxRadarRange = 140; // 140 meters detection sphere
+          const R = cx - 14;
+          const maxRadarRange = 145;
+          const scale = (R - 4) / maxRadarRange;
 
           ctx.clearRect(0, 0, w, h);
 
-          // Circular clip
+          const camYaw = camAngleRef.current.yaw;
+          const cosY = Math.cos(camYaw);
+          const sinY = Math.sin(camYaw);
+          const px = physics.position.x;
+          const pz = physics.position.z;
+          const py = physics.position.y;
+
+          const worldToRadar = (wx: number, wz: number): [number, number] => {
+            const dx = wx - px;
+            const dz = wz - pz;
+            return [cx + (dx * cosY - dz * sinY) * scale, cy + (dx * sinY + dz * cosY) * scale];
+          };
+
+          // Circular map clip
           ctx.save();
           ctx.beginPath();
           ctx.arc(cx, cy, R, 0, Math.PI * 2);
           ctx.clip();
 
-          // Dark radar grid background
-          const bgGrad = ctx.createRadialGradient(cx, cy, 6, cx, cy, R);
-          bgGrad.addColorStop(0, '#091528');
-          bgGrad.addColorStop(0.85, '#030712');
-          bgGrad.addColorStop(1, '#020617');
-          ctx.fillStyle = bgGrad;
+          // Dark asphalt street base
+          ctx.fillStyle = '#0f141d';
           ctx.fillRect(0, 0, w, h);
 
-          // Range rings (35m, 70m, 105m, 140m)
-          ctx.lineWidth = 1;
-          for (const distM of [35, 70, 105, 140]) {
-            const ringR = (distM / maxRadarRange) * (R - 2);
+          // Draw Boulevard median stripes along road centerlines
+          ctx.strokeStyle = 'rgba(203, 213, 225, 0.25)';
+          ctx.lineWidth = 1.6;
+          for (const rx of city.roadLinesX) {
+            if (!rx.hasMedian) continue;
+            const [sx, sy] = worldToRadar(rx.coord, -210);
+            const [ex, ey] = worldToRadar(rx.coord, 210);
             ctx.beginPath();
-            ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
-            ctx.strokeStyle = distM === 140 ? 'rgba(56, 189, 248, 0.45)' : 'rgba(56, 189, 248, 0.16)';
-            ctx.setLineDash(distM === 140 ? [] : [2, 4]);
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(ex, ey);
             ctx.stroke();
-            ctx.setLineDash([]);
+          }
+          for (const rz of city.roadLinesZ) {
+            if (!rz.hasMedian) continue;
+            const [sx, sy] = worldToRadar(-210, rz.coord);
+            const [ex, ey] = worldToRadar(210, rz.coord);
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
           }
 
-          // Crosshairs
-          ctx.beginPath();
-          ctx.moveTo(cx, cy - R);
-          ctx.lineTo(cx, cy + R);
-          ctx.moveTo(cx - R, cy);
-          ctx.lineTo(cx + R, cy);
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
-          ctx.stroke();
+          // Draw city blocks (urban concrete, autumn parks, plaza) so streets & avenues carve cleanly
+          for (const blk of city.cityBlocks) {
+            const [x0, y0] = worldToRadar(blk.minX, blk.minZ);
+            const [x1, y1] = worldToRadar(blk.maxX, blk.minZ);
+            const [x2, y2] = worldToRadar(blk.maxX, blk.maxZ);
+            const [x3, y3] = worldToRadar(blk.minX, blk.maxZ);
 
-          // Forward Camera Vision Cone (translucent sector pointing forward/UP)
-          ctx.beginPath();
-          ctx.moveTo(cx, cy);
-          ctx.arc(cx, cy, R, -Math.PI / 2 - 0.42, -Math.PI / 2 + 0.42);
-          ctx.closePath();
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
-          ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.lineTo(x3, y3);
+            ctx.closePath();
 
-          // Rotating radar sweep line
-          const sweepAngle = ((clock.getElapsedTime() * 2.8) % (Math.PI * 2)) - Math.PI / 2;
-          ctx.beginPath();
-          ctx.moveTo(cx, cy);
-          ctx.lineTo(cx + Math.cos(sweepAngle) * R, cy + Math.sin(sweepAngle) * R);
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.40)';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
+            if (blk.kind === 'park') {
+              ctx.fillStyle = '#4e5b32';
+              ctx.strokeStyle = '#7e8f53';
+            } else if (blk.kind === 'plaza') {
+              ctx.fillStyle = '#3f495a';
+              ctx.strokeStyle = '#94a3b8';
+            } else {
+              ctx.fillStyle = '#333a46';
+              ctx.strokeStyle = '#64748b';
+            }
+            ctx.lineWidth = 1.2;
+            ctx.fill();
+            ctx.stroke();
+          }
 
-          // Camera yaw for orientation transform
-          const camYaw = camAngleRef.current.yaw;
-          const px = physics.position.x;
-          const pz = physics.position.z;
-          const py = physics.position.y;
+          // Active mission beacon marker (clamped to minimap rim when distant)
+          const mapMission = currentMissionRef.current;
+          if (mapMission) {
+            const mdx = mapMission.targetPos.x - px;
+            const mdz = mapMission.targetPos.z - pz;
+            const mDist = Math.hypot(mdx, mdz);
+            const mRelX = mdx * cosY - mdz * sinY;
+            const mRelFwd = -mdx * sinY - mdz * cosY;
+            let mx = cx + mRelX * scale;
+            let my = cy - mRelFwd * scale;
+            if (mDist > maxRadarRange) {
+              const ang = Math.atan2(-mRelFwd, mRelX);
+              mx = cx + Math.cos(ang) * (R - 9);
+              my = cy + Math.sin(ang) * (R - 9);
+            }
+            ctx.fillStyle = '#38bdf8';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(mx, my - 6.5);
+            ctx.lineTo(mx + 5.5, my);
+            ctx.lineTo(mx, my + 6.5);
+            ctx.lineTo(mx - 5.5, my);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
 
-          let nearestDist = Infinity;
-
-          // Render live bandit blips
+          // Live enemy blips + height carets
           for (const b of enemies.bandits) {
             if (b.state === 'KNOCKED_OUT' || b.state === 'DISSOLVING') continue;
 
@@ -3662,22 +3837,14 @@ export const SpiderGame: React.FC = () => {
             const dist = Math.hypot(dx, dz);
             const dy = b.position.y - py;
 
-            if (dist < nearestDist) nearestDist = dist;
+            const relX = dx * cosY - dz * sinY;
+            const relForward = -dx * sinY - dz * cosY;
 
-            // Transform into camera view space:
-            // Camera forward in world: (-sin(camYaw), -cos(camYaw))
-            // Camera right in world: (cos(camYaw), -sin(camYaw))
-            const relX = dx * Math.cos(camYaw) - dz * Math.sin(camYaw);
-            const relForward = -dx * Math.sin(camYaw) - dz * Math.cos(camYaw);
-
-            // Scale to radar canvas coordinates
             const maxClamp = R - 8;
-            const scale = (R - 10) / maxRadarRange;
             let bx = cx + relX * scale;
             let by = cy - relForward * scale;
 
-            const isClamped = dist > maxRadarRange;
-            if (isClamped) {
+            if (dist > maxRadarRange) {
               const ang = Math.atan2(-relForward, relX);
               bx = cx + Math.cos(ang) * maxClamp;
               by = cy + Math.sin(ang) * maxClamp;
@@ -3686,79 +3853,84 @@ export const SpiderGame: React.FC = () => {
             const isWebbed = b.state === 'WEB_WRAPPED';
             const isAlert = b.state === 'CHASE' || b.state === 'ATTACK_PREP' || b.state === 'ATTACK';
 
-            // Draw Blip
             if (isWebbed) {
               ctx.fillStyle = '#38bdf8';
               ctx.beginPath();
-              ctx.arc(bx, by, 3.5, 0, Math.PI * 2);
-              ctx.fill();
-            } else if (isAlert) {
-              const pulse = Math.sin(clock.getElapsedTime() * 12) * 1.5;
-              ctx.fillStyle = '#ef4444';
-              ctx.beginPath();
-              ctx.arc(bx, by, 4.5 + pulse, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.strokeStyle = '#fca5a5';
-              ctx.lineWidth = 1.2;
-              ctx.stroke();
-            } else {
-              ctx.fillStyle = '#ef4444';
-              ctx.beginPath();
               ctx.arc(bx, by, 3.8, 0, Math.PI * 2);
               ctx.fill();
-              ctx.strokeStyle = '#991b1b';
-              ctx.lineWidth = 1;
+            } else {
+              const pulse = isAlert ? Math.sin(clock.getElapsedTime() * 11) * 1.1 : 0;
+              ctx.fillStyle = '#ef4444';
+              ctx.beginPath();
+              ctx.arc(bx, by, 4.2 + pulse, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = '#fee2e2';
+              ctx.lineWidth = 1.1;
               ctx.stroke();
             }
 
-            // Elevation Indicator (▲ on roof, ▼ on street)
             if (dy > 4.5) {
-              ctx.fillStyle = '#fca5a5';
+              ctx.fillStyle = '#fecaca';
               ctx.beginPath();
-              ctx.moveTo(bx, by - 6.5);
-              ctx.lineTo(bx - 3.5, by - 3);
-              ctx.lineTo(bx + 3.5, by - 3);
+              ctx.moveTo(bx, by - 7.5);
+              ctx.lineTo(bx - 3.5, by - 3.8);
+              ctx.lineTo(bx + 3.5, by - 3.8);
               ctx.closePath();
               ctx.fill();
             } else if (dy < -4.5) {
-              ctx.fillStyle = '#fca5a5';
+              ctx.fillStyle = '#fecaca';
               ctx.beginPath();
-              ctx.moveTo(bx, by + 6.5);
-              ctx.lineTo(bx - 3.5, by + 3);
-              ctx.lineTo(bx + 3.5, by + 3);
+              ctx.moveTo(bx, by + 7.5);
+              ctx.lineTo(bx - 3.5, by + 3.8);
+              ctx.lineTo(bx + 3.5, by + 3.8);
               ctx.closePath();
               ctx.fill();
             }
           }
 
-          // Center Spider-Man Chevron (Pointing UP towards camera look direction)
-          ctx.fillStyle = '#38bdf8';
-          ctx.strokeStyle = '#ffffff';
+          // Center Player Chevron (pointing forward/up)
+          ctx.fillStyle = '#f8fafc';
+          ctx.strokeStyle = '#dc2626';
           ctx.lineWidth = 1.8;
           ctx.beginPath();
-          ctx.moveTo(cx, cy - 7);
-          ctx.lineTo(cx - 5.5, cy + 5);
+          ctx.moveTo(cx, cy - 8);
+          ctx.lineTo(cx - 5.5, cy + 5.5);
           ctx.lineTo(cx, cy + 2);
-          ctx.lineTo(cx + 5.5, cy + 5);
+          ctx.lineTo(cx + 5.5, cy + 5.5);
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
 
           ctx.restore();
 
-          // Outer glowing radar bezel ring
+          // Prototype Double Bezel (Inner crisp white/steel + outer crimson rim)
           ctx.beginPath();
           ctx.arc(cx, cy, R, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
-          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.lineWidth = 2.4;
           ctx.stroke();
 
-          // Update nearest target distance readout
-          if (nearestDist !== Infinity) {
-            setNearestTargetM(Math.round(nearestDist));
-          } else {
-            setNearestTargetM(null);
-          }
+          ctx.beginPath();
+          ctx.arc(cx, cy, R + 3.5, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(220, 38, 38, 0.88)';
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+
+          // Rotating North ('N') Indicator on outer rim
+          const nx = cx + sinY * (R + 2);
+          const ny = cy - cosY * (R + 2);
+          ctx.fillStyle = '#090d14';
+          ctx.beginPath();
+          ctx.arc(nx, ny, 8.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 10px monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('N', nx, ny + 0.5);
         }
       }
 
@@ -3788,6 +3960,7 @@ export const SpiderGame: React.FC = () => {
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('contextmenu', onContextMenu);
+      window.removeEventListener('wheel', onWheel);
       document.removeEventListener('pointerlockchange', onPointerLockChange);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', onResize);
@@ -3855,25 +4028,6 @@ export const SpiderGame: React.FC = () => {
     }
   };
 
-  const getLocalizedState = () => {
-    switch (physicsRef.current?.state) {
-      case 'AIR':
-        return t.stateAir;
-      case 'SWINGING':
-        return t.stateSwing;
-      case 'WALL_RUN':
-        return t.stateWall;
-      case 'WALL_STICK':
-        return t.stateWallStick;
-      case 'ZIP_TO_WALL':
-        return t.stateZip;
-      case 'VAULTING':
-        return t.stateVault;
-      default:
-        return t.stateGround;
-    }
-  };
-
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
@@ -3907,7 +4061,7 @@ export const SpiderGame: React.FC = () => {
 
       {/* F1 Performance & Physics Telemetry Overlay */}
       {showTelemetry && (
-        <div className="absolute bottom-24 left-3 z-30 pointer-events-none bg-[#070b16]/92 backdrop-blur-xl border border-cyan-500/35 shinobi-bevel-sm px-3 py-2 text-[11px] font-mono text-slate-200 shadow-2xl min-w-[235px]">
+        <div className="absolute top-4 right-4 z-30 pointer-events-none bg-[#070b16]/94 border border-cyan-500/35 shinobi-bevel-sm px-3 py-2 text-[11px] font-mono text-slate-200 shadow-2xl min-w-[235px]">
           <div className="flex items-center justify-between border-b border-white/10 pb-1 mb-1.5">
             <span className="flex items-center gap-1.5 text-cyan-400 font-bold tracking-wider">
               <Activity className="w-3.5 h-3.5" />
@@ -3971,380 +4125,56 @@ export const SpiderGame: React.FC = () => {
         </div>
       )}
 
-      {/* TOP-LEFT: CYBER-SHINOBI HERO BADGE */}
+      {/* TOP-LEFT: CLEAN PROTOTYPE-STYLE HEALTH BAR + CREST */}
       {screenMode === 'playing' && (
-      <div className="absolute top-3 left-3 z-20 flex flex-col gap-1.5 pointer-events-auto">
-        <div className="flex items-center gap-2.5 bg-[#070b16]/85 backdrop-blur-2xl border border-cyan-500/25 shinobi-bevel-sm px-3 py-2 shadow-2xl text-white min-w-[235px]">
-          <ShinobiCrest size="sm" />
-
-          <div className="flex-1 flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-shinobi font-bold tracking-wide text-cyan-300 text-xs sm:text-sm whitespace-nowrap">
-                {currentSuit === 'shadow'
-                  ? 'SHADOW'
-                  : currentSuit === 'ronin'
-                  ? 'RONIN'
-                  : currentSuit === 'ghost'
-                  ? 'GHOST'
-                  : currentSuit === 'oni'
-                  ? 'ONI DEMON'
-                  : 'NEON'}
-              </span>
-              <span className="font-mono text-[10px] font-bold text-amber-300 tabular-nums whitespace-nowrap shrink-0">
-                LV.{playerLevel}
-              </span>
-              <span className="font-mono text-[11px] text-slate-300 tabular-nums whitespace-nowrap shrink-0">
-                {health}/{maxHealth}
-              </span>
+        <div className="absolute top-4 left-4 z-20 flex flex-col gap-1.5 pointer-events-none">
+          <div className="flex items-center gap-2">
+            <div className="relative flex items-center justify-center p-1 rounded-full bg-[#090d14]/90 border border-slate-300/60 shadow-lg">
+              <ShinobiCrest size="sm" />
             </div>
 
-            <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-200 ${
-                  health / maxHealth > 0.5
-                    ? 'bg-emerald-400'
-                    : health / maxHealth > 0.2
-                    ? 'bg-amber-400'
-                    : 'bg-red-500'
-                }`}
-                style={{ width: `${Math.min(100, Math.max(0, Math.round((health / maxHealth) * 100)))}%` }}
-              />
-            </div>
+            <div className="flex flex-col gap-1">
+              <div className="relative w-48 sm:w-56 h-3.5 bg-[#090d14]/90 border border-slate-300/65 shadow-lg overflow-hidden -skew-x-12">
+                <div
+                  className="h-full bg-gradient-to-r from-red-800 via-red-600 to-rose-500 transition-all duration-150"
+                  style={{ width: `${Math.min(100, Math.max(0, Math.round((health / maxHealth) * 100)))}%` }}
+                />
+              </div>
 
-            {playerArmor > 0 && (
-              <div className="flex flex-col gap-0.5 mt-0.5">
-                <div className="flex items-center justify-between text-[9px] font-bold text-sky-300">
-                  <span className="flex items-center gap-1 tracking-wider uppercase">
-                    <Shield className="w-2.5 h-2.5 text-sky-400" />
-                    {t.armorLabel}
-                  </span>
-                  <span className="font-mono tabular-nums">{playerArmor}/100</span>
-                </div>
-                <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden">
+              {playerArmor > 0 && (
+                <div className="w-36 sm:w-44 h-1.5 bg-[#090d14]/90 border border-sky-400/50 overflow-hidden -skew-x-12">
                   <div
-                    className="h-full rounded-full bg-sky-400 transition-all duration-200"
+                    className="h-full bg-sky-400 transition-all duration-150"
                     style={{ width: `${Math.min(100, Math.max(0, playerArmor))}%` }}
                   />
                 </div>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between mt-0.5">
-              <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider">
-                {t.webFluid}
-              </span>
-              <div className="flex items-center gap-0.5">
-                {[...Array(gearCaps.maxWebFluid)].map((_, i) => (
-                  <div
-                    key={i}
-                    className={`w-2 h-1.5 rounded-xs transition-colors ${
-                      i < webFluid
-                        ? 'bg-cyan-400 shadow-xs shadow-cyan-400'
-                        : 'bg-white/15'
-                    }`}
-                  />
-                ))}
-              </div>
+              )}
             </div>
           </div>
-        </div>
 
-        {activeWeapon && (
-          <div className="flex items-center justify-between gap-2 bg-[#0b1326]/90 backdrop-blur-md border border-cyan-400/50 shinobi-bevel-sm px-2.5 py-1 text-[11px] text-cyan-100 shadow-lg">
-            <span className="flex items-center gap-1.5 font-bold tracking-wide whitespace-nowrap">
-              <Sword className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              {getWeaponTitle(activeWeapon.type, t)}
-            </span>
-            <span className="font-mono text-amber-300 font-bold tabular-nums">
-              {activeWeapon.charges}/{activeWeapon.maxCharges}
-            </span>
-          </div>
-        )}
-
-        {/* Coins, Score & Record Strip */}
-        <div className="flex items-center justify-between gap-2 bg-black/80 backdrop-blur-md border border-white/10 rounded-xl px-2.5 py-1.5 text-[11px] font-mono shadow-lg">
-          <button
-            type="button"
-            onClick={() => openShopModal('treasury')}
-            className="flex items-center gap-1 text-amber-300 hover:text-amber-200 font-bold tabular-nums whitespace-nowrap shrink-0"
-            title={t.shop}
-          >
-            <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>{coins.toLocaleString()}</span>
-          </button>
-          <div className="w-[1px] h-3 bg-white/15" />
-          <div className="flex items-center gap-1 text-slate-200 tabular-nums whitespace-nowrap shrink-0" title={t.score}>
-            <Award className="w-3 h-3 text-cyan-400 shrink-0" />
-            <span>{ninjaScore.toLocaleString()}</span>
-          </div>
-          <div className="w-[1px] h-3 bg-white/15" />
-          <div className="flex items-center gap-1 text-emerald-300 tabular-nums whitespace-nowrap shrink-0" title={t.record}>
-            <Trophy className="w-3 h-3 text-emerald-400 shrink-0" />
-            <span>{Math.max(highScore, ninjaScore).toLocaleString()}</span>
-          </div>
-        </div>
-
-        {/* Dynamic Combo Banner */}
-        {combo > 0 && (
-          <div className="bg-[#070b16]/85 backdrop-blur-md border border-amber-400/45 text-amber-300 font-shinobi font-bold px-3 py-1 shinobi-bevel-sm shadow-lg flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" />
-              <span className="text-sm tracking-wider tabular-nums">
-                {combo}x COMBO
-              </span>
-            </div>
-            <span className="text-[11px] text-white/80 font-sans font-bold">
-              {comboRating}
-            </span>
-          </div>
-        )}
-
-        {/* Ninja Arsenal & Gear Quick Status */}
-        <div className="flex items-center gap-1.5 bg-[#070b16]/82 backdrop-blur-md border border-cyan-500/20 shinobi-bevel-sm px-2.5 py-1 text-[11px] shadow-lg">
-          <div className="flex items-center gap-1 text-slate-300 tabular-nums" title="Q">
-            <kbd className="px-1 py-0.2 bg-white/10 text-[9px] font-mono text-cyan-400 font-bold">Q</kbd>
-            <span>🗡️ {shurikensCount}</span>
-          </div>
-          <div className="w-[1px] h-3 bg-white/15" />
-          <div className="flex items-center gap-1 text-slate-300 tabular-nums" title="R">
-            <kbd className="px-1 py-0.2 bg-white/10 text-[9px] font-mono text-emerald-400 font-bold">R</kbd>
-            <span>🌫️ {smokeCount}</span>
-          </div>
-          <div className="w-[1px] h-3 bg-white/15" />
-          <div className="flex items-center gap-1 text-slate-300" title="V / F">
-            <kbd className="px-1 py-0.2 bg-white/10 text-[9px] font-mono text-amber-400 font-bold">V</kbd>
-            <span className="text-[10px] text-amber-300 font-semibold">⚔️ PARRY</span>
-          </div>
-        </div>
-
-        {/* Shinobi Bag Quick-Use Slots (1-3) + Open Bag (I) */}
-        <div className="flex items-center gap-1 bg-[#070b16]/82 backdrop-blur-md border border-cyan-500/20 shinobi-bevel-sm px-2 py-1 text-[11px] shadow-lg">
-          <button
-            type="button"
-            onClick={() => handleUseBagItem('healingElixirs')}
-            disabled={bag.healingElixirs <= 0}
-            className={`flex items-center gap-1 px-1.5 py-0.5 shinobi-bevel-sm transition-colors tabular-nums cursor-pointer ${
-              bag.healingElixirs > 0 ? 'text-emerald-300 hover:bg-white/10' : 'text-slate-500 cursor-default'
-            }`}
-            title={`1 · ${t.bagHealTitle}`}
-          >
-            <kbd className="px-1 bg-white/10 text-[9px] font-mono text-emerald-400 font-bold">1</kbd>
-            <Heart className="w-3 h-3 shrink-0" />
-            <span className="font-mono font-bold">{bag.healingElixirs}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleUseBagItem('armorPlates')}
-            disabled={bag.armorPlates <= 0}
-            className={`flex items-center gap-1 px-1.5 py-0.5 shinobi-bevel-sm transition-colors tabular-nums cursor-pointer ${
-              bag.armorPlates > 0 ? 'text-sky-300 hover:bg-white/10' : 'text-slate-500 cursor-default'
-            }`}
-            title={`2 · ${t.bagArmorTitle}`}
-          >
-            <kbd className="px-1 bg-white/10 text-[9px] font-mono text-sky-400 font-bold">2</kbd>
-            <Shield className="w-3 h-3 shrink-0" />
-            <span className="font-mono font-bold">{bag.armorPlates}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleQuickEquipWeapon()}
-            disabled={bag.bats + bag.ninjatos + bag.rifles + bag.knuckles <= 0 && !activeWeapon}
-            className={`flex items-center gap-1 px-1.5 py-0.5 shinobi-bevel-sm transition-colors tabular-nums cursor-pointer ${
-              bag.bats + bag.ninjatos + bag.rifles + bag.knuckles > 0 || activeWeapon
-                ? 'text-amber-300 hover:bg-white/10'
-                : 'text-slate-500 cursor-default'
-            }`}
-            title={`3 · ${t.bagWeaponsSection}`}
-          >
-            <kbd className="px-1 bg-white/10 text-[9px] font-mono text-amber-400 font-bold">3</kbd>
-            <Sword className="w-3 h-3 shrink-0" />
-            <span className="font-mono font-bold">
-              {bag.bats + bag.ninjatos + bag.rifles + bag.knuckles}
-            </span>
-          </button>
-
-          <div className="w-[1px] h-3 bg-white/15" />
-
-          <button
-            type="button"
-            onClick={() => openShopModal('bag')}
-            className="flex items-center gap-1 px-1.5 py-0.5 shinobi-bevel-sm text-cyan-300 hover:bg-white/10 transition-colors tabular-nums whitespace-nowrap shrink-0 cursor-pointer"
-            title={`I · ${t.tabBag}`}
-          >
-            <kbd className="px-1 bg-white/10 text-[9px] font-mono text-cyan-400 font-bold">I</kbd>
-            <Backpack className="w-3 h-3 shrink-0" />
-            <span className="font-mono font-bold">
-              {bag.bats +
-                bag.ninjatos +
-                bag.rifles +
-                bag.knuckles +
-                bag.healingElixirs +
-                bag.armorPlates +
-                bag.spareShurikens +
-                bag.spareSmokeBombs}
-            </span>
-          </button>
-        </div>
-
-        {/* Dynamic Procedural City Mission Tracker Card */}
-        {currentMission && (
-          <div className="bg-[#070b16]/88 backdrop-blur-2xl border border-cyan-500/35 shinobi-bevel-sm p-2.5 shadow-2xl text-white max-w-[235px] flex flex-col gap-1 transition-all">
-            <div className="flex items-center justify-between text-[11px] font-bold gap-1">
-              <span className="text-cyan-300 tracking-wider uppercase flex items-center gap-1.5 truncate">
-                <Target className="w-3 h-3 text-cyan-400 shrink-0" />
+          {currentMission && (
+            <div className="flex items-center gap-2 pl-1 text-[11px] font-semibold text-slate-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+              <Target className="w-3 h-3 text-red-400 shrink-0" />
+              <span className="truncate max-w-[170px]">
                 {currentLang === 'ru'
                   ? currentMission.districtRu
                   : currentLang === 'zh'
                   ? currentMission.districtZh
                   : currentMission.districtEn}
               </span>
-              <span className="text-amber-300 font-mono text-[10px] tabular-nums whitespace-nowrap shrink-0">
-                {missionDistance !== null ? `${missionDistance}m` : '0m'}
+              <span className="font-mono text-amber-300 tabular-nums">{missionDistance}m</span>
+              <span className="font-mono text-red-400 font-bold tabular-nums">
+                {banditsRemaining}/{currentMission.totalEnemies}
               </span>
             </div>
+          )}
 
-            <div className="text-xs font-bold text-slate-100 leading-tight">
-              {currentLang === 'ru'
-                ? currentMission.titleRu
-                : currentLang === 'zh'
-                ? currentMission.titleZh
-                : currentMission.titleEn}
+          {combo > 1 && (
+            <div className="pl-1 font-shinobi font-bold text-sm text-amber-300 tracking-wider drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+              {combo}x {comboRating}
             </div>
-
-            <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-white/10">
-              <span className="flex items-center gap-1">
-                {t.enemies}:
-              </span>
-              <span className="font-mono font-bold text-rose-400 tabular-nums">
-                {banditsRemaining} / {currentMission.totalEnemies}
-              </span>
-            </div>
-          </div>
-        )}
-      </div>
-      )}
-
-      {/* TOP-RIGHT: CYBER-SHINOBI BAR & MICRO RADAR */}
-      {screenMode === 'playing' && (
-      <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-1.5 pointer-events-auto">
-        <div className="flex items-center gap-1 bg-[#070b16]/85 backdrop-blur-2xl border border-cyan-500/25 shinobi-bevel-sm p-1 shadow-2xl">
-          <button
-            type="button"
-            onClick={() => openShopModal('armors')}
-            className="flex items-center gap-1 px-2.5 py-1 bg-amber-400 hover:bg-amber-300 text-slate-950 shinobi-bevel-sm transition-colors font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer"
-            title={t.shop}
-          >
-            <Gem className="w-3.5 h-3.5" />
-            <span data-pgf="shop">{t.shop}</span>
-          </button>
-
-          <button
-            onClick={() => setIsMenuOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1 bg-cyan-400 hover:bg-cyan-300 text-slate-950 shinobi-bevel-sm transition-colors font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer"
-            title="Esc"
-          >
-            <Menu className="w-3.5 h-3.5" />
-            <span data-pgf="pause">{t.menu}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleMusicMuted}
-            className={`p-1.5 shinobi-bevel-sm transition-colors cursor-pointer ${
-              !musicMuted && !isMuted
-                ? 'text-cyan-300 hover:bg-white/10'
-                : 'text-slate-500 hover:text-slate-300 hover:bg-white/10'
-            }`}
-            title={t.musicToggle}
-          >
-            <Music className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            onClick={() => {
-              const next = !isMuted;
-              setIsMuted(next);
-              soundEngine.setMuted(next);
-            }}
-            className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 shinobi-bevel-sm transition-colors cursor-pointer"
-            title={t.sound}
-          >
-            {isMuted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
-          </button>
-
-          <button
-            onClick={() => setCameraMode((m) => (m === 'dynamic' ? 'cinematic' : 'dynamic'))}
-            className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 shinobi-bevel-sm transition-colors text-xs font-semibold cursor-pointer"
-            title="Camera (B)"
-          >
-            <Eye className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            onClick={toggleInvertY}
-            className={`px-2 py-1 shinobi-bevel-sm transition-all text-[10px] font-mono font-bold flex items-center gap-1 border whitespace-nowrap shrink-0 cursor-pointer ${
-              invertY
-                ? 'bg-amber-500/25 text-amber-300 border-amber-400/40 hover:bg-amber-500/40'
-                : 'bg-white/5 text-slate-400 border-white/10 hover:text-white hover:bg-white/10'
-            }`}
-            title={t.invertY}
-          >
-            <Sliders className="w-3 h-3 text-purple-400" />
-            <span>{invertY ? 'INV.Y' : 'Y'}</span>
-          </button>
-
-          <button
-            onClick={resetHeroPosition}
-            className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
-            title={t.restartGame}
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
+          )}
         </div>
-
-        {/* Rotating Micro Radar with View Direction & Accurate Proximity */}
-        <div className="bg-[#070b16]/88 backdrop-blur-2xl border border-cyan-500/25 shinobi-bevel-sm p-2.5 shadow-2xl text-white flex flex-col items-center gap-1.5 w-36">
-          <div className="flex items-center justify-between w-full text-[11px] font-bold text-slate-300 px-0.5">
-            <span className="flex items-center gap-1 text-cyan-300">
-              <Compass className="w-3.5 h-3.5 text-cyan-400 animate-spin" style={{ animationDuration: '8s' }} />
-              {t.crimeRadar}
-            </span>
-            <span className="font-mono text-amber-400 font-extrabold text-xs tabular-nums">
-              {banditsRemaining}
-            </span>
-          </div>
-
-          {/* Active Canvas Radar View */}
-          <div className="relative w-28 h-28 flex items-center justify-center">
-            <canvas
-              ref={radarCanvasRef}
-              width={240}
-              height={240}
-              className="w-28 h-28 rounded-full border border-cyan-500/35 shadow-inner"
-            />
-          </div>
-
-          {/* Proximity & Distance Telemetry */}
-          <div className="flex flex-col w-full gap-0.5 pt-1 border-t border-white/10">
-            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
-              <span className="text-slate-400">{t.missionDistance}:</span>
-              <span className="font-bold text-amber-400">
-                {nearestTargetM !== null ? `${nearestTargetM}m` : '0m'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono tabular-nums">
-              <span>{t.speed}:</span>
-              <span className="text-white font-bold">{speedKmh} km/h</span>
-            </div>
-            <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono tabular-nums">
-              <span>{t.altitude}:</span>
-              <span className="text-white font-bold">{altitudeM} m</span>
-            </div>
-          </div>
-        </div>
-      </div>
       )}
 
       {/* MISSION VICTORY BANNER WITH 2X REWARDED AD */}
@@ -4411,101 +4241,78 @@ export const SpiderGame: React.FC = () => {
         </div>
       )}
 
-      {/* ULTRA-COMPACT LUXURY BOTTOM DOCK */}
+      {/* BOTTOM-LEFT: PROTOTYPE-STYLE CIRCULAR STREET MINIMAP & SATELLITE TRIGGERS */}
       {screenMode === 'playing' && (
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-[800px] pointer-events-auto">
-        <div className="flex justify-center -mb-1.5">
-          <button
-            onClick={() => setShowControlsDock((v) => !v)}
-            className="px-3 py-0.5 bg-black/80 hover:bg-black text-slate-400 hover:text-white text-[10px] font-semibold rounded-t-lg border-t border-x border-white/10 backdrop-blur-md transition-colors"
-          >
-            {showControlsDock ? `▲ ${t.hideControls}` : `▼ ${t.showControls}`}
-          </button>
-        </div>
+        <div className="absolute bottom-4 left-4 z-20 pointer-events-auto">
+          <div className="relative w-36 h-36">
+            <canvas
+              ref={radarCanvasRef}
+              width={280}
+              height={280}
+              className="w-36 h-36 rounded-full shadow-2xl"
+            />
 
-        {showControlsDock && (
-          <div className="bg-black/80 backdrop-blur-2xl border border-white/10 rounded-xl px-3 py-2 shadow-2xl text-white flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center flex-wrap gap-1.5 text-[11px]">
-              <div className="flex items-center gap-1 bg-white/5 px-2 py-1 rounded-md border border-white/10">
-                <kbd className="px-1 py-0.2 bg-white/10 rounded text-[10px] font-mono font-bold text-amber-300">
-                  W A S D
-                </kbd>
-                <span className="text-slate-300 text-[10px]">{currentLang === 'ru' ? 'Движение' : currentLang === 'zh' ? '移动' : 'Move'}</span>
-              </div>
+            {/* Orbiting compact circular action triggers along upper-right rim */}
+            <button
+              type="button"
+              onClick={() => openShopModal('armors')}
+              className="absolute -top-2 right-5 w-7 h-7 rounded-full bg-[#090d14]/92 border border-slate-300/70 hover:border-amber-400 text-amber-300 flex items-center justify-center shadow-lg transition-colors cursor-pointer"
+              title={t.shop}
+            >
+              <Gem className="w-3.5 h-3.5" />
+              <span data-pgf="shop" className="sr-only">{t.shop}</span>
+            </button>
 
-              <div className="flex items-center gap-1 bg-white/5 px-2 py-1 rounded-md border border-white/10">
-                <kbd className="px-1 py-0.2 bg-white/10 rounded text-[10px] font-mono font-bold text-amber-300">
-                  Space
-                </kbd>
-                <span className="text-slate-300 text-[10px]">{currentLang === 'ru' ? 'Прыжок / Уклонение' : currentLang === 'zh' ? '跳跃 / 闪避' : 'Jump / Perfect Dodge'}</span>
-              </div>
+            <button
+              type="button"
+              onClick={() => openShopModal('bag')}
+              className="absolute top-3 -right-2.5 w-7 h-7 rounded-full bg-[#090d14]/92 border border-slate-300/70 hover:border-cyan-400 text-cyan-300 flex items-center justify-center shadow-lg transition-colors cursor-pointer"
+              title={`I · ${t.tabBag}`}
+            >
+              <Backpack className="w-3.5 h-3.5" />
+            </button>
 
-              <div className="flex items-center gap-1 bg-white/5 px-2 py-1 rounded-md border border-white/10">
-                <kbd className="px-1 py-0.2 bg-white/10 rounded text-[10px] font-mono font-bold text-amber-300">
-                  Shift
-                </kbd>
-                <span className="text-slate-300 text-[10px]">{currentLang === 'ru' ? 'Спринт / Бег по стене' : currentLang === 'zh' ? '冲刺 / 飞檐走壁' : 'Sprint / Wall-Run'}</span>
-              </div>
+            <button
+              type="button"
+              onClick={() => setIsMenuOpen(true)}
+              className="absolute top-12 -right-5 w-7 h-7 rounded-full bg-[#090d14]/92 border border-slate-300/70 hover:border-red-500 text-white flex items-center justify-center shadow-lg transition-colors cursor-pointer"
+              title="Esc"
+            >
+              <Menu className="w-3.5 h-3.5" />
+              <span data-pgf="pause" className="sr-only">{t.menu}</span>
+            </button>
 
-              <div className="flex items-center gap-1 bg-emerald-950/40 px-2 py-1 rounded-md border border-emerald-500/30">
-                <kbd className="px-1 py-0.2 bg-emerald-700 rounded text-[10px] font-mono font-bold text-white">
-                  C
-                </kbd>
-                <span className="text-emerald-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Подкат / Скрытность' : currentLang === 'zh' ? '滑铲 / 潜行' : 'Slide / Stealth'}</span>
-              </div>
-
-              <div className="flex items-center gap-1 bg-cyan-950/40 px-2 py-1 rounded-md border border-cyan-500/30">
-                <kbd className="px-1 py-0.2 bg-cyan-600 rounded text-[10px] font-mono font-bold text-white">
-                  E
-                </kbd>
-                <span className="text-cyan-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Крюк-кошка / Полет' : currentLang === 'zh' ? '抓钩摆荡' : 'Grapple Hook Swing'}</span>
-              </div>
-
-              <div className="flex items-center gap-1 bg-cyan-950/40 px-2 py-1 rounded-md border border-cyan-500/30">
-                <kbd className="px-1 py-0.2 bg-cyan-700 rounded text-[10px] font-mono font-bold text-white">
-                  Q
-                </kbd>
-                <span className="text-cyan-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Сюрикены' : currentLang === 'zh' ? '手里剑' : 'Shurikens'}</span>
-              </div>
-
-              <div className="flex items-center gap-1 bg-emerald-950/40 px-2 py-1 rounded-md border border-emerald-500/30">
-                <kbd className="px-1 py-0.2 bg-emerald-800 rounded text-[10px] font-mono font-bold text-white">
-                  R
-                </kbd>
-                <span className="text-emerald-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Дымовая бомба' : currentLang === 'zh' ? '烟雾弹' : 'Smoke Bomb'}</span>
-              </div>
-
-              <div className="flex items-center gap-1 bg-amber-950/40 px-2 py-1 rounded-md border border-amber-500/30">
-                <kbd className="px-1 py-0.2 bg-amber-700 rounded text-[10px] font-mono font-bold text-white">
-                  V / F
-                </kbd>
-                <span className="text-amber-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Катана / Добивание' : currentLang === 'zh' ? '武士刀 / 处决' : 'Katana / Finisher'}</span>
-              </div>
-
-              <div className="flex items-center gap-1 bg-amber-950/40 px-2 py-1 rounded-md border border-amber-500/30">
-                <kbd className="px-1 py-0.2 bg-amber-600 rounded text-[10px] font-mono font-bold text-white">
-                  LMB
-                </kbd>
-                <span className="text-amber-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Комбо / Подброс / Слэм' : currentLang === 'zh' ? '连击 / 挑飞 / 下砸' : 'Combo / Launch / Slam'}</span>
-              </div>
-
-              <div className="flex items-center gap-1 bg-purple-950/40 px-2 py-1 rounded-md border border-purple-500/30">
-                <kbd className="px-1 py-0.2 bg-purple-700 rounded text-[10px] font-mono font-bold text-white">
-                  RMB
-                </kbd>
-                <span className="text-purple-200 text-[10px] font-semibold">{currentLang === 'ru' ? 'Зацеп / Стан-бола' : currentLang === 'zh' ? '飞钩突进 / 苦无' : 'Grapple Zip / Stun'}</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono">
-              <span className="flex items-center gap-1 text-amber-400 font-bold">
-                <Zap className="w-3 h-3" />
-                {getLocalizedState()}
-              </span>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !isMuted;
+                setIsMuted(next);
+                soundEngine.setMuted(next);
+              }}
+              className="absolute bottom-2 -right-3.5 w-7 h-7 rounded-full bg-[#090d14]/92 border border-slate-300/70 hover:border-emerald-400 text-slate-200 flex items-center justify-center shadow-lg transition-colors cursor-pointer"
+              title={t.sound}
+            >
+              {isMuted ? (
+                <VolumeX className="w-3.5 h-3.5 text-rose-400" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+              )}
+            </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* BOTTOM-RIGHT: 5-SLOT CIRCULAR WEAPON SELECTOR */}
+      {screenMode === 'playing' && !missionComplete && (
+        <div className="absolute bottom-4 right-4 z-20 pointer-events-auto">
+          <WeaponWheelHud
+            t={t}
+            bag={bag}
+            activeWeapon={activeWeapon}
+            partialWeapons={partialWeapons}
+            onSelectSlot={(slot) => selectWeaponSlotRef.current(slot)}
+          />
+        </div>
       )}
 
       {/* TITLE START MENU OVER LIVE 3D CITY */}

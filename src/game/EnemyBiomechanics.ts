@@ -51,16 +51,21 @@ export interface EnemyBioState {
   spineYawSpring: SecondOrderSpring;
   headYawSpring: SecondOrderSpring;
   headPitchSpring: SecondOrderSpring;
+  accelLeanSpring: SecondOrderSpring;
   leftHandSpring: SecondOrderSpringVec3;
   rightHandSpring: SecondOrderSpringVec3;
   idleShiftPhase: number;
   breathPhase: number;
   prevPosX: number;
   prevPosZ: number;
+  smoothFacingAngle: number;
+  prevSpeed: number;
   smoothSpeed: number;
   smoothMoveFwd: number;
   smoothMoveRight: number;
   wasAirborne: boolean;
+  wasAttacking: boolean;
+  combatRecoverTimer: number;
 }
 
 export interface EnemyAnimationInput {
@@ -74,6 +79,7 @@ export interface EnemyAnimationInput {
   hitReactionType?: 'slash_h' | 'slash_v' | 'thrust' | 'heavy';
   attackTimer: number;
   attackComboPhase?: number;
+  attackDuration?: number;
   aimTimer: number;
   dodgeTimer: number;
   flankDashTimer?: number;
@@ -129,16 +135,21 @@ function createEnemyBioState(scaleVal: number, startX: number, startZ: number): 
     spineYawSpring: new SecondOrderSpring(4.8, 0.74, 0.75, 0),
     headYawSpring: new SecondOrderSpring(3.8, 0.84, 0.35, 0),
     headPitchSpring: new SecondOrderSpring(3.8, 0.84, 0.35, 0),
+    accelLeanSpring: new SecondOrderSpring(3.6, 0.72, 0.5, 0),
     leftHandSpring: new SecondOrderSpringVec3(6.6, 0.78, 0.75, new THREE.Vector3(0.295, -0.282, 0.015)),
     rightHandSpring: new SecondOrderSpringVec3(6.6, 0.78, 0.75, new THREE.Vector3(-0.295, -0.282, 0.015)),
     idleShiftPhase: Math.random() * Math.PI * 2,
     breathPhase: Math.random() * Math.PI * 2,
     prevPosX: startX,
     prevPosZ: startZ,
+    smoothFacingAngle: 0,
+    prevSpeed: 0,
     smoothSpeed: 0,
     smoothMoveFwd: 0,
     smoothMoveRight: 0,
     wasAirborne: false,
+    wasAttacking: false,
+    combatRecoverTimer: 0,
   };
 }
 
@@ -745,6 +756,25 @@ export function updateEnemyBiomechanics(
   const instSpeed = Math.hypot(instVx, instVz);
   bio.smoothSpeed = damp(bio.smoothSpeed, Math.min(14, instSpeed), 16);
 
+  // Turning angular velocity & forward acceleration lean for authentic hero-grade torso inertia
+  const yawDiff = Math.atan2(
+    Math.sin(input.facingAngle - bio.smoothFacingAngle),
+    Math.cos(input.facingAngle - bio.smoothFacingAngle)
+  );
+  const yawVelocity = THREE.MathUtils.clamp(yawDiff / safeDt, -8, 8);
+  bio.smoothFacingAngle = input.facingAngle;
+
+  const rawAccel = THREE.MathUtils.clamp(((bio.smoothSpeed - bio.prevSpeed) / safeDt) * 0.018, -0.14, 0.22);
+  bio.prevSpeed = bio.smoothSpeed;
+  const accelPitch = bio.accelLeanSpring.update(safeDt, rawAccel);
+
+  if (bio.wasAttacking && input.state !== 'ATTACK_PREP') {
+    bio.combatRecoverTimer = 0.26;
+    bio.spinePitchSpring.impulse(0.65);
+  }
+  bio.wasAttacking = input.state === 'ATTACK_PREP';
+  bio.combatRecoverTimer = Math.max(0, bio.combatRecoverTimer - safeDt);
+
   const fwdX = Math.sin(input.facingAngle);
   const fwdZ = Math.cos(input.facingAngle);
   const rightX = -fwdZ;
@@ -986,69 +1016,95 @@ export function updateEnemyBiomechanics(
     return;
   }
 
-  // 7. ARTICULATED MULTI-PHASE COMBAT STRIKES (Windup -> 180° Extension -> Follow-Through)
+  // 7. ARTICULATED MULTI-PHASE COMBAT STRIKES (Smoothstep Windup -> Explosive Extension -> Follow-Through)
   if (input.state === 'ATTACK_PREP' && input.attackTimer > 0) {
     const isSecondHit = input.attackComboPhase === 1;
+    const windupStart = isSecondHit ? 0.58 : 0.0;
     const windupEnd = isSecondHit ? 0.95 : 0.58;
+    const swingEnd = input.attackDuration ?? (isSecondHit ? 1.14 : 0.76);
+    const coilSign = isSecondHit ? -1 : 1;
 
     if (input.attackTimer < windupEnd) {
-      // PHASE 1: TELEGRAPHED WINDUP (Coiled pelvis, counter-twisted thorax, retracted clavicle & bent elbow)
-      const springHipsY = bio.hipsYSpring.update(safeDt, 0.89);
+      // PHASE 1: SMOOTH COILED WINDUP (Progressive pelvis, lumbar, thorax & weapon arm chambering)
+      const w = THREE.MathUtils.smoothstep(input.attackTimer, windupStart, windupEnd);
+      const springHipsY = bio.hipsYSpring.update(safeDt, THREE.MathUtils.lerp(0.92, 0.87, w));
       rig.hips.position.y = springHipsY;
-      rig.hips.position.x = bio.hipsXSpring.update(safeDt, 0.03);
-      rig.hips.rotation.y = damp(rig.hips.rotation.y, isSecondHit ? -0.35 : 0.35, 22);
+      rig.hips.position.x = bio.hipsXSpring.update(safeDt, coilSign * 0.035 * w);
+      rig.hips.rotation.y = damp(rig.hips.rotation.y, coilSign * 0.38 * w, 24);
 
-      rig.spineLumbar.rotation.x = bio.spinePitchSpring.update(safeDt, -0.16);
-      rig.spineThorax.rotation.y = bio.spineYawSpring.update(safeDt, isSecondHit ? -0.58 : 0.58);
-      rig.spineThorax.rotation.z = bio.spineRollSpring.update(safeDt, isSecondHit ? -0.12 : 0.12);
-      rig.neck.rotation.y = damp(rig.neck.rotation.y, _lookAngles.yaw * 0.35, 18);
-      rig.head.rotation.x = bio.headPitchSpring.update(safeDt, 0.08 + _lookAngles.pitch * 0.6);
-      rig.head.rotation.y = bio.headYawSpring.update(safeDt, (isSecondHit ? 0.42 : -0.42) + _lookAngles.yaw * 0.5);
+      rig.spineLumbar.rotation.x = bio.spinePitchSpring.update(safeDt, THREE.MathUtils.lerp(0.08, -0.18, w));
+      rig.spineThorax.rotation.y = bio.spineYawSpring.update(safeDt, coilSign * 0.64 * w);
+      rig.spineThorax.rotation.z = bio.spineRollSpring.update(safeDt, coilSign * 0.14 * w);
+      rig.neck.rotation.y = damp(rig.neck.rotation.y, _lookAngles.yaw * 0.42, 20);
+      rig.head.rotation.x = bio.headPitchSpring.update(safeDt, THREE.MathUtils.lerp(-0.04, 0.08, w) + _lookAngles.pitch * 0.6);
+      rig.head.rotation.y = bio.headYawSpring.update(safeDt, -coilSign * 0.44 * w + _lookAngles.yaw * 0.55);
 
       if (input.archetype === 'ninja') {
-        _handTargetR.set(isSecondHit ? -0.28 : -0.22, isSecondHit ? 0.42 : 0.48, isSecondHit ? -0.06 : -0.08);
-        _handTargetL.set(0.24, 0.08, 0.24);
+        _handTargetR.set(
+          THREE.MathUtils.lerp(-0.22, isSecondHit ? -0.30 : -0.22, w),
+          THREE.MathUtils.lerp(0.02, isSecondHit ? 0.44 : 0.50, w),
+          THREE.MathUtils.lerp(0.24, -0.10, w)
+        );
+        _handTargetL.set(0.24, THREE.MathUtils.lerp(0.04, 0.10, w), THREE.MathUtils.lerp(0.18, 0.28, w));
       } else if (input.archetype === 'punk') {
-        _handTargetR.set(-0.34, 0.34, -0.16);
-        _handTargetL.set(0.22, 0.24, 0.10);
+        _handTargetR.set(
+          THREE.MathUtils.lerp(-0.24, -0.36, w),
+          THREE.MathUtils.lerp(0.08, 0.36, w),
+          THREE.MathUtils.lerp(0.20, -0.18, w)
+        );
+        _handTargetL.set(0.22, THREE.MathUtils.lerp(0.04, 0.24, w), THREE.MathUtils.lerp(0.18, 0.12, w));
       } else {
-        // Bruiser & Merc coiled heavy punch / bash chamber
-        _handTargetR.set(-0.32, 0.16, -0.18);
-        _handTargetL.set(0.24, 0.18, 0.28);
+        // Bruiser & Merc coiled heavy haymaker / rifle stock chamber
+        _handTargetR.set(
+          THREE.MathUtils.lerp(-0.22, -0.34, w),
+          THREE.MathUtils.lerp(0.12, 0.18, w),
+          THREE.MathUtils.lerp(0.24, -0.20, w)
+        );
+        _handTargetL.set(0.22, THREE.MathUtils.lerp(0.14, 0.20, w), THREE.MathUtils.lerp(0.26, 0.32, w));
       }
-      applyEnemyArmIK(rig, true, _handTargetR, _elbowPoleR, 0.18, -0.25, 0, 22, safeDt, 0.45);
-      applyEnemyArmIK(rig, false, _handTargetL, _elbowPoleL, -0.15, 0.10, 0, 22, safeDt, 0.28);
+      applyEnemyArmIK(rig, true, _handTargetR, _elbowPoleR, 0.18, THREE.MathUtils.lerp(-0.15, -0.32, w), 0, 26, safeDt, THREE.MathUtils.lerp(0.22, 0.48, w));
+      applyEnemyArmIK(rig, false, _handTargetL, _elbowPoleL, -0.15, 0.10, 0, 24, safeDt, 0.28);
 
-      // Coiled weight onto rear leg
-      _footTargetR.set(-0.16, -springHipsY + 0.08, -0.16);
-      _footTargetL.set(0.16, -springHipsY + 0.08, 0.20);
-      applyEnemyLegIK(rig, true, _footTargetR, _kneePoleR, 0.05, 22, safeDt);
-      applyEnemyLegIK(rig, false, _footTargetL, _kneePoleL, -0.05, 22, safeDt);
+      // Coiled weight shifting smoothly onto rear drive leg
+      _footTargetR.set(-0.16, -springHipsY + 0.08, THREE.MathUtils.lerp(0.10, -0.18, w));
+      _footTargetL.set(0.16, -springHipsY + 0.08, THREE.MathUtils.lerp(0.06, 0.22, w));
+      applyEnemyLegIK(rig, true, _footTargetR, _kneePoleR, 0.05 * w, 24, safeDt);
+      applyEnemyLegIK(rig, false, _footTargetL, _kneePoleL, -0.06 * w, 24, safeDt);
     } else {
-      // PHASE 2: EXPLOSIVE EXTENSION (Clavicle forward protraction, near-180° elbow snap, forward lunge)
-      const springHipsY = bio.hipsYSpring.update(safeDt, 0.87);
+      // PHASE 2: EXPLOSIVE EXTENSION & FOLLOW-THROUGH (Hip snap, lumbar crunch, full thorax rotation & near-180° elbow snap)
+      const s = THREE.MathUtils.smoothstep(input.attackTimer, windupEnd, swingEnd);
+      const springHipsY = bio.hipsYSpring.update(safeDt, THREE.MathUtils.lerp(0.87, 0.85, s));
       rig.hips.position.y = springHipsY;
-      rig.hips.position.x = bio.hipsXSpring.update(safeDt, -0.02);
-      rig.hips.rotation.y = damp(rig.hips.rotation.y, isSecondHit ? 0.32 : -0.38, 42);
+      rig.hips.position.x = bio.hipsXSpring.update(safeDt, THREE.MathUtils.lerp(coilSign * 0.035, -coilSign * 0.025, s));
+      rig.hips.rotation.y = damp(rig.hips.rotation.y, THREE.MathUtils.lerp(coilSign * 0.38, -coilSign * 0.42, s), 44);
 
-      rig.spineLumbar.rotation.x = bio.spinePitchSpring.update(safeDt, 0.34);
-      rig.spineThorax.rotation.y = bio.spineYawSpring.update(safeDt, isSecondHit ? 0.48 : -0.62);
-      rig.spineThorax.rotation.z = bio.spineRollSpring.update(safeDt, isSecondHit ? 0.12 : -0.12);
-      rig.neck.rotation.y = damp(rig.neck.rotation.y, _lookAngles.yaw * 0.35, 36);
-      rig.head.rotation.x = bio.headPitchSpring.update(safeDt, -0.22 + _lookAngles.pitch * 0.5);
-      rig.head.rotation.y = bio.headYawSpring.update(safeDt, (isSecondHit ? -0.35 : 0.45) + _lookAngles.yaw * 0.5);
+      rig.spineLumbar.rotation.x = bio.spinePitchSpring.update(safeDt, THREE.MathUtils.lerp(-0.14, 0.38, s));
+      rig.spineThorax.rotation.y = bio.spineYawSpring.update(safeDt, THREE.MathUtils.lerp(coilSign * 0.64, -coilSign * 0.68, s));
+      rig.spineThorax.rotation.z = bio.spineRollSpring.update(safeDt, THREE.MathUtils.lerp(coilSign * 0.14, -coilSign * 0.15, s));
+      rig.neck.rotation.y = damp(rig.neck.rotation.y, _lookAngles.yaw * 0.40, 38);
+      rig.head.rotation.x = bio.headPitchSpring.update(safeDt, THREE.MathUtils.lerp(0.04, -0.24, s) + _lookAngles.pitch * 0.55);
+      rig.head.rotation.y = bio.headYawSpring.update(safeDt, THREE.MathUtils.lerp(-coilSign * 0.40, coilSign * 0.48, s) + _lookAngles.yaw * 0.55);
 
-      // Full forward punch/slash strike extension via Two-Bone IK with near-straight elbow (-0.06 rad buffer)
-      _handTargetR.set(isSecondHit ? 0.04 : -0.04, 0.18, 0.50);
-      _handTargetL.set(0.28, 0.06, -0.16);
-      applyEnemyArmIK(rig, true, _handTargetR, _elbowPoleR, 0.32, 0.15, 0, 48, safeDt, 0.06);
-      applyEnemyArmIK(rig, false, _handTargetL, _elbowPoleL, -0.15, 0.05, 0, 36, safeDt, 0.25);
+      // Sweeping weapon arc from shoulder/hip into full forward reach with off-hand counterbalance
+      const arcX = isSecondHit
+        ? THREE.MathUtils.lerp(-0.30, 0.14, s)
+        : THREE.MathUtils.lerp(-0.24, 0.04, s);
+      const arcY = input.archetype === 'ninja'
+        ? THREE.MathUtils.lerp(0.46, 0.14, s)
+        : input.archetype === 'punk'
+        ? THREE.MathUtils.lerp(0.32, 0.16, s)
+        : THREE.MathUtils.lerp(0.18, 0.18, s);
+      const arcZ = THREE.MathUtils.lerp(-0.08, 0.52, s);
+      _handTargetR.set(arcX, arcY, arcZ);
+      _handTargetL.set(0.28, THREE.MathUtils.lerp(0.14, 0.04, s), THREE.MathUtils.lerp(0.24, -0.18, s));
+      applyEnemyArmIK(rig, true, _handTargetR, _elbowPoleR, 0.34 * s, THREE.MathUtils.lerp(-0.20, 0.18, s), 0, 50, safeDt, THREE.MathUtils.lerp(0.42, 0.05, s));
+      applyEnemyArmIK(rig, false, _handTargetL, _elbowPoleL, -0.16, 0.06, 0, 38, safeDt, 0.24);
 
       // Forward lunge step with rear heel-rise
-      _footTargetR.set(-0.15, -springHipsY + 0.08, 0.24);
-      _footTargetL.set(0.15, -springHipsY + 0.09, -0.22);
-      applyEnemyLegIK(rig, true, _footTargetR, _kneePoleR, -0.04, 38, safeDt);
-      applyEnemyLegIK(rig, false, _footTargetL, _kneePoleL, 0.32, 38, safeDt);
+      _footTargetR.set(-0.15, -springHipsY + 0.08, THREE.MathUtils.lerp(-0.14, 0.26, s));
+      _footTargetL.set(0.15, -springHipsY + THREE.MathUtils.lerp(0.08, 0.10, s), THREE.MathUtils.lerp(0.18, -0.24, s));
+      applyEnemyLegIK(rig, true, _footTargetR, _kneePoleR, -0.05 * s, 40, safeDt);
+      applyEnemyLegIK(rig, false, _footTargetL, _kneePoleL, 0.34 * s, 40, safeDt);
     }
     return;
   }
@@ -1115,29 +1171,35 @@ export function updateEnemyBiomechanics(
     const targetHipsY = 0.935 - sprintBlend * 0.04 + hipBounce;
     const springHipsY = bio.hipsYSpring.update(safeDt, targetHipsY);
 
-    const pelvicYaw = -strideCos * (0.05 + sprintBlend * 0.045);
-    const pelvicRoll = strideCos * (0.016 + sprintBlend * 0.014);
+    const turnBank = THREE.MathUtils.clamp(-yawVelocity * 0.045, -0.22, 0.22);
+    const recoverFade = bio.combatRecoverTimer / 0.26;
+
+    const pelvicYaw = -strideCos * (0.058 + sprintBlend * 0.05);
+    const pelvicRoll = strideCos * (0.018 + sprintBlend * 0.016);
     rig.hips.position.y = springHipsY;
-    rig.hips.position.x = bio.hipsXSpring.update(safeDt, -strideCos * 0.014);
+    rig.hips.position.x = bio.hipsXSpring.update(safeDt, -strideCos * 0.016);
     rig.hips.rotation.x = damp(rig.hips.rotation.x, 0.03 + sprintBlend * 0.04, 18);
     rig.hips.rotation.y = damp(rig.hips.rotation.y, pelvicYaw, 20);
     rig.hips.rotation.z = damp(rig.hips.rotation.z, pelvicRoll, 22);
 
-    const thoraxCounterYaw = -pelvicYaw * 1.4;
-    const targetLumbarPitch = (isInCombat ? 0.12 : 0.06) + sprintBlend * 0.14;
+    const thoraxCounterYaw = -pelvicYaw * 1.45;
+    const targetLumbarPitch = (isInCombat ? 0.14 : 0.06) + sprintBlend * 0.16 + accelPitch + recoverFade * 0.12;
     rig.spineLumbar.rotation.x = bio.spinePitchSpring.update(safeDt, targetLumbarPitch);
     rig.spineLumbar.rotation.y = damp(rig.spineLumbar.rotation.y, 0, 20);
     rig.spineLumbar.rotation.z = damp(rig.spineLumbar.rotation.z, -pelvicRoll * 0.85, 22);
 
-    const strafeLean = THREE.MathUtils.clamp(-bio.smoothMoveRight * 0.025, -0.18, 0.18);
-    rig.spineThorax.rotation.x = damp(rig.spineThorax.rotation.x, 0.04 + sprintBlend * 0.05, 18);
+    const strafeLean = THREE.MathUtils.clamp(-bio.smoothMoveRight * 0.028, -0.20, 0.20);
+    rig.spineThorax.rotation.x = damp(rig.spineThorax.rotation.x, 0.04 + sprintBlend * 0.06, 18);
     rig.spineThorax.rotation.y = bio.spineYawSpring.update(safeDt, thoraxCounterYaw);
-    rig.spineThorax.rotation.z = bio.spineRollSpring.update(safeDt, strafeLean);
+    rig.spineThorax.rotation.z = bio.spineRollSpring.update(safeDt, strafeLean + turnBank);
 
-    rig.neck.rotation.y = damp(rig.neck.rotation.y, _lookAngles.yaw * 0.35, 14);
+    rig.neck.rotation.y = damp(rig.neck.rotation.y, _lookAngles.yaw * 0.38, 14);
     rig.head.rotation.x = bio.headPitchSpring.update(safeDt, -(0.08 + sprintBlend * 0.14) + _lookAngles.pitch * 0.55);
-    rig.head.rotation.y = bio.headYawSpring.update(safeDt, -thoraxCounterYaw * 0.65 + _lookAngles.yaw * 0.65);
-    rig.head.rotation.z = damp(rig.head.rotation.z, -strafeLean * 0.45, 20);
+    rig.head.rotation.y = bio.headYawSpring.update(
+      safeDt,
+      -thoraxCounterYaw * 0.65 + _lookAngles.yaw * 0.65 + yawVelocity * 0.05
+    );
+    rig.head.rotation.z = damp(rig.head.rotation.z, -(strafeLean + turnBank) * 0.45, 20);
 
     // Legs via Two-Bone IK + Lateral Strafe Offset when circling in the combat ring
     const footPitchR = computeStrideFootTarget(-1, pRight, speedNorm, sprintBlend, springHipsY, 0, _footTargetR);
@@ -1145,63 +1207,56 @@ export function updateEnemyBiomechanics(
 
     const strafeFactor = THREE.MathUtils.clamp(bio.smoothMoveRight / Math.max(1.2, speed), -1, 1);
     if (Math.abs(strafeFactor) > 0.25) {
-      const lateralStep = strafeFactor * 0.16;
+      const lateralStep = strafeFactor * 0.18;
       _footTargetR.x += Math.sin(pRight) * lateralStep;
       _footTargetL.x += Math.sin(pLeft) * lateralStep;
     }
 
-    applyEnemyLegIK(rig, true, _footTargetR, _kneePoleR, footPitchR, 26, safeDt);
-    applyEnemyLegIK(rig, false, _footTargetL, _kneePoleL, footPitchL, 26, safeDt);
+    applyEnemyLegIK(rig, true, _footTargetR, _kneePoleR, footPitchR, 28, safeDt);
+    applyEnemyLegIK(rig, false, _footTargetL, _kneePoleL, footPitchL, 28, safeDt);
 
-    // Arms: Combat guard while stalking in ring vs. Straight->Bent pumping while patrolling/sprinting
-    if (isInCombat && speed < 4.6) {
-      const guardSway = Math.sin(rig.walkPhase) * 0.03;
-      if (input.archetype === 'ninja') {
-        _handTargetR.set(-0.22, -0.02 + guardSway, 0.26);
-        _handTargetL.set(0.24, 0.04 - guardSway, 0.18);
-        applyEnemyArmIK(rig, true, _handTargetR, _elbowPoleR, 0.22, -0.32, 0, 20, safeDt, 0.18);
-        applyEnemyArmIK(rig, false, _handTargetL, _elbowPoleL, -0.20, 0.06, 0, 20, safeDt, 0.18);
-      } else if (input.archetype === 'bruiser') {
-        _handTargetR.set(-0.20, 0.14 + guardSway, 0.28);
-        _handTargetL.set(0.20, 0.16 - guardSway, 0.30);
-        applyEnemyArmIK(rig, true, _handTargetR, _elbowPoleR, 0.25, -0.1, 0, 20, safeDt, 0.35);
-        applyEnemyArmIK(rig, false, _handTargetL, _elbowPoleL, -0.25, -0.1, 0, 20, safeDt, 0.35);
-      } else if (input.archetype === 'punk') {
-        _handTargetR.set(-0.26, 0.08 + guardSway, 0.20);
-        _handTargetL.set(0.24, 0.02 - guardSway, 0.18);
-        applyEnemyArmIK(rig, true, _handTargetR, _elbowPoleR, 0.18, -0.20, 0, 20, safeDt, 0.25);
-        applyEnemyArmIK(rig, false, _handTargetL, _elbowPoleL, -0.12, 0.02, 0, 20, safeDt, 0.20);
-      } else {
-        // Merc rifle patrol ready
-        _handTargetR.set(-0.18, 0.06 + guardSway, 0.22);
-        _handTargetL.set(0.10, 0.08 - guardSway, 0.36);
-        applyEnemyArmIK(rig, true, _handTargetR, _elbowPoleR, 0.22, -0.14, 0, 20, safeDt, 0.24);
-        applyEnemyArmIK(rig, false, _handTargetL, _elbowPoleL, -0.22, -0.08, 0, 20, safeDt, 0.22);
-      }
+    // Arms: Athletic contralateral pumping synced to stride phase across ALL moving speeds
+    if (isInCombat && input.archetype === 'merc' && speed < 4.6) {
+      // Merc keeps carbine gripped two-handed with lively stride torso sway & muzzle lead
+      const bob = Math.sin(rig.walkPhase * 2) * 0.018;
+      const sway = strideCos * 0.035;
+      _handTargetR.set(-0.18, 0.06 + bob, 0.22 + sway);
+      _handTargetL.set(0.10, 0.08 + bob, 0.36 + sway);
+      applyEnemyArmIK(rig, true, _handTargetR, _elbowPoleR, 0.22, -0.14, 0, 22, safeDt, 0.24);
+      applyEnemyArmIK(rig, false, _handTargetL, _elbowPoleL, -0.22, -0.08, 0, 22, safeDt, 0.22);
     } else {
-      // Natural straight-hanging swing at slow patrol walk -> dynamic bent-elbow pump when sprinting
-      const armBendBlend = THREE.MathUtils.clamp((speed - 2.6) / 4.2, 0, 1);
-      const armMinBend = THREE.MathUtils.lerp(0.02, 0.18, armBendBlend);
-      const armReachFwd = 0.14 + armBendBlend * 0.20;
-      const armReachBack = -0.12 - armBendBlend * 0.18;
+      const combatPace = isInCombat ? Math.max(speedNorm, 0.48) : speedNorm;
+      const armBendBlend = THREE.MathUtils.clamp(
+        isInCombat ? 0.35 + combatPace * 0.65 : (speed - 2.4) / 4.2,
+        0,
+        1
+      );
+      const armMinBend = THREE.MathUtils.lerp(0.03, 0.22, armBendBlend);
+      const swingFactor = isInCombat && speed < 4.6 ? 0.58 : 1.0;
+      const armReachFwd = (0.14 + armBendBlend * 0.22) * swingFactor;
+      const armReachBack = (-0.12 - armBendBlend * 0.20) * swingFactor;
+
       const rArmPhase = strideCos;
       const lArmPhase = -strideCos;
       const rFwdBlend = THREE.MathUtils.clamp(-rArmPhase, 0, 1);
       const lFwdBlend = THREE.MathUtils.clamp(-lArmPhase, 0, 1);
 
-      const rZ = THREE.MathUtils.lerp(armReachBack, armReachFwd, 0.5 - rArmPhase * 0.5);
-      const rY = THREE.MathUtils.lerp(-0.26 + rFwdBlend * 0.04, -0.10 + rFwdBlend * 0.20, armBendBlend);
+      const guardZBias = isInCombat && speed < 4.6 ? 0.14 : 0;
+      const guardYBias = isInCombat && speed < 4.6 ? 0.08 : 0;
+
+      const rZ = THREE.MathUtils.lerp(armReachBack, armReachFwd, 0.5 - rArmPhase * 0.5) + guardZBias;
+      const rY = THREE.MathUtils.lerp(-0.26 + rFwdBlend * 0.04, -0.08 + rFwdBlend * 0.22, armBendBlend) + guardYBias;
       const rX = THREE.MathUtils.lerp(-0.285, -0.21 + rFwdBlend * 0.05, armBendBlend);
       _handTargetR.set(rX, rY, rZ);
       const rSmoothed = bio.rightHandSpring.update(safeDt, _handTargetR);
-      applyEnemyArmIK(rig, true, rSmoothed, _elbowPoleR, rFwdBlend * 0.25 * armBendBlend, -0.12 * armBendBlend, 0, 22, safeDt, armMinBend);
+      applyEnemyArmIK(rig, true, rSmoothed, _elbowPoleR, rFwdBlend * 0.25 * armBendBlend, isInCombat ? -0.22 : -0.12 * armBendBlend, 0, 24, safeDt, armMinBend);
 
-      const lZ = THREE.MathUtils.lerp(armReachBack, armReachFwd, 0.5 - lArmPhase * 0.5);
-      const lY = THREE.MathUtils.lerp(-0.26 + lFwdBlend * 0.04, -0.10 + lFwdBlend * 0.20, armBendBlend);
+      const lZ = THREE.MathUtils.lerp(armReachBack, armReachFwd, 0.5 - lArmPhase * 0.5) + guardZBias * 0.85;
+      const lY = THREE.MathUtils.lerp(-0.26 + lFwdBlend * 0.04, -0.08 + lFwdBlend * 0.22, armBendBlend) + guardYBias * 0.7;
       const lX = THREE.MathUtils.lerp(0.285, 0.21 - lFwdBlend * 0.05, armBendBlend);
       _handTargetL.set(lX, lY, lZ);
       const lSmoothed = bio.leftHandSpring.update(safeDt, _handTargetL);
-      applyEnemyArmIK(rig, false, lSmoothed, _elbowPoleL, -lFwdBlend * 0.25 * armBendBlend, -0.08 * armBendBlend, 0, 22, safeDt, armMinBend);
+      applyEnemyArmIK(rig, false, lSmoothed, _elbowPoleL, -lFwdBlend * 0.25 * armBendBlend, -0.08 * armBendBlend, 0, 24, safeDt, armMinBend);
     }
   } else if (isInCombat) {
     // COMBAT READY STANCE (When holding ring position stationary)

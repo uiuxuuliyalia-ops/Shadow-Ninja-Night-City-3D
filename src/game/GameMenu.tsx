@@ -839,6 +839,12 @@ export const GameMenu: React.FC<GameMenuProps> = ({
                   </kbd>
                   <span className="text-amber-100 text-[11px] font-medium">{t.ctrlParryDesc}</span>
                 </div>
+                <div className="flex items-center gap-2.5 p-2.5 bg-amber-950/25 shinobi-bevel-sm border border-amber-500/25">
+                  <kbd className="px-2 py-0.5 bg-amber-400 text-slate-950 font-mono font-bold min-w-[64px] text-center text-[11px] whitespace-nowrap">
+                    {t.ctrlWeaponSwitch}
+                  </kbd>
+                  <span className="text-amber-100 text-[11px] font-medium">{t.ctrlWeaponSwitchDesc}</span>
+                </div>
                 <div className="flex items-center gap-2.5 p-2.5 bg-cyan-950/30 shinobi-bevel-sm border border-cyan-500/20">
                   <kbd className="px-2 py-0.5 bg-cyan-500 text-slate-950 font-mono font-bold min-w-[64px] text-center text-[11px]">
                     F1

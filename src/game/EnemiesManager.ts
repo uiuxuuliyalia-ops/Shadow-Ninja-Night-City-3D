@@ -2142,6 +2142,11 @@ export class EnemiesManager {
       }
     }
 
+    const dampAngle = (current: number, target: number, speed: number): number => {
+      const diff = Math.atan2(Math.sin(target - current), Math.cos(target - current));
+      return current + diff * (1 - Math.exp(-speed * dt));
+    };
+
     // UPDATE BANDITS AI & ARTICULATED BIOMECHANICS SKELETON
     const syncEnemyRig = (b: Bandit) => {
       if (!b.rig) return;
@@ -2158,6 +2163,7 @@ export class EnemiesManager {
           hitReactionType: b.hitReactionType,
           attackTimer: b.attackTimer,
           attackComboPhase: b.attackComboPhase,
+          attackDuration: b.attackComboPhase === 1 ? 1.14 : 0.76,
           aimTimer: b.aimTimer,
           dodgeTimer: b.dodgeTimer,
           flankDashTimer: b.flankDashTimer,
@@ -2284,7 +2290,7 @@ export class EnemiesManager {
       if (b.flankDashTimer && b.flankDashTimer > 0 && b.flankDashDir) {
         b.flankDashTimer -= dt;
         b.position.addScaledVector(b.flankDashDir, 10.5 * dt);
-        b.mesh.rotation.y = Math.atan2(b.flankDashDir.x, b.flankDashDir.z);
+        b.mesh.rotation.y = dampAngle(b.mesh.rotation.y, Math.atan2(b.flankDashDir.x, b.flankDashDir.z), 18);
         syncEnemyRig(b);
         b.mesh.position.copy(b.position);
         continue;
@@ -2294,7 +2300,7 @@ export class EnemiesManager {
       if (b.dodgeTimer > 0) {
         b.dodgeTimer -= dt;
         b.position.addScaledVector(b.dodgeDir, 8.5 * dt);
-        b.mesh.rotation.y = Math.atan2(b.dodgeDir.x, b.dodgeDir.z);
+        b.mesh.rotation.y = dampAngle(b.mesh.rotation.y, Math.atan2(b.dodgeDir.x, b.dodgeDir.z), 18);
         syncEnemyRig(b);
         b.mesh.position.copy(b.position);
         continue;
@@ -2445,7 +2451,7 @@ export class EnemiesManager {
         const toPlayer = playerPos.clone().sub(b.position);
         toPlayer.y = 0;
         const targetAngle = Math.atan2(toPlayer.x, toPlayer.z);
-        b.mesh.rotation.y = targetAngle;
+        b.mesh.rotation.y = dampAngle(b.mesh.rotation.y, targetAngle, 12);
 
         // --- MERCENARY TACTICAL SNIPER / RIFLE AI ---
         if (b.archetype === 'merc') {
@@ -2598,7 +2604,7 @@ export class EnemiesManager {
         const targetPZ = b.spawnPoint.z + Math.sin(b.patrolAngle) * pRad;
         b.position.x = THREE.MathUtils.damp(b.position.x, targetPX, 4, dt);
         b.position.z = THREE.MathUtils.damp(b.position.z, targetPZ, 4, dt);
-        b.mesh.rotation.y = b.patrolAngle + Math.PI / 2;
+        b.mesh.rotation.y = dampAngle(b.mesh.rotation.y, b.patrolAngle + Math.PI / 2, 7);
       }
 
       // 1. Airborne check & Real Gravity (Pull bandits down to roof!)
