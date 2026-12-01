@@ -49,7 +49,7 @@ export interface PlayableWorld {
   cityBlocks: CityBlockMapData[];
   citySize: number;
 
-  findBestWebAnchor(
+  findBestShadowTraversalAnchor(
     origin: THREE.Vector3,
     lookDir: THREE.Vector3,
     maxDistance?: number

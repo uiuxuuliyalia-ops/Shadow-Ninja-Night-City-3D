@@ -1,15 +1,15 @@
 /**
- * SpiderPhysics: Momentum, kaginawa grapple pendulum physics, wall-running parkour,
- * auto-vaulting, wall-perching, point-zip to buildings, and shinobi landings.
+ * ShadowPhysics: Momentum, kaginawa grapple pendulum physics, wall-running parkour,
+ * auto-vaulting, wall-perching, point-zip to buildings, and shadow ninja landings.
  */
 
 import * as THREE from 'three';
 import type { PlayableWorld } from './WorldTypes';
 import { soundEngine } from './SoundEngine';
 
-export type SpiderState = 'GROUND' | 'AIR' | 'SWINGING' | 'WALL_RUN' | 'WALL_STICK' | 'ZIP_TO_WALL' | 'WEB_STRIKE' | 'VAULTING';
+export type ShadowState = 'GROUND' | 'AIR' | 'SWINGING' | 'WALL_RUN' | 'WALL_STICK' | 'ZIP_TO_WALL' | 'SHADOW_STRIKE' | 'VAULTING';
 
-export interface WebAnchor {
+export interface ShadowTraversalAnchor {
   point: THREE.Vector3;
   ropeLength: number;
   targetRopeLength: number;
@@ -24,13 +24,13 @@ export interface ZipTarget {
   roofY: number;
 }
 
-export class SpiderPhysics {
+export class ShadowPhysics {
   public position: THREE.Vector3;
   public prevPosition: THREE.Vector3;
   public velocity: THREE.Vector3;
-  public state: SpiderState = 'GROUND';
+  public state: ShadowState = 'GROUND';
   public facingAngle = Math.PI; // In radians (faces forward away from camera)
-  public activeAnchor: WebAnchor | null = null;
+  public activeAnchor: ShadowTraversalAnchor | null = null;
   public activeAnchorSide: 'left' | 'right' = 'right';
   public wallNormal: THREE.Vector3 | null = null;
   public wallRunTimer = 0;
@@ -39,19 +39,19 @@ export class SpiderPhysics {
   public bankAngle = 0;
   public swingTime = 0;
 
-  // Web-Zip / Point Perch variables
+  // Grapple Point-Zip / Point Perch variables
   public zipTarget: ZipTarget | null = null;
   public zipStartPos: THREE.Vector3 = new THREE.Vector3();
   public zipTimer = 0;
   public zipDuration = 0;
   public onZipComplete?: () => void;
 
-  // Web-Strike Combat Attack variables (Insomniac Spider-Man Signature Move)
-  public webStrikeTarget: THREE.Vector3 | null = null;
-  public webStrikeStartPos: THREE.Vector3 = new THREE.Vector3();
-  public webStrikeTimer = 0;
-  public webStrikeDuration = 0;
-  public onWebStrikeHit?: () => void;
+  // Shadow-Strike Combat Attack variables (Signature Kaginawa Lunge)
+  public shadowTraversalStrikeTarget: THREE.Vector3 | null = null;
+  public shadowTraversalStrikeStartPos: THREE.Vector3 = new THREE.Vector3();
+  public shadowTraversalStrikeTimer = 0;
+  public shadowTraversalStrikeDuration = 0;
+  public onShadowTraversalStrikeHit?: () => void;
 
   // Traversal Acrobatics & Point Launch
   public isPointLaunching = false;
@@ -92,14 +92,14 @@ export class SpiderPhysics {
   public onLanding?: (impactSpeed: number, type: 'soft' | 'roll' | 'heavy') => void;
   public onSlideStart?: (pos: THREE.Vector3) => void;
 
-  // Insomniac Combat Dodge System
+  // Shadow Combat Dodge System
   public isDodging = false;
   public dodgeTimer = 0;
   public dodgeDuration = 0.35;
   public dodgeDir = new THREE.Vector3();
   public isPerfectDodge = false;
 
-  // Marvel's Spider-Man Air Combat & Juggle Physics
+  // Shadow Aerial Combat & Juggle Physics
   public isAirJuggling = false;
   public airJuggleTimer = 0;
 
@@ -139,16 +139,16 @@ export class SpiderPhysics {
   }
 
   /**
-   * Shoot web and attach for swinging.
-   * Uses Insomniac-style smart conical search to automatically find
+   * Fire kaginawa cable and attach for pendulum swinging.
+   * Uses smart conical search to automatically find
    * the best skyscraper anchor to the left or right of player direction.
    */
-  public attachWeb(origin: THREE.Vector3, lookDir: THREE.Vector3, city: PlayableWorld): boolean {
+  public attachShadowTraversal(origin: THREE.Vector3, lookDir: THREE.Vector3, city: PlayableWorld): boolean {
     const swingDir = lookDir.clone();
     swingDir.y = Math.max(swingDir.y, 0.15);
     swingDir.normalize();
 
-    const hit = city.findBestWebAnchor(origin, swingDir, 140);
+    const hit = city.findBestShadowTraversalAnchor(origin, swingDir, 140);
     if (hit) {
       this.activeAnchorSide = hit.side;
       const initialDist = origin.distanceTo(hit.point);
@@ -171,18 +171,18 @@ export class SpiderPhysics {
         this.velocity.addScaledVector(kickDir, Math.max(0, 16 - horizSpeed));
       }
 
-      soundEngine.playWebShoot();
-      soundEngine.playWebAttach();
+      soundEngine.playShadowTraversalShoot();
+      soundEngine.playShadowTraversalAttach();
       return true;
     }
     return false;
   }
 
   /**
-   * Release current web swing (Space or releasing swing key).
-   * Catapults the hero forward and upward in a graceful superhero arc.
+   * Release current kaginawa swing (Space or releasing swing key).
+   * Catapults the hero forward and upward in a graceful acrobatic arc.
    */
-  public releaseWeb(jumpBoost = false) {
+  public releaseShadowTraversal(jumpBoost = false) {
     if (this.state === 'SWINGING') {
       this.state = 'AIR';
       this.activeAnchor = null;
@@ -212,7 +212,7 @@ export class SpiderPhysics {
   }
 
   /**
-   * Start Point-Zip / Web-Zip to a targeted building wall, ledge or roof (RMB click).
+   * Start Point-Zip / Grapple-Zip to a targeted building wall, ledge or roof (RMB click).
    */
   public startZipToTarget(target: ZipTarget, onComplete?: () => void) {
     this.state = 'ZIP_TO_WALL';
@@ -230,30 +230,30 @@ export class SpiderPhysics {
     this.activeAnchor = null;
     this.velocity.set(0, 0, 0);
 
-    soundEngine.playWebShoot();
+    soundEngine.playShadowTraversalShoot();
     soundEngine.playJump();
   }
 
   /**
-   * Start Web-Strike Combat Attack (Insomniac Spider-Man Signature Move)
-   * Shoots twin web strands to enemy and rockets into them for a flying missile dropkick!
+   * Start Shadow-Strike Combat Attack (Signature Kaginawa Lunge)
+   * Shoots twin grapple lines to enemy and rockets into them for a flying missile dropkick!
    */
-  public startWebStrike(targetPos: THREE.Vector3, onHit?: () => void) {
-    this.state = 'WEB_STRIKE';
-    this.webStrikeStartPos.copy(this.position);
-    this.webStrikeTarget = targetPos.clone();
-    this.onWebStrikeHit = onHit;
+  public startShadowTraversalStrike(targetPos: THREE.Vector3, onHit?: () => void) {
+    this.state = 'SHADOW_STRIKE';
+    this.shadowTraversalStrikeStartPos.copy(this.position);
+    this.shadowTraversalStrikeTarget = targetPos.clone();
+    this.onShadowTraversalStrikeHit = onHit;
     const dist = this.position.distanceTo(targetPos);
-    this.webStrikeDuration = Math.max(0.12, Math.min(0.38, dist / 55));
-    this.webStrikeTimer = 0;
+    this.shadowTraversalStrikeDuration = Math.max(0.12, Math.min(0.38, dist / 55));
+    this.shadowTraversalStrikeTimer = 0;
     this.activeAnchor = null;
     this.velocity.set(0, 0, 0);
 
-    soundEngine.playWebShoot();
+    soundEngine.playShadowTraversalShoot();
   }
 
   /**
-   * Insomniac Spider-Man Acrobatic Combat Dodge & Perfect Dodge:
+   * Acrobatic Combat Dodge & Perfect Dodge:
    * Evasive slip / roll / back-handspring that swiftly evades attacks.
    */
   public triggerDodge(dodgeVector: THREE.Vector3, isPerfect = false) {
@@ -270,7 +270,7 @@ export class SpiderPhysics {
   }
 
   /**
-   * Marvel's Spider-Man Aerial Juggle float physics.
+   * Shadow Aerial Juggle float physics.
    * Holds character in mid-air momentarily to execute air combo strikes.
    */
   public triggerAirJugglePhysics(duration = 0.35) {
@@ -332,7 +332,7 @@ export class SpiderPhysics {
    */
   public update(
     dt: number,
-    input: { forward: number; strafe: number; jump: boolean; sprint: boolean; webSwing: boolean; crouch?: boolean; isInCombat?: boolean; isAttacking?: boolean },
+    input: { forward: number; strafe: number; jump: boolean; sprint: boolean; shadowSwing: boolean; crouch?: boolean; isInCombat?: boolean; isAttacking?: boolean },
     camYaw: number,
     city: PlayableWorld
   ) {
@@ -412,7 +412,7 @@ export class SpiderPhysics {
 
     const currentHorizSpeed = currentHorizVel.length();
 
-    // Marvel's Spider-Man Athletic Skid Turn upon sudden 120-180 degree direction reversal
+    // Athletic Skid Turn upon sudden 120-180 degree direction reversal
     if (
       this.state === 'GROUND' &&
       !input.isAttacking &&
@@ -540,9 +540,9 @@ export class SpiderPhysics {
           this.velocity.y = -2; // Ground clamp
         }
 
-        // Web swing latch from ground edge
-        if (input.webSwing && !this.activeAnchor) {
-          const attached = this.attachWeb(this.position, forwardVec, city);
+        // Grapple swing latch from ground edge
+        if (input.shadowSwing && !this.activeAnchor) {
+          const attached = this.attachShadowTraversal(this.position, forwardVec, city);
           if (attached) {
             this.velocity.y = 10;
           }
@@ -596,9 +596,9 @@ export class SpiderPhysics {
           this.velocity.y += this.gravity * 0.45 * delta;
         }
 
-        // Web swing latch if E is held or pressed
-        if (input.webSwing && !this.activeAnchor) {
-          this.attachWeb(this.position, forwardVec, city);
+        // Grapple swing latch if E is held or pressed
+        if (input.shadowSwing && !this.activeAnchor) {
+          this.attachShadowTraversal(this.position, forwardVec, city);
         }
         break;
       }
@@ -612,8 +612,8 @@ export class SpiderPhysics {
         this.swingTime += delta;
 
         // Space or releasing swing button releases swing with catapult launch
-        if (input.jump || !input.webSwing) {
-          this.releaseWeb(true);
+        if (input.jump || !input.shadowSwing) {
+          this.releaseShadowTraversal(true);
           break;
         }
 
@@ -689,7 +689,7 @@ export class SpiderPhysics {
           break;
         }
 
-        // Insomniac Point Launch: pressing Jump before or during arrival catapults forward skyward
+        // Shadow Point Launch: pressing Jump before or during arrival catapults forward skyward
         if (input.jump) {
           this.onZipComplete = undefined;
           const launchDir = this.zipTarget.point.clone().sub(this.zipStartPos).normalize();
@@ -724,7 +724,7 @@ export class SpiderPhysics {
 
         if (progress >= 1) {
           // Arrived cleanly at target building!
-          soundEngine.playWebAttach();
+          soundEngine.playShadowTraversalAttach();
           if (this.zipTarget.isRoof) {
             // Firmly and cleanly land ON TOP of the roof — zero clipping
             this.position.set(this.zipTarget.point.x, this.zipTarget.roofY, this.zipTarget.point.z);
@@ -753,30 +753,30 @@ export class SpiderPhysics {
         return; // Skip standard physics integration while zipping
       }
 
-      case 'WEB_STRIKE': {
-        if (!this.webStrikeTarget) {
+      case 'SHADOW_STRIKE': {
+        if (!this.shadowTraversalStrikeTarget) {
           this.state = 'AIR';
           break;
         }
 
-        this.webStrikeTimer += delta;
-        const progress = Math.min(1, this.webStrikeTimer / this.webStrikeDuration);
+        this.shadowTraversalStrikeTimer += delta;
+        const progress = Math.min(1, this.shadowTraversalStrikeTimer / this.shadowTraversalStrikeDuration);
         const ease = Math.sin((progress * Math.PI) / 2);
-        this.position.lerpVectors(this.webStrikeStartPos, this.webStrikeTarget, ease);
+        this.position.lerpVectors(this.shadowTraversalStrikeStartPos, this.shadowTraversalStrikeTarget, ease);
 
-        const toDest = this.webStrikeTarget.clone().sub(this.webStrikeStartPos);
+        const toDest = this.shadowTraversalStrikeTarget.clone().sub(this.shadowTraversalStrikeStartPos);
         if (toDest.x * toDest.x + toDest.z * toDest.z > 0.5) {
           this.facingAngle = Math.atan2(toDest.x, toDest.z);
         }
 
         if (progress >= 1) {
-          if (this.onWebStrikeHit) {
-            this.onWebStrikeHit();
+          if (this.onShadowTraversalStrikeHit) {
+            this.onShadowTraversalStrikeHit();
           }
           this.state = 'GROUND';
           this.velocity.set(toDest.x, 0, toDest.z).normalize().multiplyScalar(9);
           this.superheroLandingTimer = 0.24;
-          this.webStrikeTarget = null;
+          this.shadowTraversalStrikeTarget = null;
         }
         return;
       }
@@ -985,7 +985,7 @@ export class SpiderPhysics {
       const wallHeightAbove = (col.roofY ?? this.position.y + 50) - this.position.y;
 
       if (this.state === 'SWINGING') {
-        // AUTOMATIC WALL-RUN FROM WEB SWING:
+        // AUTOMATIC WALL-RUN FROM KAGINAWA SWING:
         // Convert kinetic swinging momentum directly into vertical wall run
         const horizSpeed = Math.sqrt(this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z);
         this.state = 'WALL_RUN';
@@ -993,7 +993,7 @@ export class SpiderPhysics {
         this.activeAnchor = null;
         this.velocity.y = Math.max(22.0, horizSpeed * 1.15 + Math.max(0, this.velocity.y));
         this.facingAngle = Math.atan2(-col.wallNormal.x, -col.wallNormal.z);
-        soundEngine.playWebAttach();
+        soundEngine.playShadowTraversalAttach();
         soundEngine.playFootstep(true, true);
       } else if (this.state === 'GROUND' || (col.isGrounded && this.state !== 'WALL_RUN' && this.state !== 'WALL_STICK')) {
         // Slide cleanly against wall while running/walking on street, podium roof, or terrace
@@ -1014,7 +1014,7 @@ export class SpiderPhysics {
           this.activeAnchor = null;
           this.velocity.y = Math.max(this.wallRunSpeed, 18.0);
           this.facingAngle = Math.atan2(-col.wallNormal.x, -col.wallNormal.z);
-          soundEngine.playWebAttach();
+          soundEngine.playShadowTraversalAttach();
           soundEngine.playFootstep(true, true);
         } else if (col.isGrounded) {
           this.state = 'GROUND';
@@ -1031,7 +1031,7 @@ export class SpiderPhysics {
         } else {
           this.state = 'WALL_STICK';
         }
-        soundEngine.playWebAttach();
+        soundEngine.playShadowTraversalAttach();
       }
     } else {
       if (this.state === 'GROUND' && !col.isGrounded) {
@@ -1111,7 +1111,7 @@ export class SpiderPhysics {
         this.position.x = signX * boundHard;
         this.velocity.x = -signX * Math.max(10.0, Math.abs(this.velocity.x) * 0.5);
         if (this.state === 'SWINGING') {
-          this.releaseWeb(false);
+          this.releaseShadowTraversal(false);
         }
       }
     }
@@ -1127,7 +1127,7 @@ export class SpiderPhysics {
         this.position.z = signZ * boundHard;
         this.velocity.z = -signZ * Math.max(10.0, Math.abs(this.velocity.z) * 0.5);
         if (this.state === 'SWINGING') {
-          this.releaseWeb(false);
+          this.releaseShadowTraversal(false);
         }
       }
     }

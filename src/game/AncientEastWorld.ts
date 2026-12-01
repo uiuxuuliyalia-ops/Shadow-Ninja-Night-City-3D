@@ -2748,7 +2748,7 @@ export class AncientEastWorld implements PlayableWorld {
     return new THREE.Vector3(0, 0.5, 4);
   }
 
-  public findBestWebAnchor(
+  public findBestShadowTraversalAnchor(
     origin: THREE.Vector3,
     lookDir: THREE.Vector3,
     maxDistance = 120

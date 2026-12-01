@@ -894,8 +894,8 @@ export function updateEnemyBiomechanics(
     return;
   }
 
-  // 4. WEB WRAPPED / BLINDED / STUNNED (Articulated IK Poses)
-  if (input.state === 'WEB_WRAPPED') {
+  // 4. SHADOW SNARED / BLINDED / STUNNED (Articulated IK Poses)
+  if (input.state === 'SHADOW_SNARED') {
     const struggle = Math.sin(animTime * 16);
     const springHipsY = bio.hipsYSpring.update(safeDt, 0.91);
     rig.hips.position.y = springHipsY;

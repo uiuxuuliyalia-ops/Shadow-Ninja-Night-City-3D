@@ -888,15 +888,15 @@ export const GameMenu: React.FC<GameMenuProps> = ({
                 </div>
                 <div className="flex items-center gap-2.5 p-2.5 bg-cyan-950/30 shinobi-bevel-sm border border-cyan-500/25">
                   <kbd className="px-2 py-0.5 bg-cyan-600 text-white font-mono font-bold min-w-[64px] text-center text-[11px]">
-                    {t.ctrlWebPellet}
+                    {t.ctrlShadowTraversalExecute}
                   </kbd>
-                  <span className="text-cyan-100 text-[11px] font-medium">{t.ctrlWebPelletDesc}</span>
+                  <span className="text-cyan-100 text-[11px] font-medium">{t.ctrlShadowTraversalExecuteDesc}</span>
                 </div>
                 <div className="flex items-center gap-2.5 p-2.5 bg-sky-950/30 shinobi-bevel-sm border border-sky-500/25">
                   <kbd className="px-2 py-0.5 bg-sky-600 text-white font-mono font-bold min-w-[64px] text-center text-[11px]">
-                    {t.ctrlWebCocoon}
+                    {t.ctrlShadowTraversalSnare}
                   </kbd>
-                  <span className="text-sky-100 text-[11px] font-medium">{t.ctrlWebCocoonDesc}</span>
+                  <span className="text-sky-100 text-[11px] font-medium">{t.ctrlShadowTraversalSnareDesc}</span>
                 </div>
                 <div className="flex items-center gap-2.5 p-2.5 bg-[#0b1121] shinobi-bevel-sm border border-white/10">
                   <kbd className="px-2 py-0.5 bg-white/10 border border-white/15 text-amber-300 font-mono font-bold min-w-[64px] text-center text-[11px]">

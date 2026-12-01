@@ -15,7 +15,7 @@ export interface Ch0InteractableState {
   cooldown: number;
 }
 
-export interface RaidenProjectile {
+export interface KagemaruProjectile {
   mesh: THREE.Group;
   position: THREE.Vector3;
   velocity: THREE.Vector3;
@@ -33,9 +33,9 @@ export interface Ch0FrameEvents {
   lootedCrateCount: number;
   healedFromCabinet: boolean;
   hvacLaunched: boolean;
-  raidenDamageDealtToPlayer: number;
-  raidenParriedReturn: boolean;
-  raidenDefeatedNow: boolean;
+  kagemaruDamageDealtToPlayer: number;
+  kagemaruParriedReturn: boolean;
+  kagemaruDefeatedNow: boolean;
 }
 
 const HELIPAD_Y = 170;
@@ -80,29 +80,29 @@ export class Chapter0SpireScene implements PlayableWorld {
   public interactables: Ch0InteractableState[] = [];
   public jammersAlive = 2;
 
-  // Cyber-Shogun Raiden Boss state
-  public raidenGroup!: THREE.Group;
-  private raidenLeftArm!: THREE.Group;
-  private raidenRightArm!: THREE.Group;
-  private raidenKatana!: THREE.Group;
-  private raidenShieldDome!: THREE.Mesh;
-  private raidenVisorMat!: THREE.MeshStandardMaterial;
-  public raidenPos = new THREE.Vector3(0, HELIPAD_Y, -13.5);
-  public raidenYaw = 0;
-  public raidenHp = 520;
-  public raidenMaxHp = 520;
-  public raidenShield = 180;
-  public raidenMaxShield = 180;
-  public raidenStaggerTimer = 0;
-  public raidenAttackTimer = 1.8;
-  public raidenTelegraphTimer = 0;
-  public raidenSwingAnim = 0;
-  public raidenDashVel = new THREE.Vector3();
-  public raidenDefeated = false;
-  public raidenVisible = true;
+  // Iron-Shogun Kagemaru Boss state
+  public kagemaruGroup!: THREE.Group;
+  private kagemaruLeftArm!: THREE.Group;
+  private kagemaruRightArm!: THREE.Group;
+  private kagemaruKatana!: THREE.Group;
+  private kagemaruShieldDome!: THREE.Mesh;
+  private kagemaruVisorMat!: THREE.MeshStandardMaterial;
+  public kagemaruPos = new THREE.Vector3(0, HELIPAD_Y, -13.5);
+  public kagemaruYaw = 0;
+  public kagemaruHp = 520;
+  public kagemaruMaxHp = 520;
+  public kagemaruShield = 180;
+  public kagemaruMaxShield = 180;
+  public kagemaruStaggerTimer = 0;
+  public kagemaruAttackTimer = 1.8;
+  public kagemaruTelegraphTimer = 0;
+  public kagemaruSwingAnim = 0;
+  public kagemaruDashVel = new THREE.Vector3();
+  public kagemaruDefeated = false;
+  public kagemaruVisible = true;
 
   // Projectiles (Bullet Time parryable barrage + duel darts/waves)
-  public projectiles: RaidenProjectile[] = [];
+  public projectiles: KagemaruProjectile[] = [];
 
   // Coins atop spire corners
   private coins: { basePos: THREE.Vector3; collected: boolean; phase: number }[] = [];
@@ -120,7 +120,7 @@ export class Chapter0SpireScene implements PlayableWorld {
     this.buildSpireTowerAndSkyline();
     this.buildChronoVortexAndChopper();
     this.buildAll32StoryObjects();
-    this.buildCyberShogunRaiden();
+    this.buildIronShogunKagemaru();
     this.buildEffectsPools();
     this.buildSpireCoins();
     this.buildMinimapStubBlocks();
@@ -824,7 +824,7 @@ export class Chapter0SpireScene implements PlayableWorld {
       });
     });
 
-    // 21. high_tech_scroll_vault (Opened Scroll VII sarcophagus behind Raiden)
+    // 21. high_tech_scroll_vault (Opened Scroll VII sarcophagus behind Kagemaru)
     const vaultGroup = new THREE.Group();
     const vBase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.1, 1.8), steelDark);
     vBase.position.y = 0.55;
@@ -1016,9 +1016,9 @@ export class Chapter0SpireScene implements PlayableWorld {
     });
   }
 
-  private buildCyberShogunRaiden() {
-    this.raidenGroup = new THREE.Group();
-    this.raidenGroup.position.copy(this.raidenPos);
+  private buildIronShogunKagemaru() {
+    this.kagemaruGroup = new THREE.Group();
+    this.kagemaruGroup.position.copy(this.kagemaruPos);
 
     const armorDark = new THREE.MeshStandardMaterial({ color: 0x0b0f19, metalness: 0.88, roughness: 0.24 });
     const crimsonTrim = new THREE.MeshStandardMaterial({
@@ -1029,14 +1029,14 @@ export class Chapter0SpireScene implements PlayableWorld {
       roughness: 0.28,
     });
     const goldHorn = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.92, roughness: 0.18 });
-    this.raidenVisorMat = new THREE.MeshStandardMaterial({
+    this.kagemaruVisorMat = new THREE.MeshStandardMaterial({
       color: 0xff2a6d,
       emissive: 0xff2a6d,
       emissiveIntensity: 2.4,
       roughness: 0.1,
     });
 
-    // Articulated Cyber-Shogun torso, shoulder pauldrons, kabuto helmet & glowing odachi
+    // Articulated Iron-Shogun torso, shoulder pauldrons, kabuto helmet & glowing odachi
     const legL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.96, 0.34), armorDark);
     legL.position.set(-0.24, 0.48, 0);
     const legR = legL.clone();
@@ -1056,7 +1056,7 @@ export class Chapter0SpireScene implements PlayableWorld {
 
     const helmet = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.42, 8), armorDark);
     helmet.position.y = 2.12;
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.18), this.raidenVisorMat);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.18), this.kagemaruVisorMat);
     visor.position.set(0, 2.1, 0.26);
 
     const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.58, 5), goldHorn);
@@ -1066,29 +1066,29 @@ export class Chapter0SpireScene implements PlayableWorld {
     hornR.position.x = 0.24;
     hornR.rotation.z = -0.42;
 
-    this.raidenLeftArm = new THREE.Group();
-    this.raidenLeftArm.position.set(-0.56, 1.72, 0);
+    this.kagemaruLeftArm = new THREE.Group();
+    this.kagemaruLeftArm.position.set(-0.56, 1.72, 0);
     const armMeshL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.78, 0.26), armorDark);
     armMeshL.position.y = -0.34;
-    this.raidenLeftArm.add(armMeshL);
+    this.kagemaruLeftArm.add(armMeshL);
 
-    this.raidenRightArm = new THREE.Group();
-    this.raidenRightArm.position.set(0.56, 1.72, 0);
+    this.kagemaruRightArm = new THREE.Group();
+    this.kagemaruRightArm.position.set(0.56, 1.72, 0);
     const armMeshR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.78, 0.26), armorDark);
     armMeshR.position.y = -0.34;
-    this.raidenRightArm.add(armMeshR);
+    this.kagemaruRightArm.add(armMeshR);
 
-    this.raidenKatana = new THREE.Group();
-    this.raidenKatana.position.set(0, -0.7, 0.18);
+    this.kagemaruKatana = new THREE.Group();
+    this.kagemaruKatana.position.set(0, -0.7, 0.18);
     const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.38, 8), goldHorn);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.95, 0.14), this.raidenVisorMat);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.95, 0.14), this.kagemaruVisorMat);
     blade.position.y = 1.05;
     blade.rotation.x = 0.72;
-    this.raidenKatana.add(hilt, blade);
-    this.raidenRightArm.add(this.raidenKatana);
+    this.kagemaruKatana.add(hilt, blade);
+    this.kagemaruRightArm.add(this.kagemaruKatana);
 
     // Translucent Crimson Energy Shield Dome
-    this.raidenShieldDome = new THREE.Mesh(
+    this.kagemaruShieldDome = new THREE.Mesh(
       new THREE.SphereGeometry(1.65, 18, 14),
       new THREE.MeshBasicMaterial({
         color: 0xff2a6d,
@@ -1097,9 +1097,9 @@ export class Chapter0SpireScene implements PlayableWorld {
         wireframe: true,
       })
     );
-    this.raidenShieldDome.position.y = 1.35;
+    this.kagemaruShieldDome.position.y = 1.35;
 
-    this.raidenGroup.add(
+    this.kagemaruGroup.add(
       legL,
       legR,
       torso,
@@ -1110,12 +1110,12 @@ export class Chapter0SpireScene implements PlayableWorld {
       visor,
       hornL,
       hornR,
-      this.raidenLeftArm,
-      this.raidenRightArm,
-      this.raidenShieldDome
+      this.kagemaruLeftArm,
+      this.kagemaruRightArm,
+      this.kagemaruShieldDome
     );
-    this.raidenGroup.scale.setScalar(1.18);
-    this.cityGroup.add(this.raidenGroup);
+    this.kagemaruGroup.scale.setScalar(1.18);
+    this.cityGroup.add(this.kagemaruGroup);
   }
 
   private buildEffectsPools() {
@@ -1217,7 +1217,7 @@ export class Chapter0SpireScene implements PlayableWorld {
       { ox: 1.8, oz: -8.5, kind: 'wave' },
     ];
     for (const s of spawnOffsets) {
-      const origin = new THREE.Vector3(this.raidenPos.x + s.ox, HELIPAD_Y + 1.45, this.raidenPos.z + s.oz);
+      const origin = new THREE.Vector3(this.kagemaruPos.x + s.ox, HELIPAD_Y + 1.45, this.kagemaruPos.z + s.oz);
       this.spawnProjectile(origin, new THREE.Vector3(-s.ox * 0.15, -0.05, 1).normalize().multiplyScalar(19), s.kind);
     }
   }
@@ -1266,8 +1266,8 @@ export class Chapter0SpireScene implements PlayableWorld {
       if (p.position.distanceTo(playerPos) <= 13.5) {
         p.parried = true;
         parriedCount++;
-        const toRaiden = this.raidenPos.clone().add(new THREE.Vector3(0, 1.4, 0)).sub(p.position).normalize();
-        p.velocity.copy(toRaiden).multiplyScalar(32);
+        const toKagemaru = this.kagemaruPos.clone().add(new THREE.Vector3(0, 1.4, 0)).sub(p.position).normalize();
+        p.velocity.copy(toKagemaru).multiplyScalar(32);
         p.mesh.traverse((c) => {
           if (c instanceof THREE.Mesh && c.material instanceof THREE.MeshBasicMaterial) {
             c.material.color.setHex(0x00e5ff);
@@ -1312,9 +1312,9 @@ export class Chapter0SpireScene implements PlayableWorld {
             item.mesh.visible = false;
             events.explodedCount++;
             this.triggerExplosionRing(item.position, 0x38bdf8);
-            if (!this.raidenDefeated && this.raidenPos.distanceTo(item.position) <= 11.5) {
-              this.damageRaiden(95, true);
-              this.raidenStaggerTimer = Math.max(this.raidenStaggerTimer, 2.4);
+            if (!this.kagemaruDefeated && this.kagemaruPos.distanceTo(item.position) <= 11.5) {
+              this.damageKagemaru(95, true);
+              this.kagemaruStaggerTimer = Math.max(this.kagemaruStaggerTimer, 2.4);
             }
           }
         } else if (item.kind === 'jammer') {
@@ -1341,15 +1341,15 @@ export class Chapter0SpireScene implements PlayableWorld {
       }
     }
 
-    // 2. Check Cyber-Shogun Raiden
-    if (!this.raidenDefeated && this.raidenVisible) {
-      if (this.raidenPos.distanceTo(pos) <= radius + 1.85) {
+    // 2. Check Iron-Shogun Kagemaru
+    if (!this.kagemaruDefeated && this.kagemaruVisible) {
+      if (this.kagemaruPos.distanceTo(pos) <= radius + 1.85) {
         const jammerPenalty = this.jammersAlive > 0 ? 0.65 : 1.0;
-        this.damageRaiden(Math.round(damage * jammerPenalty), false);
+        this.damageKagemaru(Math.round(damage * jammerPenalty), false);
         hitAnything = true;
-        if (this.raidenHp <= 0 && !this.raidenDefeated) {
-          this.raidenDefeated = true;
-          events.raidenDefeatedNow = true;
+        if (this.kagemaruHp <= 0 && !this.kagemaruDefeated) {
+          this.kagemaruDefeated = true;
+          events.kagemaruDefeatedNow = true;
         }
       }
     }
@@ -1357,21 +1357,21 @@ export class Chapter0SpireScene implements PlayableWorld {
     return hitAnything;
   }
 
-  public damageRaiden(amount: number, stripShield: boolean) {
-    if (this.raidenDefeated) return;
-    if (this.raidenShield > 0) {
+  public damageKagemaru(amount: number, stripShield: boolean) {
+    if (this.kagemaruDefeated) return;
+    if (this.kagemaruShield > 0) {
       const mult = stripShield ? 1.85 : 1.0;
-      const absorbed = Math.min(this.raidenShield, amount * mult);
-      this.raidenShield = Math.max(0, this.raidenShield - absorbed);
+      const absorbed = Math.min(this.kagemaruShield, amount * mult);
+      this.kagemaruShield = Math.max(0, this.kagemaruShield - absorbed);
       const overflow = Math.max(0, amount - absorbed / mult);
-      this.raidenHp = Math.max(0, this.raidenHp - overflow);
-      if (this.raidenShield <= 0) {
-        this.raidenStaggerTimer = Math.max(this.raidenStaggerTimer, 2.0);
-        this.triggerExplosionRing(this.raidenPos, 0xff2a6d);
+      this.kagemaruHp = Math.max(0, this.kagemaruHp - overflow);
+      if (this.kagemaruShield <= 0) {
+        this.kagemaruStaggerTimer = Math.max(this.kagemaruStaggerTimer, 2.0);
+        this.triggerExplosionRing(this.kagemaruPos, 0xff2a6d);
       }
     } else {
-      const bonus = this.raidenStaggerTimer > 0 ? 1.35 : 1.0;
-      this.raidenHp = Math.max(0, this.raidenHp - amount * bonus);
+      const bonus = this.kagemaruStaggerTimer > 0 ? 1.35 : 1.0;
+      this.kagemaruHp = Math.max(0, this.kagemaruHp - amount * bonus);
     }
   }
 
@@ -1389,9 +1389,9 @@ export class Chapter0SpireScene implements PlayableWorld {
       lootedCrateCount: 0,
       healedFromCabinet: false,
       hvacLaunched: false,
-      raidenDamageDealtToPlayer: 0,
-      raidenParriedReturn: false,
-      raidenDefeatedNow: false,
+      kagemaruDamageDealtToPlayer: 0,
+      kagemaruParriedReturn: false,
+      kagemaruDefeatedNow: false,
     };
 
     // Storm lightning cycle
@@ -1454,22 +1454,22 @@ export class Chapter0SpireScene implements PlayableWorld {
         p.mesh.rotation.y += dt * 6;
       }
 
-      if (p.parried && !this.raidenDefeated) {
-        if (p.position.distanceTo(this.raidenPos.clone().add(new THREE.Vector3(0, 1.4, 0))) <= 2.1) {
-          this.damageRaiden(42, true);
-          events.raidenParriedReturn = true;
+      if (p.parried && !this.kagemaruDefeated) {
+        if (p.position.distanceTo(this.kagemaruPos.clone().add(new THREE.Vector3(0, 1.4, 0))) <= 2.1) {
+          this.damageKagemaru(42, true);
+          events.kagemaruParriedReturn = true;
           p.active = false;
           this.cityGroup.remove(p.mesh);
           this.projectiles.splice(i, 1);
-          if (this.raidenHp <= 0 && !this.raidenDefeated) {
-            this.raidenDefeated = true;
-            events.raidenDefeatedNow = true;
+          if (this.kagemaruHp <= 0 && !this.kagemaruDefeated) {
+            this.kagemaruDefeated = true;
+            events.kagemaruDefeatedNow = true;
           }
           continue;
         }
       } else if (!p.parried) {
         if (p.position.distanceTo(playerPos.clone().add(new THREE.Vector3(0, 1.0, 0))) <= 1.35) {
-          events.raidenDamageDealtToPlayer += p.kind === 'wave' ? 14 : 9;
+          events.kagemaruDamageDealtToPlayer += p.kind === 'wave' ? 14 : 9;
           p.active = false;
           this.cityGroup.remove(p.mesh);
           this.projectiles.splice(i, 1);
@@ -1483,72 +1483,72 @@ export class Chapter0SpireScene implements PlayableWorld {
       }
     }
 
-    // Update Cyber-Shogun Raiden duel AI
-    this.raidenGroup.visible = this.raidenVisible && !this.raidenDefeated;
-    this.raidenShieldDome.visible = this.raidenShield > 0 && !this.raidenDefeated;
-    this.raidenShieldDome.rotation.y += dt * 1.8;
+    // Update Iron-Shogun Kagemaru duel AI
+    this.kagemaruGroup.visible = this.kagemaruVisible && !this.kagemaruDefeated;
+    this.kagemaruShieldDome.visible = this.kagemaruShield > 0 && !this.kagemaruDefeated;
+    this.kagemaruShieldDome.rotation.y += dt * 1.8;
 
-    if (combatActive && !this.raidenDefeated && this.raidenVisible) {
-      const toPlayer = playerPos.clone().sub(this.raidenPos);
+    if (combatActive && !this.kagemaruDefeated && this.kagemaruVisible) {
+      const toPlayer = playerPos.clone().sub(this.kagemaruPos);
       toPlayer.y = 0;
       const dist = toPlayer.length();
       if (dist > 0.05) {
         const targetYaw = Math.atan2(toPlayer.x, toPlayer.z);
-        this.raidenYaw = targetYaw;
-        this.raidenGroup.rotation.y = targetYaw;
+        this.kagemaruYaw = targetYaw;
+        this.kagemaruGroup.rotation.y = targetYaw;
       }
 
-      if (this.raidenStaggerTimer > 0) {
-        this.raidenStaggerTimer -= dt;
-        this.raidenVisorMat.emissive.setHex(0xf59e0b);
-        this.raidenLeftArm.rotation.x = -0.35;
-        this.raidenRightArm.rotation.x = 0.25;
+      if (this.kagemaruStaggerTimer > 0) {
+        this.kagemaruStaggerTimer -= dt;
+        this.kagemaruVisorMat.emissive.setHex(0xf59e0b);
+        this.kagemaruLeftArm.rotation.x = -0.35;
+        this.kagemaruRightArm.rotation.x = 0.25;
       } else {
-        this.raidenVisorMat.emissive.setHex(0xff2a6d);
+        this.kagemaruVisorMat.emissive.setHex(0xff2a6d);
 
         // Move toward hero smoothly along helipad bounds
         if (dist > 3.1) {
           toPlayer.normalize();
-          this.raidenPos.addScaledVector(toPlayer, dt * 6.8);
+          this.kagemaruPos.addScaledVector(toPlayer, dt * 6.8);
         }
-        this.raidenPos.addScaledVector(this.raidenDashVel, dt);
-        this.raidenDashVel.multiplyScalar(Math.max(0, 1 - 6 * dt));
-        this.raidenPos.x = THREE.MathUtils.clamp(this.raidenPos.x, -19, 19);
-        this.raidenPos.z = THREE.MathUtils.clamp(this.raidenPos.z, -19, 19);
-        this.raidenPos.y = HELIPAD_Y;
+        this.kagemaruPos.addScaledVector(this.kagemaruDashVel, dt);
+        this.kagemaruDashVel.multiplyScalar(Math.max(0, 1 - 6 * dt));
+        this.kagemaruPos.x = THREE.MathUtils.clamp(this.kagemaruPos.x, -19, 19);
+        this.kagemaruPos.z = THREE.MathUtils.clamp(this.kagemaruPos.z, -19, 19);
+        this.kagemaruPos.y = HELIPAD_Y;
 
-        this.raidenAttackTimer -= dt;
-        if (this.raidenTelegraphTimer > 0) {
-          this.raidenTelegraphTimer -= dt;
-          this.raidenRightArm.rotation.x = -2.2;
-          if (this.raidenTelegraphTimer <= 0) {
-            this.raidenSwingAnim = 0.35;
+        this.kagemaruAttackTimer -= dt;
+        if (this.kagemaruTelegraphTimer > 0) {
+          this.kagemaruTelegraphTimer -= dt;
+          this.kagemaruRightArm.rotation.x = -2.2;
+          if (this.kagemaruTelegraphTimer <= 0) {
+            this.kagemaruSwingAnim = 0.35;
             if (dist <= 4.4) {
-              events.raidenDamageDealtToPlayer += 18;
+              events.kagemaruDamageDealtToPlayer += 18;
             } else {
-              const dir = playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)).sub(this.raidenPos.clone().add(new THREE.Vector3(0, 1.4, 0))).normalize();
+              const dir = playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)).sub(this.kagemaruPos.clone().add(new THREE.Vector3(0, 1.4, 0))).normalize();
               this.spawnProjectile(
-                this.raidenPos.clone().add(new THREE.Vector3(0, 1.45, 0)),
+                this.kagemaruPos.clone().add(new THREE.Vector3(0, 1.45, 0)),
                 dir.multiplyScalar(23),
                 dist > 9 ? 'wave' : 'dart'
               );
             }
           }
-        } else if (this.raidenAttackTimer <= 0) {
-          this.raidenTelegraphTimer = 0.65;
-          this.raidenAttackTimer = 2.2 + Math.random() * 0.9;
+        } else if (this.kagemaruAttackTimer <= 0) {
+          this.kagemaruTelegraphTimer = 0.65;
+          this.kagemaruAttackTimer = 2.2 + Math.random() * 0.9;
           if (dist <= 5.5 && toPlayer.lengthSq() > 0.01) {
-            this.raidenDashVel.copy(toPlayer.normalize().multiplyScalar(14));
+            this.kagemaruDashVel.copy(toPlayer.normalize().multiplyScalar(14));
           }
-        } else if (this.raidenSwingAnim > 0) {
-          this.raidenSwingAnim -= dt;
-          this.raidenRightArm.rotation.x = 1.25;
+        } else if (this.kagemaruSwingAnim > 0) {
+          this.kagemaruSwingAnim -= dt;
+          this.kagemaruRightArm.rotation.x = 1.25;
         } else {
-          this.raidenRightArm.rotation.x = -0.4 + Math.sin(t * 4) * 0.12;
-          this.raidenLeftArm.rotation.x = -0.25 - Math.sin(t * 4) * 0.1;
+          this.kagemaruRightArm.rotation.x = -0.4 + Math.sin(t * 4) * 0.12;
+          this.kagemaruLeftArm.rotation.x = -0.25 - Math.sin(t * 4) * 0.1;
         }
       }
-      this.raidenGroup.position.copy(this.raidenPos);
+      this.kagemaruGroup.position.copy(this.kagemaruPos);
     }
 
     // Update explosion rings & wall slide sparks
@@ -1580,15 +1580,15 @@ export class Chapter0SpireScene implements PlayableWorld {
   }
 
   public resetForReplay() {
-    this.raidenHp = this.raidenMaxHp;
-    this.raidenShield = this.raidenMaxShield;
-    this.raidenStaggerTimer = 0;
-    this.raidenAttackTimer = 1.8;
-    this.raidenTelegraphTimer = 0;
-    this.raidenDefeated = false;
-    this.raidenVisible = true;
-    this.raidenPos.set(0, HELIPAD_Y, -13.5);
-    this.raidenGroup.position.copy(this.raidenPos);
+    this.kagemaruHp = this.kagemaruMaxHp;
+    this.kagemaruShield = this.kagemaruMaxShield;
+    this.kagemaruStaggerTimer = 0;
+    this.kagemaruAttackTimer = 1.8;
+    this.kagemaruTelegraphTimer = 0;
+    this.kagemaruDefeated = false;
+    this.kagemaruVisible = true;
+    this.kagemaruPos.set(0, HELIPAD_Y, -13.5);
+    this.kagemaruGroup.position.copy(this.kagemaruPos);
     this.jammersAlive = 2;
     this.clearProjectiles();
     for (const item of this.interactables) {
@@ -1604,7 +1604,7 @@ export class Chapter0SpireScene implements PlayableWorld {
     return new THREE.Vector3(0, HELIPAD_Y, 13.5);
   }
 
-  public findBestWebAnchor(
+  public findBestShadowTraversalAnchor(
     origin: THREE.Vector3,
     lookDir: THREE.Vector3,
     maxDistance = 140

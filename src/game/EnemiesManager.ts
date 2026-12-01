@@ -1,8 +1,8 @@
 /**
  * EnemiesManager: Combat system with 3 distinct player attack types:
  * 1. Martial arts 4-hit melee combo (LMB)
- * 2. Rapid-fire Web Pellets (F)
- * 3. Wide Web Cocoon Net blast (RMB)
+ * 2. Rapid-fire Shurikens (F)
+ * 3. Wide Steel Bola Net blast (RMB)
  */
 
 import * as THREE from 'three';
@@ -76,7 +76,7 @@ export interface Bandit {
     | 'CHASE'
     | 'ATTACK_PREP'
     | 'ATTACK'
-    | 'WEB_WRAPPED'
+    | 'SHADOW_SNARED'
     | 'KNOCKED_OUT'
     | 'DISSOLVING'
     | 'BLINDED'
@@ -85,7 +85,7 @@ export interface Bandit {
     | 'FALLING_OFF_ROOF';
   blindTimer?: number;
   juggleTimer?: number;
-  webTimer: number;
+  snareTimer: number;
   attackTimer: number;
   patrolAngle: number;
   spawnPoint: THREE.Vector3;
@@ -140,7 +140,7 @@ export interface SlashFlash {
   maxLife: number;
 }
 
-export interface WebPellet {
+export interface ShadowTraversalPellet {
   mesh: THREE.Mesh | THREE.Group;
   position: THREE.Vector3;
   velocity: THREE.Vector3;
@@ -161,7 +161,7 @@ export class EnemiesManager {
   public sparks: HitSpark[] = [];
   public slashFlashes: SlashFlash[] = [];
   public popups: any[] = [];
-  public pellets: WebPellet[] = [];
+  public pellets: ShadowTraversalPellet[] = [];
   public playerBullets: PlayerBullet[] = [];
   public enemyProjectiles: EnemyProjectile[] = [];
   public smokeClouds: SmokeCloud[] = [];
@@ -737,7 +737,7 @@ export class EnemiesManager {
     const banditGroup = new THREE.Group();
     banditGroup.position.set(x, y, z);
 
-    // Pick 1 of 4 Marvel Rogues Gallery Archetypes
+    // Pick 1 of 4 Shadow Syndicate Enemy Archetypes
     const archetypes: BanditArchetype[] = ['bruiser', 'punk', 'ninja', 'merc'];
     const archetype = archetypes[Math.floor(Math.random() * archetypes.length)];
 
@@ -766,7 +766,7 @@ export class EnemiesManager {
       skinColor = 0x1e293b; // Ninja cowl
       scaleVal = 0.95;
     } else {
-      // merc (Tactical Sable/Roxxon contractor)
+      // merc (Tactical Syndicate contractor)
       maxHealth = 160;
       vestColor = 0x334155; // High-tech tactical Kevlar
       pantsColor = 0x1e293b;
@@ -862,7 +862,7 @@ export class EnemiesManager {
       health: maxHealth,
       maxHealth,
       state: 'PATROL',
-      webTimer: 0,
+      snareTimer: 0,
       attackTimer: 0,
       patrolAngle: Math.random() * Math.PI * 2,
       spawnPoint: new THREE.Vector3(x, y, z),
@@ -909,8 +909,8 @@ export class EnemiesManager {
     if (!target) return null;
 
     const startPos = target.position.clone();
-    target.state = 'WEB_WRAPPED';
-    target.webTimer = 1.35; // Brief wire snare stun
+    target.state = 'SHADOW_SNARED';
+    target.snareTimer = 1.35; // Brief wire snare stun
     target.cocoonMesh.visible = true;
 
     // Pull impulse towards Shadow Ninja
@@ -924,7 +924,7 @@ export class EnemiesManager {
     target.flinchTimer = 0.8;
     target.health = Math.max(0, target.health - 15);
 
-    soundEngine.playWebShoot();
+    soundEngine.playShadowTraversalShoot();
     soundEngine.playPunch(2);
     this.spawnComicPopup(target.position, 'GRAPPLE-YANK!');
     this.updateBanditHealthBar(target);
@@ -932,8 +932,8 @@ export class EnemiesManager {
     return { targetBandit: target, startPos };
   }
 
-  // --- TARGET ACQUISITION FOR WEB-STRIKE (RMB) ---
-  public findBestTargetForWebStrike(
+  // --- TARGET ACQUISITION FOR SHADOW-STRIKE (RMB) ---
+  public findBestTargetForShadowTraversalStrike(
     origin: THREE.Vector3,
     lookDir: THREE.Vector3,
     maxDist = 38
@@ -1083,7 +1083,7 @@ export class EnemiesManager {
       const canBlock =
         trophyWeapon !== 'knuckle' &&
         isFacingPlayer &&
-        b.state !== 'WEB_WRAPPED' &&
+        b.state !== 'SHADOW_SNARED' &&
         b.state !== 'BLINDED' &&
         b.state !== 'STUNNED' &&
         (!b.blockCooldown || b.blockCooldown <= 0);
@@ -1270,7 +1270,7 @@ export class EnemiesManager {
     return { hitCount, defeatedCount };
   }
 
-  // --- MARVEL'S SPIDER-MAN AERIAL COMBAT & AIR JUGGLE SYSTEM ---
+  // --- SHADOW AERIAL COMBAT & AIR JUGGLE SYSTEM ---
   public performAirComboStrike(
     playerPos: THREE.Vector3,
     playerAngle: number,
@@ -1314,15 +1314,15 @@ export class EnemiesManager {
         this.spawnComicPopup(bestTarget.position, 'AIR SLASH!');
         this.spawnHitSparks(bestTarget.position, undefined, true, true);
       } else if (airStep === 1) {
-        // [AIR STRIKE 2]: Web Yank Juggle & Rising Slash
+        // [AIR STRIKE 2]: Shadow Yank Juggle & Rising Slash
         bestTarget.state = 'AIRBORNE_JUGGLE';
         bestTarget.juggleTimer = 1.6;
         bestTarget.velocity.y = Math.max(bestTarget.velocity.y, 4.0);
         bestTarget.health -= Math.round(65 * this.damageMultiplier);
         bestTarget.flinchTimer = 0.8;
         soundEngine.playSwordSlash();
-        soundEngine.playWebShoot();
-        this.spawnComicPopup(bestTarget.position, 'WEB YANK!');
+        soundEngine.playShadowTraversalShoot();
+        this.spawnComicPopup(bestTarget.position, 'SHADOW PULL!');
         this.spawnHitSparks(bestTarget.position, undefined, true, true);
       } else {
         // [AIR STRIKE 3 - FINISHER SLAM]: Guillotine Plunge to Rooftop
@@ -1393,8 +1393,8 @@ export class EnemiesManager {
   }
 
   /**
-   * Execute Marvel's Spider-Man Perfect Dodge Counter:
-   * Staggers attacker, blinds them with web blast in face, clears danger cue.
+   * Execute Shadow Perfect Dodge Counter:
+   * Staggers attacker, blinds them with shadow flash in face, clears danger cue.
    */
   public triggerPerfectDodgeCounter(bandit: Bandit, playerPos: THREE.Vector3): { counteredBandit: Bandit } {
     this.attackTokenIds = this.attackTokenIds.filter((id) => id !== bandit.id);
@@ -1420,7 +1420,7 @@ export class EnemiesManager {
     bandit.velocity.addScaledVector(push, 5.5);
 
     soundEngine.playPerfectDodge();
-    soundEngine.playWebShoot();
+    soundEngine.playShadowTraversalShoot();
     this.spawnComicPopup(bandit.position.clone().add(new THREE.Vector3(0, 1.2, 0)), '⚡ PERFECT DODGE!');
     this.spawnHitSparks(bandit.position, push, false, true);
 
@@ -1485,7 +1485,7 @@ export class EnemiesManager {
   }
 
   // --- ATTACK 2: RAPID METALLIC SHURIKENS (F KEY) ---
-  public shootWebPellet(origin: THREE.Vector3, direction: THREE.Vector3) {
+  public shootShadowTraversalPellet(origin: THREE.Vector3, direction: THREE.Vector3) {
     // 3D 4-point metallic Ninja Shuriken
     const shurikenGroup = new THREE.Group();
     const shurikenMat = new THREE.MeshStandardMaterial({
@@ -1614,7 +1614,7 @@ export class EnemiesManager {
   }
 
   // --- ATTACK 3: STUN BOLA NET / WIRE SNARE (RMB / RIGHT CLICK) ---
-  public shootWebCocoonNet(
+  public shootShadowTraversalSnareNet(
     origin: THREE.Vector3,
     direction: THREE.Vector3
   ): { trappedCount: number } {
@@ -1637,12 +1637,12 @@ export class EnemiesManager {
           b.hitCooldown = 0.25;
 
           trappedCount++;
-          b.state = 'WEB_WRAPPED';
-          b.webTimer = 5.0; // 5 full seconds immobilized
+          b.state = 'SHADOW_SNARED';
+          b.snareTimer = 5.0; // 5 full seconds immobilized
           b.cocoonMesh.visible = true;
           const maxDmg = Math.floor(b.maxHealth * 0.28);
           b.health -= Math.min(30, maxDmg);
-          soundEngine.playWebWrap();
+          soundEngine.playShadowTraversalSnare();
           this.spawnComicPopup(b.position, 'BOLA-LOCK!');
 
           if (b.health <= 0) {
@@ -1653,12 +1653,12 @@ export class EnemiesManager {
         }
       }
     }
-    soundEngine.playWebShoot();
+    soundEngine.playShadowTraversalShoot();
     return { trappedCount };
   }
 
   /**
-   * Find the best bandit target in front of the player for Web-Strike or aiming.
+   * Find the best bandit target in front of the player for Shadow-Strike or aiming.
    */
   public findTargetEnemy(
     playerPos: THREE.Vector3,
@@ -1671,7 +1671,7 @@ export class EnemiesManager {
     const normLook = lookDir.clone().normalize();
 
     for (const b of this.bandits) {
-      if (this.isDefeatedState(b.state) || b.state === 'WEB_WRAPPED') continue;
+      if (this.isDefeatedState(b.state) || b.state === 'SHADOW_SNARED') continue;
       const toBandit = b.position.clone().sub(playerPos);
       const dist = toBandit.length();
       if (dist > maxDist || dist < 1.2) continue;
@@ -1864,7 +1864,7 @@ export class EnemiesManager {
     dt: number,
     playerPos: THREE.Vector3,
     camera: THREE.Camera,
-    onSpiderSense: (active: boolean) => void,
+    onShadowSense: (active: boolean) => void,
     onPlayerDamage: (dmg: number) => void,
     obstacles: THREE.Box3[] = [],
     isPlayerStealth = false,
@@ -1888,7 +1888,7 @@ export class EnemiesManager {
         holder.state !== 'FALLING_OFF_ROOF' &&
         holder.state !== 'STUNNED' &&
         holder.state !== 'BLINDED' &&
-        holder.state !== 'WEB_WRAPPED' &&
+        holder.state !== 'SHADOW_SNARED' &&
         holder.alertState === 'ALERT' &&
         holder.flinchTimer <= 0.05 &&
         holder.position.distanceTo(playerPos) <= 18
@@ -1922,7 +1922,7 @@ export class EnemiesManager {
             !this.attackTokenIds.includes(b.id) &&
             b.state !== 'STUNNED' &&
             b.state !== 'BLINDED' &&
-            b.state !== 'WEB_WRAPPED' &&
+            b.state !== 'SHADOW_SNARED' &&
             b.flinchTimer <= 0
         )
         .sort((a, b) => a.position.distanceTo(playerPos) - b.position.distanceTo(playerPos));
@@ -2023,8 +2023,8 @@ export class EnemiesManager {
       for (const b of this.bandits) {
         if (this.isDefeatedState(b.state) || b.state === 'FALLING_OFF_ROOF') continue;
         if (p.position.distanceTo(b.position.clone().add(new THREE.Vector3(0, 1, 0))) < 1.3) {
-          // Ninja 60% chance to dodge web pellets
-          if (b.archetype === 'ninja' && b.dodgeCooldown <= 0 && b.state !== 'WEB_WRAPPED' && Math.random() < 0.60) {
+          // Ninja 60% chance to dodge shurikens
+          if (b.archetype === 'ninja' && b.dodgeCooldown <= 0 && b.state !== 'SHADOW_SNARED' && Math.random() < 0.60) {
             b.dodgeCooldown = 3.0;
             b.dodgeTimer = 0.40;
             const toP = playerPos.clone().sub(b.position).setY(0).normalize();
@@ -2306,12 +2306,12 @@ export class EnemiesManager {
         continue;
       }
 
-      if (b.state === 'WEB_WRAPPED') {
-        b.webTimer -= dt;
-        b.mesh.rotation.y += Math.sin(b.webTimer * 20) * 0.04;
+      if (b.state === 'SHADOW_SNARED') {
+        b.snareTimer -= dt;
+        b.mesh.rotation.y += Math.sin(b.snareTimer * 20) * 0.04;
         syncEnemyRig(b);
         if (b.laserLine) b.laserLine.visible = false;
-        if (b.webTimer <= 0) {
+        if (b.snareTimer <= 0) {
           b.state = 'CHASE';
           b.cocoonMesh.visible = false;
         }
@@ -2340,7 +2340,7 @@ export class EnemiesManager {
         continue;
       }
 
-      // AIRBORNE JUGGLE (Marvel's Spider-Man Aerial Float & Fall)
+      // AIRBORNE JUGGLE (Shadow Aerial Float & Fall)
       if (b.state === 'AIRBORNE_JUGGLE') {
         if (b.laserLine) b.laserLine.visible = false;
         if (b.dangerIndicator) (b.dangerIndicator.material as THREE.MeshBasicMaterial).opacity = 0;
@@ -2723,9 +2723,9 @@ export class EnemiesManager {
       b.mesh.position.copy(b.position);
     }
 
-    onSpiderSense(dangerImminent);
+    onShadowSense(dangerImminent);
     if (dangerImminent && Math.random() < 0.08) {
-      soundEngine.playSpiderSense();
+      soundEngine.playShadowSense();
     }
 
     // UPDATE PROCEDURAL 3D HIT SPARKS (Clean, fast, no billboard text artifacts)

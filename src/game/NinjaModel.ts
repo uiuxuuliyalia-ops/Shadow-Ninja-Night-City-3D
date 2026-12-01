@@ -94,9 +94,9 @@ export interface NinjaRig {
   rightShin: THREE.Group;
   rightFoot: THREE.Group;
   // Grapple & Sensor Nodes
-  rightWristWebNode: THREE.Object3D;
-  leftWristWebNode: THREE.Object3D;
-  spiderSenseAlertMesh: THREE.Group; // Ninja Instinct Sensory Radar
+  rightWristAnchorNode: THREE.Object3D;
+  leftWristAnchorNode: THREE.Object3D;
+  shadowSenseAlertMesh: THREE.Group; // Ninja Instinct Sensory Radar
   visorMesh: THREE.Mesh;
   primaryMeshes: THREE.Mesh[];
   secondaryMeshes: THREE.Mesh[];
@@ -167,7 +167,7 @@ export class NinjaCharacter {
     if (this.activeTrophyWeapon === 'rifle') {
       this.rig.rifleMuzzleNode.getWorldPosition(outVec);
     } else {
-      this.rig.rightWristWebNode.getWorldPosition(outVec);
+      this.rig.rightWristAnchorNode.getWorldPosition(outVec);
     }
   }
 
@@ -186,8 +186,8 @@ export class NinjaCharacter {
     return this.comboTimer <= 0.18;
   }
 
-  // Air Combos & Juggles (Marvel's Spider-Man Aerial Combat System)
-  public airJuggleStep = 0; // 0: Air Spin Slash, 1: Web-Yank Juggle, 2: Ground Plunge Slam
+  // Air Combos & Juggles (Shadow Clan Aerial Combat System)
+  public airJuggleStep = 0; // 0: Air Spin Slash, 1: Grapple-Yank Juggle, 2: Ground Plunge Slam
   public airJuggleTimer = 0;
   public airJuggleDuration = 0.32;
   public isPerfectDodging = false;
@@ -1390,7 +1390,7 @@ export class NinjaCharacter {
     visorMesh.visible = false;
     head.add(visorMesh);
 
-    // RAISED POINTED ASSASSIN / PROTOTYPE HOOD SHELL (street_hoodie mode)
+    // RAISED POINTED SHADOW COWL HOOD SHELL (street_hoodie mode)
     const hoodGroup = new THREE.Group();
     head.add(hoodGroup);
     hoodieOnlyNodes.push(hoodGroup);
@@ -1405,7 +1405,7 @@ export class NinjaCharacter {
     hoodCrown.castShadow = true;
     hoodGroup.add(hoodCrown);
 
-    // Iconic Assassin's Creed pointed hood peak over forehead
+    // Pointed shadow cowl peak over forehead
     const hoodBeak = new THREE.Mesh(
       new THREE.ConeGeometry(0.075, 0.12, 4),
       hoodieMat
@@ -1434,9 +1434,9 @@ export class NinjaCharacter {
     hoodGroup.add(hoodBackDrape);
 
     // NINJA INSTINCT / SENSORY RADAR AURA
-    const spiderSenseAlertMesh = new THREE.Group();
-    spiderSenseAlertMesh.position.y = 0.38;
-    spiderSenseAlertMesh.visible = false;
+    const shadowSenseAlertMesh = new THREE.Group();
+    shadowSenseAlertMesh.position.y = 0.38;
+    shadowSenseAlertMesh.visible = false;
     for (let r = 0; r < 3; r++) {
       const ringGeom = new THREE.TorusGeometry(0.24 + r * 0.12, 0.015, 6, 24);
       const ringMat = new THREE.MeshBasicMaterial({
@@ -1446,9 +1446,9 @@ export class NinjaCharacter {
       });
       const ring = new THREE.Mesh(ringGeom, ringMat);
       ring.rotation.x = Math.PI / 2;
-      spiderSenseAlertMesh.add(ring);
+      shadowSenseAlertMesh.add(ring);
     }
-    head.add(spiderSenseAlertMesh);
+    head.add(shadowSenseAlertMesh);
 
     // --- ARMS RIGGING (With Deltoids, Olecranon Elbow Caps & Grapple Gauntlets) ---
     // sign: isRight -> -1 (-X is RIGHT side of body), isRight: false -> 1 (+X is LEFT side of body)
@@ -1642,9 +1642,9 @@ export class NinjaCharacter {
       hand.add(curledKnuckles);
 
       // Grapple Cable Emitter Node on inside wrist
-      const wristWebNode = new THREE.Object3D();
-      wristWebNode.position.set(0, -0.05, 0.04);
-      hand.add(wristWebNode);
+      const wristAnchorNode = new THREE.Object3D();
+      wristAnchorNode.position.set(0, -0.05, 0.04);
+      hand.add(wristAnchorNode);
 
       let katanaHandGroup: THREE.Group | undefined;
       let katanaPivotGroup: THREE.Group | undefined;
@@ -1834,7 +1834,7 @@ export class NinjaCharacter {
         upperArm,
         forearm,
         hand,
-        wristWebNode,
+        wristAnchorNode,
         katanaHandGroup,
         katanaPivotGroup,
         batHandGroup,
@@ -2160,9 +2160,9 @@ export class NinjaCharacter {
       rightThigh: rightLegData.thigh,
       rightShin: rightLegData.shin,
       rightFoot: rightLegData.foot,
-      rightWristWebNode: rightArmData.wristWebNode,
-      leftWristWebNode: leftArmData.wristWebNode,
-      spiderSenseAlertMesh,
+      rightWristAnchorNode: rightArmData.wristAnchorNode,
+      leftWristAnchorNode: leftArmData.wristAnchorNode,
+      shadowSenseAlertMesh,
       visorMesh,
       primaryMeshes,
       secondaryMeshes,
@@ -2224,11 +2224,11 @@ export class NinjaCharacter {
     this.triggerFinisher(0);
   }
 
-  public triggerWebPellet() {
+  public triggerShadowTraversalPellet() {
     this.triggerShurikenPose(0);
   }
 
-  public triggerWebCocoonBlast() {
+  public triggerShadowTraversalSnareBlast() {
     this.bolaTimer = 0.45;
   }
 
@@ -2244,7 +2244,7 @@ export class NinjaCharacter {
     this.dodgeTimer = 0.42;
     this.dodgeDirection = direction;
     this.isPerfectDodging = true;
-    this.setSpiderSense(true);
+    this.setShadowSense(true);
   }
 
   public triggerAirJuggleStrike(step: number, duration = 0.32) {
@@ -2257,8 +2257,8 @@ export class NinjaCharacter {
     this.katanaTimer = duration; // Katana drawn for aerial slashes
   }
 
-  public setSpiderSense(active: boolean) {
-    this.rig.spiderSenseAlertMesh.visible = active;
+  public setShadowSense(active: boolean) {
+    this.rig.shadowSenseAlertMesh.visible = active;
   }
 
   /**
@@ -2447,7 +2447,7 @@ export class NinjaCharacter {
    */
   public update(
     dt: number,
-    state: 'GROUND' | 'AIR' | 'SWINGING' | 'WALL_RUN' | 'WALL_STICK' | 'ZIP_TO_WALL' | 'WEB_STRIKE' | 'VAULTING',
+    state: 'GROUND' | 'AIR' | 'SWINGING' | 'WALL_RUN' | 'WALL_STICK' | 'ZIP_TO_WALL' | 'SHADOW_STRIKE' | 'VAULTING',
     speed: number,
     isSprinting: boolean,
     isSwinging: boolean,
@@ -2493,8 +2493,8 @@ export class NinjaCharacter {
     const damp = (curr: number, target: number, speedVal = 14) =>
       THREE.MathUtils.damp(curr, target, speedVal, dt);
 
-    if (r.spiderSenseAlertMesh.visible) {
-      r.spiderSenseAlertMesh.rotation.z = Math.sin(this.animTime * 30) * 0.15;
+    if (r.shadowSenseAlertMesh.visible) {
+      r.shadowSenseAlertMesh.rotation.z = Math.sin(this.animTime * 30) * 0.15;
     }
 
     // Second-Order Spring Wind Scarf Physics (Physical inertia + flutter whip)
@@ -2635,7 +2635,7 @@ export class NinjaCharacter {
       return;
     }
 
-    // --- MARVEL'S SPIDER-MAN ATHLETIC SKID-TURN POSE ---
+    // --- SHADOW ATHLETIC SKID-TURN POSE ---
     if (isSkidTurning) {
       const sign = skidTurnSign;
       this.dampSecondaryAxes(dt, 32);
@@ -2664,7 +2664,7 @@ export class NinjaCharacter {
       trailShin.rotation.x = damp(trailShin.rotation.x, 0.75, 32);
       trailFoot.rotation.x = damp(trailFoot.rotation.x, -0.25, 32);
 
-      // Low hand grazing pavement for stabilization (Spider-Man iconic touch)
+      // Low hand grazing pavement for stabilization
       const lowArmUpper = sign > 0 ? r.rightUpperArm : r.leftUpperArm;
       const lowArmFore = sign > 0 ? r.rightForearm : r.leftForearm;
       const highArmUpper = sign > 0 ? r.leftUpperArm : r.rightUpperArm;
@@ -2746,12 +2746,12 @@ export class NinjaCharacter {
       const flipPhase = p * Math.PI * 2;
 
       if (this.isPerfectDodging) {
-        // Spider-Man Signature Perfect Dodge: Back-handspring firing twin web bursts into enemy's face
+        // Shadow Signature Perfect Dodge: Back-handspring firing twin bola bursts into enemy's face
         r.hips.position.y = damp(r.hips.position.y, 1.48 + Math.sin(p * Math.PI) * 0.45, 45);
         r.spineLumbar.rotation.x = damp(r.spineLumbar.rotation.x, -Math.sin(flipPhase) * 1.5, 45);
         r.head.rotation.x = damp(r.head.rotation.x, 0.55, 45);
 
-        // Twin arms extended forward firing web shooters
+        // Twin arms extended forward firing gauntlet launchers
         r.rightUpperArm.rotation.x = damp(r.rightUpperArm.rotation.x, -1.65, 55);
         r.rightUpperArm.rotation.z = damp(r.rightUpperArm.rotation.z, -0.15, 55);
         r.leftUpperArm.rotation.x = damp(r.leftUpperArm.rotation.x, -1.65, 55);
@@ -2856,7 +2856,7 @@ export class NinjaCharacter {
       this.applyArmIK(true, this._handTargetR, this._elbowPoleR, 0, 0, 0, 22, dt);
       this.applyArmIK(false, this._handTargetL, this._elbowPoleL, 0, 0, 0, 22, dt);
     } else if (state === 'WALL_STICK') {
-      // 4-point spider wall perch: all 4 hands & feet pinned cleanly to vertical facade via Two-Bone IK
+      // 4-point shadow wall perch: all 4 hands & feet pinned cleanly to vertical facade via Two-Bone IK
       r.hips.position.y = this.hipsYSpring.update(dt, 0.78);
       r.hips.position.x = this.hipsXSpring.update(dt, 0);
       r.hips.rotation.set(damp(r.hips.rotation.x, 0, 18), damp(r.hips.rotation.y, 0, 18), damp(r.hips.rotation.z, 0, 18));
@@ -2881,7 +2881,7 @@ export class NinjaCharacter {
       this._footTargetL.set(0.26, -0.32, 0.32);
       this._kneePoleL.set(0.55, 0.35, 0.75);
       this.applyLegIK(false, this._footTargetL, this._kneePoleL, -0.45, 24, dt);
-    } else if (state === 'ZIP_TO_WALL' || state === 'WEB_STRIKE') {
+    } else if (state === 'ZIP_TO_WALL' || state === 'SHADOW_STRIKE') {
       // Grapple Point-Zip / Harpoon Strike
       this.dampSecondaryAxes(dt, 28);
       r.hips.position.y = this.hipsYSpring.update(dt, 0.95);
@@ -3209,7 +3209,7 @@ export class NinjaCharacter {
       this.dampSecondaryAxes(dt, 45);
     }
 
-    // --- MARVEL'S SPIDER-MAN AIR JUGGLE COMBAT POSES (BIOMECHANICAL ARTICULATION) ---
+    // --- SHADOW AIR JUGGLE COMBAT POSES (BIOMECHANICAL ARTICULATION) ---
     if (this.airJuggleTimer > 0) {
       const t = 1.0 - Math.max(0, this.airJuggleTimer / this.airJuggleDuration);
       if (this.airJuggleStep === 0) {
@@ -3237,7 +3237,7 @@ export class NinjaCharacter {
         r.rightThigh.rotation.x = damp(r.rightThigh.rotation.x, -1.45, 45);
         r.leftThigh.rotation.x = damp(r.leftThigh.rotation.x, 0.85, 45);
       } else if (this.airJuggleStep === 1) {
-        // [AIR STRIKE 2]: Upward Rising Diagonal Slash & Web Yank
+        // [AIR STRIKE 2]: Upward Rising Diagonal Slash & Grapple Yank
         r.hips.position.y = damp(r.hips.position.y, 1.45, 45);
         r.spineThorax.rotation.y = damp(r.spineThorax.rotation.y, -0.65, 50);
 
@@ -4121,13 +4121,10 @@ export class NinjaCharacter {
   }
 
   public getRightWristPosition(outVec: THREE.Vector3) {
-    this.rig.rightWristWebNode.getWorldPosition(outVec);
+    this.rig.rightWristAnchorNode.getWorldPosition(outVec);
   }
 
   public getLeftWristPosition(outVec: THREE.Vector3) {
-    this.rig.leftWristWebNode.getWorldPosition(outVec);
+    this.rig.leftWristAnchorNode.getWorldPosition(outVec);
   }
 }
-
-// Backward-compatible alias for seamless drop-in
-export { NinjaCharacter as SpidermanCharacter };

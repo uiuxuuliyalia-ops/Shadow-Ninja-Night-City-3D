@@ -1,5 +1,5 @@
 /**
- * SpiderGame: Main 3D WebGL game loop, dynamic 3rd-person camera,
+ * ShadowNinjaGame: Main 3D WebGL game loop, dynamic 3rd-person camera,
  * input bindings (LMB katana combo, F finisher/katana, RMB kunai/kaginawa),
  * shinobi rig, and luxury compact obsidian HUD.
  */
@@ -7,12 +7,12 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { createGlobalSkyAndStars, createNightReflectionEnvMap } from './NightSkyEnvironment';
-import { NinjaCharacter as SpidermanCharacter, NinjaBiomechanicsContext, OutfitMode, SuitType } from './NinjaModel';
+import { NinjaCharacter, NinjaBiomechanicsContext, OutfitMode, SuitType } from './NinjaModel';
 import { CityGenerator, BuildingData } from './CityGenerator';
 import { Chapter0SpireScene, Ch0FrameEvents } from './Chapter0SpireScene';
 import { AncientEastWorld } from './AncientEastWorld';
 import type { Chapter0Phase, GameMode, PlayableWorld, SubtitleCue } from './WorldTypes';
-import { SpiderPhysics } from './SpiderPhysics';
+import { ShadowPhysics } from './ShadowPhysics';
 import { EnemiesManager, LootType } from './EnemiesManager';
 import { soundEngine, MusicTheme } from './SoundEngine';
 import { GameMenu, TimeOfDay, GraphicsQuality } from './GameMenu';
@@ -113,7 +113,7 @@ const pickSafeRoofBuilding = (buildings: BuildingData[]): BuildingData | undefin
   return fallback[0] || buildings[0];
 };
 
-export const SpiderGame: React.FC = () => {
+export const ShadowNinjaGame: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [initialSave] = useState<ShadowNinjaSaveState>(() => loadGameState());
 
@@ -185,11 +185,11 @@ export const SpiderGame: React.FC = () => {
   const [playerArmor, setPlayerArmor] = useState(0);
   const [activeWeapon, setActiveWeapon] = useState<{ type: EnemyWeaponType; charges: number; maxCharges: number } | null>(null);
   const [partialWeapons, setPartialWeapons] = useState<Partial<Record<EnemyWeaponType, { charges: number; maxCharges: number }>>>({});
-  const [, setWebFluid] = useState(() => getMaxGearStats(initialSave.skills).maxWebFluid);
+  const [, setShadowTraversalGear] = useState(() => getMaxGearStats(initialSave.skills).maxShadowTraversalGear);
   const [combo, setCombo] = useState(0);
   const [comboRating, setComboRating] = useState('');
   const [speedKmh, setSpeedKmh] = useState(0);
-  const [spiderSenseActive, setSpiderSenseActive] = useState(false);
+  const [shadowSenseActive, setShadowSenseActive] = useState(false);
   const [isCombatHud, setIsCombatHud] = useState(false);
   const [, setIsSwinging] = useState(false);
   const [, setIsWallRunning] = useState(false);
@@ -246,11 +246,11 @@ export const SpiderGame: React.FC = () => {
   };
 
   // References for render loop & 3D scene elements
-  const spidermanRef = useRef<SpidermanCharacter | null>(null);
-  const physicsRef = useRef<SpiderPhysics | null>(null);
+  const shadowHeroRef = useRef<NinjaCharacter | null>(null);
+  const physicsRef = useRef<ShadowPhysics | null>(null);
   const cityRef = useRef<PlayableWorld | null>(null);
   const enemiesRef = useRef<EnemiesManager | null>(null);
-  const webMeshRef = useRef<THREE.Mesh | null>(null);
+  const shadowWireMeshRef = useRef<THREE.Mesh | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
   const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
@@ -263,7 +263,7 @@ export const SpiderGame: React.FC = () => {
     strafe: 0,
     jump: false,
     sprint: false,
-    webSwing: false,
+    shadowSwing: false,
     crouch: false,
     isInCombat: false,
     isAttacking: false,
@@ -290,7 +290,7 @@ export const SpiderGame: React.FC = () => {
   });
 
   const comboRef = useRef(0);
-  const webFluidRef = useRef(gearCaps.maxWebFluid);
+  const shadowTraversalGearRef = useRef(gearCaps.maxShadowTraversalGear);
   const cameraModeRef = useRef<'dynamic' | 'cinematic'>('dynamic');
   const screenModeRef = useRef<'loading' | 'title' | 'playing'>('loading');
   const isMenuOpenRef = useRef(false);
@@ -328,7 +328,7 @@ export const SpiderGame: React.FC = () => {
   const camLookAheadRef = useRef(new THREE.Vector3());
   const camRollRef = useRef<number>(0);
   const lastCombatHudRef = useRef<boolean>(false);
-  const webPullTargetRef = useRef<{ bandit: any; timer: number } | null>(null);
+  const shadowTraversalPullTargetRef = useRef<{ bandit: any; timer: number } | null>(null);
   const stealthTargetRef = useRef<any>(null);
   const stealthPromptVisibleRef = useRef<boolean>(false);
   const timeOffsetRef = useRef<number>(
@@ -497,12 +497,12 @@ export const SpiderGame: React.FC = () => {
       if (Array.isArray(incoming.unlockedSuits)) setUnlockedSuits(incoming.unlockedSuits);
       if (incoming.activeSuit) {
         setCurrentSuit(incoming.activeSuit);
-        spidermanRef.current?.setSuit(incoming.activeSuit);
+        shadowHeroRef.current?.setSuit(incoming.activeSuit);
       }
       if (incoming.activeOutfit === 'latex' || incoming.activeOutfit === 'street_hoodie') {
         setCurrentOutfit(incoming.activeOutfit);
         currentOutfitRef.current = incoming.activeOutfit;
-        spidermanRef.current?.setOutfit(incoming.activeOutfit);
+        shadowHeroRef.current?.setOutfit(incoming.activeOutfit);
       }
       if (incoming.skills) setSkills(incoming.skills);
       if (incoming.dailyRewards) setDailyRewards(normalizeDailyRewards(incoming.dailyRewards));
@@ -723,7 +723,7 @@ export const SpiderGame: React.FC = () => {
 
   const comboTimerRef = useRef<number | null>(null);
   const combatTimerRef = useRef<number>(0);
-  const spiderSenseActiveRef = useRef<boolean>(false);
+  const shadowSenseActiveRef = useRef<boolean>(false);
   const t = translations[currentLang];
 
   const handleSelectLang = (lang: Language) => {
@@ -737,8 +737,8 @@ export const SpiderGame: React.FC = () => {
     if (!unlockedSuits.includes(suit)) return;
     setCurrentSuit(suit);
     localStorage.setItem('ninja_suit', suit);
-    if (spidermanRef.current) {
-      spidermanRef.current.setSuit(suit);
+    if (shadowHeroRef.current) {
+      shadowHeroRef.current.setSuit(suit);
     }
   };
 
@@ -746,8 +746,8 @@ export const SpiderGame: React.FC = () => {
     setCurrentOutfit(outfit);
     currentOutfitRef.current = outfit;
     localStorage.setItem('ninja_outfit', outfit);
-    if (spidermanRef.current) {
-      spidermanRef.current.setOutfit(outfit);
+    if (shadowHeroRef.current) {
+      shadowHeroRef.current.setOutfit(outfit);
     }
     soundEngine.playCoinPickup();
     saveGameState({ ...saveSnapshotRef.current, activeOutfit: outfit });
@@ -787,7 +787,7 @@ export const SpiderGame: React.FC = () => {
   const handleBuyOrEquipSuit = useCallback((suit: SuitType, price: number) => {
     if (unlockedSuits.includes(suit)) {
       setCurrentSuit(suit);
-      spidermanRef.current?.setSuit(suit);
+      shadowHeroRef.current?.setSuit(suit);
       soundEngine.playCoinPickup();
       saveGameState({ ...saveSnapshotRef.current, activeSuit: suit });
       return;
@@ -798,7 +798,7 @@ export const SpiderGame: React.FC = () => {
     setCoins(nextCoins);
     setUnlockedSuits(nextUnlocked);
     setCurrentSuit(suit);
-    spidermanRef.current?.setSuit(suit);
+    shadowHeroRef.current?.setSuit(suit);
     soundEngine.playPurchaseSuccess();
     saveGameState({
       ...saveSnapshotRef.current,
@@ -821,8 +821,8 @@ export const SpiderGame: React.FC = () => {
       setHealth(nextMaxHp);
     }
     if (key === 'gearCapacity') {
-      setWebFluid(nextCaps.maxWebFluid);
-      webFluidRef.current = nextCaps.maxWebFluid;
+      setShadowTraversalGear(nextCaps.maxShadowTraversalGear);
+      shadowTraversalGearRef.current = nextCaps.maxShadowTraversalGear;
     }
     soundEngine.playPurchaseSuccess();
     saveGameState({
@@ -866,7 +866,7 @@ export const SpiderGame: React.FC = () => {
     (next: { type: EnemyWeaponType; charges: number; maxCharges: number } | null) => {
       activeWeaponRef.current = next;
       setActiveWeapon(next);
-      spidermanRef.current?.setActiveTrophyWeapon(next?.type ?? null);
+      shadowHeroRef.current?.setActiveTrophyWeapon(next?.type ?? null);
     },
     []
   );
@@ -1289,7 +1289,7 @@ export const SpiderGame: React.FC = () => {
         if (!nextUnlocked.includes('ghost')) {
           nextUnlocked.push('ghost');
           nextActiveSuit = 'ghost';
-          spidermanRef.current?.setSuit('ghost');
+          shadowHeroRef.current?.setSuit('ghost');
           milestoneNote = ` · ${langDict.dailyMilestoneGhost}`;
         } else {
           const fb = entry.fallbackCoins || 650;
@@ -1300,7 +1300,7 @@ export const SpiderGame: React.FC = () => {
         if (!nextUnlocked.includes('oni')) {
           nextUnlocked.push('oni');
           nextActiveSuit = 'oni';
-          spidermanRef.current?.setSuit('oni');
+          shadowHeroRef.current?.setSuit('oni');
           milestoneNote = ` · ${langDict.dailyMilestoneOni}`;
         } else {
           const fb = entry.fallbackCoins || 1500;
@@ -1402,8 +1402,8 @@ export const SpiderGame: React.FC = () => {
     setCurrentSuit(fresh.activeSuit);
     setCurrentOutfit(fresh.activeOutfit);
     currentOutfitRef.current = fresh.activeOutfit;
-    spidermanRef.current?.setSuit(fresh.activeSuit);
-    spidermanRef.current?.setOutfit(fresh.activeOutfit);
+    shadowHeroRef.current?.setSuit(fresh.activeSuit);
+    shadowHeroRef.current?.setOutfit(fresh.activeOutfit);
     setSkills(fresh.skills);
     setShurikensCount(fresh.shurikens);
     setSmokeCount(fresh.smokeBombs);
@@ -1416,8 +1416,8 @@ export const SpiderGame: React.FC = () => {
     partialWeaponsRef.current = {};
     setPartialWeapons({});
     setSyncedActiveWeapon(null);
-    setWebFluid(getMaxGearStats(fresh.skills).maxWebFluid);
-    webFluidRef.current = getMaxGearStats(fresh.skills).maxWebFluid;
+    setShadowTraversalGear(getMaxGearStats(fresh.skills).maxShadowTraversalGear);
+    shadowTraversalGearRef.current = getMaxGearStats(fresh.skills).maxShadowTraversalGear;
   }, [setSyncedActiveWeapon]);
 
   const handleExitPortal = useCallback(() => {
@@ -1603,17 +1603,17 @@ export const SpiderGame: React.FC = () => {
         return updated;
       });
 
-      webFluidRef.current = caps.maxWebFluid;
-      setWebFluid(caps.maxWebFluid);
+      shadowTraversalGearRef.current = caps.maxShadowTraversalGear;
+      setShadowTraversalGear(caps.maxShadowTraversalGear);
     }
   }, [grantXp]);
 
   useEffect(() => {
     const timer = setInterval(() => {
-      const maxFluid = gearCapsRef.current.maxWebFluid;
-      setWebFluid((f) => {
-        const next = Math.min(maxFluid, f + 1);
-        webFluidRef.current = next;
+      const maxGear = gearCapsRef.current.maxShadowTraversalGear;
+      setShadowTraversalGear((f) => {
+        const next = Math.min(maxGear, f + 1);
+        shadowTraversalGearRef.current = next;
         return next;
       });
     }, 3200);
@@ -1903,7 +1903,7 @@ export const SpiderGame: React.FC = () => {
 
     // Shinobi Character & Physics
     reportLoading(76, langT.loadingStageHero);
-    const physics = new SpiderPhysics(new THREE.Vector3(0, 170, 13.5));
+    const physics = new ShadowPhysics(new THREE.Vector3(0, 170, 13.5));
     physics.speedMultiplier = getSpeedMultiplier(skillsRef.current);
     physics.onVaultStart = () => {
       spawnLandingBurst(physics.position, 6, false);
@@ -1916,7 +1916,7 @@ export const SpiderGame: React.FC = () => {
     let _bioLandingImpulsedThisFrame = false;
     physics.onLanding = (impactSpeed, type) => {
       spawnLandingBurst(physics.position, impactSpeed, type === 'heavy' || type === 'roll');
-      spiderman.notifyLandingImpact(impactSpeed);
+      shadowHero.notifyLandingImpact(impactSpeed);
       city?.notifyPedestrianThreat(
         physics.position,
         impactSpeed >= 10 || type === 'heavy' || type === 'roll' ? 20 : 11,
@@ -1929,13 +1929,13 @@ export const SpiderGame: React.FC = () => {
     };
     physicsRef.current = physics;
 
-    const spiderman = new SpidermanCharacter();
-    spidermanRef.current = spiderman;
-    spiderman.setSuit(currentSuitRef.current);
-    spiderman.setOutfit(currentOutfitRef.current);
-    spiderman.mesh.position.set(0, 170, 13.5);
-    spiderman.mesh.rotation.y = Math.PI;
-    scene.add(spiderman.mesh);
+    const shadowHero = new NinjaCharacter();
+    shadowHeroRef.current = shadowHero;
+    shadowHero.setSuit(currentSuitRef.current);
+    shadowHero.setOutfit(currentOutfitRef.current);
+    shadowHero.mesh.position.set(0, 170, 13.5);
+    shadowHero.mesh.rotation.y = Math.PI;
+    scene.add(shadowHero.mesh);
 
     // Enemies
     const enemies = new EnemiesManager();
@@ -2101,7 +2101,7 @@ export const SpiderGame: React.FC = () => {
     };
 
     const triggerFallGrapplePhase = (ch0: Chapter0SpireScene) => {
-      physics.releaseWeb(false);
+      physics.releaseShadowTraversal(false);
       physics.position.set(-22.2, 162, 5.5);
       physics.prevPosition.copy(physics.position);
       physics.velocity.set(-0.4, -3.5, 0);
@@ -2117,9 +2117,9 @@ export const SpiderGame: React.FC = () => {
 
     const triggerBulletParryPhase = (ch0: Chapter0SpireScene) => {
       ch0ParriedCount = 0;
-      const toRaidenYaw = Math.atan2(-physics.position.x, -13.5 - physics.position.z);
-      physics.facingAngle = toRaidenYaw;
-      spiderman.mesh.rotation.y = toRaidenYaw;
+      const toKagemaruYaw = Math.atan2(-physics.position.x, -13.5 - physics.position.z);
+      physics.facingAngle = toKagemaruYaw;
+      shadowHero.mesh.rotation.y = toKagemaruYaw;
       targetCamAngleRef.current.yaw = Math.atan2(physics.position.x, physics.position.z - -13.5);
       targetCamAngleRef.current.pitch = 0.14;
       ch0.spawnBarrageForBulletTime();
@@ -2214,15 +2214,15 @@ export const SpiderGame: React.FC = () => {
         soundEngine.playJump();
         triggerTrickBanner(currentLangRef.current === 'ru' ? '🌪️ ВОСХОДЯЩИЙ ПОТОК HVAC!' : '🌪️ HVAC UPDRAFT BOOST!');
       }
-      if (ev.raidenParriedReturn) {
+      if (ev.kagemaruParriedReturn) {
         soundEngine.playPunch(2);
         triggerCameraShake(0.24, 0.16);
         registerHit(1, 0);
       }
-      if (ev.raidenDamageDealtToPlayer > 0) {
-        applyPlayerDamageCh0(ev.raidenDamageDealtToPlayer);
+      if (ev.kagemaruDamageDealtToPlayer > 0) {
+        applyPlayerDamageCh0(ev.kagemaruDamageDealtToPlayer);
       }
-      if (ev.raidenDefeatedNow && ch0PhaseRef.current !== 'finale_rift' && ch0PhaseRef.current !== 'complete') {
+      if (ev.kagemaruDefeatedNow && ch0PhaseRef.current !== 'finale_rift' && ch0PhaseRef.current !== 'complete') {
         setCh0PhaseSync('finale_rift');
         ch0RiftFlash = 1.0;
         soundEngine.playGong();
@@ -2250,7 +2250,7 @@ export const SpiderGame: React.FC = () => {
       }
       enemies.clearAll();
       pendingStrikeImpactRef.current = null;
-      webPullTargetRef.current = null;
+      shadowTraversalPullTargetRef.current = null;
       stealthTargetRef.current = null;
       if (stealthPromptVisibleRef.current) {
         stealthPromptVisibleRef.current = false;
@@ -2285,7 +2285,7 @@ export const SpiderGame: React.FC = () => {
         physics.mapBoundsHalf = 60;
 
         const sp = ch0.getSpawnPoint();
-        physics.releaseWeb(false);
+        physics.releaseShadowTraversal(false);
         physics.position.copy(sp);
         physics.prevPosition.copy(sp);
         physics.velocity.set(0, 0, 0);
@@ -2295,15 +2295,15 @@ export const SpiderGame: React.FC = () => {
         camAngleRef.current.pitch = 0.2;
         targetCamAngleRef.current.yaw = 0;
         targetCamAngleRef.current.pitch = 0.2;
-        spiderman.mesh.position.copy(sp);
-        spiderman.mesh.rotation.y = Math.PI;
+        shadowHero.mesh.position.copy(sp);
+        shadowHero.mesh.rotation.y = Math.PI;
 
         setCh0PhaseSync('intro_cutscene');
         setCh0BossHud({
-          hp: ch0.raidenMaxHp,
-          maxHp: ch0.raidenMaxHp,
-          shield: ch0.raidenMaxShield,
-          maxShield: ch0.raidenMaxShield,
+          hp: ch0.kagemaruMaxHp,
+          maxHp: ch0.kagemaruMaxHp,
+          shield: ch0.kagemaruMaxShield,
+          maxShield: ch0.kagemaruMaxShield,
           jammersAlive: ch0.jammersAlive,
         });
       } else if (mode === 'free_ancient') {
@@ -2318,7 +2318,7 @@ export const SpiderGame: React.FC = () => {
         physics.mapBoundsHalf = 118;
 
         const sp = anc.getSpawnPoint();
-        physics.releaseWeb(false);
+        physics.releaseShadowTraversal(false);
         physics.position.copy(sp);
         physics.prevPosition.copy(sp);
         physics.velocity.set(0, 0, 0);
@@ -2328,8 +2328,8 @@ export const SpiderGame: React.FC = () => {
         camAngleRef.current.pitch = 0.22;
         targetCamAngleRef.current.yaw = 0;
         targetCamAngleRef.current.pitch = 0.22;
-        spiderman.mesh.position.copy(sp);
-        spiderman.mesh.rotation.y = Math.PI;
+        shadowHero.mesh.position.copy(sp);
+        shadowHero.mesh.rotation.y = Math.PI;
       } else {
         ch0SceneRef.current = null;
         const mod = new CityGenerator(maxAniso);
@@ -2343,7 +2343,7 @@ export const SpiderGame: React.FC = () => {
 
         const sb = pickSafeRoofBuilding(mod.buildings) || mod.buildings[0];
         const sp = new THREE.Vector3(sb.center.x, sb.roofY, sb.center.z);
-        physics.releaseWeb(false);
+        physics.releaseShadowTraversal(false);
         physics.position.copy(sp);
         physics.prevPosition.copy(sp);
         physics.velocity.set(0, 0, 0);
@@ -2353,16 +2353,16 @@ export const SpiderGame: React.FC = () => {
         camAngleRef.current.pitch = 0.22;
         targetCamAngleRef.current.yaw = 0;
         targetCamAngleRef.current.pitch = 0.22;
-        spiderman.mesh.position.copy(sp);
-        spiderman.mesh.rotation.y = Math.PI;
+        shadowHero.mesh.position.copy(sp);
+        shadowHero.mesh.rotation.y = Math.PI;
       }
 
       healthRef.current = maxHealthRef.current;
       setHealth(maxHealthRef.current);
       playerArmorRef.current = 0;
       setPlayerArmor(0);
-      webFluidRef.current = gearCapsRef.current.maxWebFluid;
-      setWebFluid(gearCapsRef.current.maxWebFluid);
+      shadowTraversalGearRef.current = gearCapsRef.current.maxShadowTraversalGear;
+      setShadowTraversalGear(gearCapsRef.current.maxShadowTraversalGear);
     };
 
     switchWorldModeRef.current = (mode: GameMode, skipToPlaying = false) => {
@@ -2381,22 +2381,22 @@ export const SpiderGame: React.FC = () => {
     mountWorld(gameModeRef.current);
 
     // 3D Braided Titanium-Steel Grapple Wire (High-tension shinobi cable)
-    const webGeom = new THREE.CylinderGeometry(0.024, 0.024, 1, 6);
-    const webMat = new THREE.MeshStandardMaterial({
+    const shadowWireGeom = new THREE.CylinderGeometry(0.024, 0.024, 1, 6);
+    const shadowWireMat = new THREE.MeshStandardMaterial({
       color: 0x475569,
       emissive: 0x0f172a,
       emissiveIntensity: 0.25,
       roughness: 0.28,
       metalness: 0.92,
     });
-    const webMesh = new THREE.Mesh(webGeom, webMat);
-    webMesh.visible = false;
-    scene.add(webMesh);
-    webMeshRef.current = webMesh;
+    const shadowWireMesh = new THREE.Mesh(shadowWireGeom, shadowWireMat);
+    shadowWireMesh.visible = false;
+    scene.add(shadowWireMesh);
+    shadowWireMeshRef.current = shadowWireMesh;
 
-    const webMesh2 = new THREE.Mesh(webGeom, webMat.clone());
-    webMesh2.visible = false;
-    scene.add(webMesh2);
+    const shadowWireMesh2 = new THREE.Mesh(shadowWireGeom, shadowWireMat.clone());
+    shadowWireMesh2.visible = false;
+    scene.add(shadowWireMesh2);
 
     // 3D 4-Pronged Forged Steel Kaginawa Grappling Hook
     const grappleClaw = new THREE.Group();
@@ -2475,7 +2475,7 @@ export const SpiderGame: React.FC = () => {
       }
       if (e.code === 'Escape') {
         e.preventDefault();
-        inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, webSwing: false, crouch: false, isInCombat: false, isAttacking: false };
+        inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, shadowSwing: false, crouch: false, isInCombat: false, isAttacking: false };
         if (document.pointerLockElement) {
           document.exitPointerLock?.();
         }
@@ -2539,11 +2539,11 @@ export const SpiderGame: React.FC = () => {
             break;
           }
 
-          // 1. Marvel's Spider-Man Perfect Dodge window during enemy danger attack
+          // 1. Shadow Perfect Dodge window during enemy danger attack
           const imminentBandit = enemies.checkPerfectDodgeWindow(physics.position);
           if (imminentBandit) {
             enemies.triggerPerfectDodgeCounter(imminentBandit, physics.position);
-            spiderman.triggerPerfectDodge('back');
+            shadowHero.triggerPerfectDodge('back');
             const toAttacker = imminentBandit.position.clone().sub(physics.position).setY(0).normalize();
             physics.triggerDodge(toAttacker.clone().negate(), true);
             triggerSlowMo(0.45, 0.22);
@@ -2565,7 +2565,7 @@ export const SpiderGame: React.FC = () => {
               dodgeDir.set(Math.sin(physics.facingAngle), 0, Math.cos(physics.facingAngle)).negate();
             }
             physics.triggerDodge(dodgeDir, false);
-            spiderman.triggerDodge(inputRef.current.strafe > 0 ? 'right' : inputRef.current.strafe < 0 ? 'left' : 'back');
+            shadowHero.triggerDodge(inputRef.current.strafe > 0 ? 'right' : inputRef.current.strafe < 0 ? 'left' : 'back');
             break;
           }
 
@@ -2594,21 +2594,21 @@ export const SpiderGame: React.FC = () => {
               physics.startZipToTarget(zipTarget, () => {
                 triggerBulletParryPhase(ch0);
               });
-              spiderman.triggerWebPellet();
-              soundEngine.playWebShoot();
+              shadowHero.triggerShadowTraversalPellet();
+              soundEngine.playShadowTraversalShoot();
               break;
             }
           }
-          inputRef.current.webSwing = true;
+          inputRef.current.shadowSwing = true;
           if (physics.state !== 'SWINGING') {
             const lookDir = new THREE.Vector3(
               -Math.sin(camAngleRef.current.yaw),
               Math.tan(-camAngleRef.current.pitch + 0.1),
               -Math.cos(camAngleRef.current.yaw)
             ).normalize();
-            const attached = physics.attachWeb(physics.position, lookDir, city);
+            const attached = physics.attachShadowTraversal(physics.position, lookDir, city);
             if (attached) {
-              spiderman.triggerWebPellet();
+              shadowHero.triggerShadowTraversalPellet();
             }
           }
           break;
@@ -2617,12 +2617,12 @@ export const SpiderGame: React.FC = () => {
           if (gameModeRef.current === 'mission_ch0' && ch0SceneRef.current && ch0PhaseRef.current === 'bullet_parry') {
             const ch0 = ch0SceneRef.current;
             const parried = ch0.tryParryProjectiles(physics.position);
-            spiderman.triggerKatanaStance(ch0ParriedCount % 3);
+            shadowHero.triggerKatanaStance(ch0ParriedCount % 3);
             if (parried > 0) {
               ch0ParriedCount += parried;
               soundEngine.playBladeBuffPickup();
               triggerCameraShake(0.24, 0.14);
-              triggerTrickBanner(currentLangRef.current === 'ru' ? '⚔️ ОТРАЖЕНО В РАЙДЭНА!' : '⚔️ PARRIED BACK!');
+              triggerTrickBanner(currentLangRef.current === 'ru' ? '⚔️ ОТРАЖЕНО В КАГЭМАРУ!' : '⚔️ PARRIED BACK!');
             }
             if (ch0ParriedCount >= 2) {
               enterBossDuelPhase();
@@ -2644,13 +2644,13 @@ export const SpiderGame: React.FC = () => {
               b.state !== 'FALLING_OFF_ROOF' &&
               Math.abs(b.position.y - physics.position.y) <= 2.0 &&
               Math.hypot(b.position.x - physics.position.x, b.position.z - physics.position.z) <= 2.65 &&
-              (b.health < 50 || b.state === 'WEB_WRAPPED' || b.flinchTimer > 0.15)
+              (b.health < 50 || b.state === 'SHADOW_SNARED' || b.flinchTimer > 0.15)
           );
           if (targetEnemy) {
             const aimAngle = Math.atan2(targetEnemy.position.x - physics.position.x, targetEnemy.position.z - physics.position.z);
             physics.facingAngle = aimAngle;
-            spiderman.mesh.rotation.y = aimAngle;
-            spiderman.triggerFinisher(1); // Blade Thrust & Sheath
+            shadowHero.mesh.rotation.y = aimAngle;
+            shadowHero.triggerFinisher(1); // Blade Thrust & Sheath
             const { hitCount, defeatedCount } = enemies.performFinisher(physics.position, physics.facingAngle, 1);
             registerHit(hitCount, defeatedCount);
             hitStopTimerRef.current = 0.08;
@@ -2666,7 +2666,7 @@ export const SpiderGame: React.FC = () => {
             if (physics.state === 'GROUND') {
               physics.velocity.addScaledVector(stanceFwd, 3.8);
             }
-            spiderman.triggerKatanaStance(katanaStanceRef.current);
+            shadowHero.triggerKatanaStance(katanaStanceRef.current);
             pendingStrikeImpactRef.current = {
               series: 0,
               strike: katanaStanceRef.current,
@@ -2688,10 +2688,10 @@ export const SpiderGame: React.FC = () => {
             const parriedCh0 = ch0.tryParryProjectiles(physics.position);
             if (parriedCh0 > 0) {
               ch0ParriedCount += parriedCh0;
-              spiderman.triggerKatanaStance(ch0ParriedCount % 3);
+              shadowHero.triggerKatanaStance(ch0ParriedCount % 3);
               soundEngine.playBladeBuffPickup();
               triggerCameraShake(0.24, 0.14);
-              triggerTrickBanner(currentLangRef.current === 'ru' ? '⚔️ ОТРАЖЕНО В РАЙДЭНА!' : '⚔️ PARRIED BACK!');
+              triggerTrickBanner(currentLangRef.current === 'ru' ? '⚔️ ОТРАЖЕНО В КАГЭМАРУ!' : '⚔️ PARRIED BACK!');
               if (ch0PhaseRef.current === 'bullet_parry' && ch0ParriedCount >= 2) {
                 enterBossDuelPhase();
               }
@@ -2707,7 +2707,7 @@ export const SpiderGame: React.FC = () => {
           if (physics.state === 'GROUND') {
             physics.velocity.addScaledVector(counterFwd, 4.0);
           }
-          spiderman.triggerKatanaStance(katanaStanceRef.current);
+          shadowHero.triggerKatanaStance(katanaStanceRef.current);
           pendingStrikeImpactRef.current = {
             series: 0,
             strike: katanaStanceRef.current,
@@ -2738,13 +2738,13 @@ export const SpiderGame: React.FC = () => {
               -Math.cos(camAngleRef.current.yaw)
             );
             physics.facingAngle = aimAngle;
-            spiderman.mesh.rotation.y = aimAngle;
+            shadowHero.mesh.rotation.y = aimAngle;
 
             const isAir = physics.state === 'AIR' || physics.isDiving;
-            spiderman.triggerShurikenPose(isAir ? 0 : 1);
+            shadowHero.triggerShurikenPose(isAir ? 0 : 1);
 
             const wristPos = new THREE.Vector3();
-            spiderman.getRightWristPosition(wristPos);
+            shadowHero.getRightWristPosition(wristPos);
             const shootDir = new THREE.Vector3(
               -Math.sin(camAngleRef.current.yaw),
               Math.tan(-camAngleRef.current.pitch + 0.05),
@@ -2761,9 +2761,9 @@ export const SpiderGame: React.FC = () => {
                 lootedCrateCount: 0,
                 healedFromCabinet: false,
                 hvacLaunched: false,
-                raidenDamageDealtToPlayer: 0,
-                raidenParriedReturn: false,
-                raidenDefeatedNow: false,
+                kagemaruDamageDealtToPlayer: 0,
+                kagemaruParriedReturn: false,
+                kagemaruDefeatedNow: false,
               };
               const probe = new THREE.Vector3();
               for (let d = 3; d <= 24; d += 3) {
@@ -2793,7 +2793,7 @@ export const SpiderGame: React.FC = () => {
             ).normalize();
             enemies.throwSmokeBomb(physics.position, shootDir);
             city.notifyPedestrianThreat(physics.position, 18, 4.0);
-            spiderman.triggerWebPellet();
+            shadowHero.triggerShadowTraversalPellet();
             triggerTrickBanner('🌫️ SMOKE-SCREEN! BLINDED!');
             combatTimerRef.current = 4.0;
           }
@@ -2821,7 +2821,7 @@ export const SpiderGame: React.FC = () => {
             }
           }
           // Crouch is strictly allowed ONLY outside of combat when deliberately holding crouch key
-          const isBusyWithCombat = combatTimerRef.current > 0 || spiderman.isAttacking();
+          const isBusyWithCombat = combatTimerRef.current > 0 || shadowHero.isAttacking();
           if (!isBusyWithCombat) {
             inputRef.current.crouch = true;
           }
@@ -2829,7 +2829,7 @@ export const SpiderGame: React.FC = () => {
         }
         case 'ControlLeft':
         case 'ControlRight': {
-          const isBusyWithCombat = combatTimerRef.current > 0 || spiderman.isAttacking();
+          const isBusyWithCombat = combatTimerRef.current > 0 || shadowHero.isAttacking();
           if (!isBusyWithCombat) {
             inputRef.current.crouch = true;
           }
@@ -2882,8 +2882,8 @@ export const SpiderGame: React.FC = () => {
           inputRef.current.crouch = false;
           break;
         case 'KeyE':
-          inputRef.current.webSwing = false;
-          physics.releaseWeb(false);
+          inputRef.current.shadowSwing = false;
+          physics.releaseShadowTraversal(false);
           break;
       }
     };
@@ -2930,8 +2930,8 @@ export const SpiderGame: React.FC = () => {
       physics.velocity.set(0, 0, 0);
       const aimAngle = Math.atan2(target.position.x - physics.position.x, target.position.z - physics.position.z);
       physics.facingAngle = aimAngle;
-      spiderman.mesh.rotation.y = aimAngle;
-      spiderman.triggerFinisher(1);
+      shadowHero.mesh.rotation.y = aimAngle;
+      shadowHero.triggerFinisher(1);
 
       const { defeatedCount } = enemies.performStealthTakedown(target);
       registerHit(1, defeatedCount);
@@ -2975,11 +2975,11 @@ export const SpiderGame: React.FC = () => {
           : aimAngle;
 
         physics.facingAngle = targetFacingYaw;
-        spiderman.mesh.rotation.y = targetFacingYaw;
-        spiderman.mesh.updateMatrixWorld(true);
+        shadowHero.mesh.rotation.y = targetFacingYaw;
+        shadowHero.mesh.updateMatrixWorld(true);
 
         const muzzlePos = new THREE.Vector3();
-        spiderman.getRifleMuzzlePosition(muzzlePos);
+        shadowHero.getRifleMuzzlePosition(muzzlePos);
 
         const shootDir = targetWorld.sub(muzzlePos).normalize();
 
@@ -2987,7 +2987,7 @@ export const SpiderGame: React.FC = () => {
           registerHit(1, defeated);
         });
         city.notifyPedestrianThreat(physics.position, 24, 4.4);
-        spiderman.triggerRifleShot();
+        shadowHero.triggerRifleShot();
         triggerCameraShake(0.08, 0.06);
         combatTimerRef.current = 4.0;
         consumeActiveWeaponCharge();
@@ -2998,10 +2998,10 @@ export const SpiderGame: React.FC = () => {
       const autoTarget = enemies.findNearestTarget(physics.position, aimAngle, 5.2);
       if (autoTarget) {
         physics.facingAngle = autoTarget.angle;
-        spiderman.mesh.rotation.y = autoTarget.angle;
+        shadowHero.mesh.rotation.y = autoTarget.angle;
       } else {
         physics.facingAngle = aimAngle;
-        spiderman.mesh.rotation.y = aimAngle;
+        shadowHero.mesh.rotation.y = aimAngle;
       }
 
       const activeSeries = equipped?.type === 'knuckle' ? 1 : 0;
@@ -3043,7 +3043,7 @@ export const SpiderGame: React.FC = () => {
       }
 
       const strikeDur = currentStrike === 4 ? 0.56 : 0.48;
-      spiderman.triggerComboSeriesStrike(currentSeries, currentStrike, strikeDur);
+      shadowHero.triggerComboSeriesStrike(currentSeries, currentStrike, strikeDur);
 
       pendingStrikeImpactRef.current = {
         series: currentSeries,
@@ -3127,12 +3127,12 @@ export const SpiderGame: React.FC = () => {
           }
           if (ch0PhaseRef.current === 'bullet_parry') {
             const parried = ch0.tryParryProjectiles(physics.position);
-            spiderman.triggerKatanaStance(ch0ParriedCount % 3);
+            shadowHero.triggerKatanaStance(ch0ParriedCount % 3);
             if (parried > 0) {
               ch0ParriedCount += parried;
               soundEngine.playBladeBuffPickup();
               triggerCameraShake(0.24, 0.14);
-              triggerTrickBanner(currentLangRef.current === 'ru' ? '⚔️ ОТРАЖЕНО В РАЙДЭНА!' : '⚔️ PARRIED BACK!');
+              triggerTrickBanner(currentLangRef.current === 'ru' ? '⚔️ ОТРАЖЕНО В КАГЭМАРУ!' : '⚔️ PARRIED BACK!');
             }
             if (ch0ParriedCount >= 2) {
               enterBossDuelPhase();
@@ -3150,15 +3150,15 @@ export const SpiderGame: React.FC = () => {
           const autoTarget = enemies.findNearestTarget(physics.position, aimAngle, 8.5);
           if (autoTarget) {
             physics.facingAngle = autoTarget.angle;
-            spiderman.mesh.rotation.y = autoTarget.angle;
+            shadowHero.mesh.rotation.y = autoTarget.angle;
           } else {
             physics.facingAngle = aimAngle;
-            spiderman.mesh.rotation.y = aimAngle;
+            shadowHero.mesh.rotation.y = aimAngle;
           }
 
-          // MARVEL'S SPIDER-MAN AERIAL COMBAT & AIR JUGGLE SYSTEM
+          // SHADOW AERIAL COMBAT & AIR JUGGLE SYSTEM
           const airStep = airComboStepRef.current % 3;
-          spiderman.triggerAirJuggleStrike(airStep);
+          shadowHero.triggerAirJuggleStrike(airStep);
           physics.triggerAirJugglePhysics(airStep === 2 ? 0.12 : 0.38);
 
           const { hitCount, defeatedCount, isAirSlam } = enemies.performAirComboStrike(
@@ -3179,9 +3179,9 @@ export const SpiderGame: React.FC = () => {
               lootedCrateCount: 0,
               healedFromCabinet: false,
               hvacLaunched: false,
-              raidenDamageDealtToPlayer: 0,
-              raidenParriedReturn: false,
-              raidenDefeatedNow: false,
+              kagemaruDamageDealtToPlayer: 0,
+              kagemaruParriedReturn: false,
+              kagemaruDefeatedNow: false,
             };
             if (ch0.strikeAtPosition(strikePos, 3.2, isAirSlam ? 52 : 34, ev)) {
               soundEngine.playPunch(airStep + 1);
@@ -3213,11 +3213,11 @@ export const SpiderGame: React.FC = () => {
           combatTimerRef.current = 4.0;
         } else {
           // Ground Stealth Takedown first if sneaking up silently, else Katana Combo with 180ms buffer
-          if (stealthTargetRef.current && !spiderman.isAttacking()) {
+          if (stealthTargetRef.current && !shadowHero.isAttacking()) {
             executeStealthTakedown(stealthTargetRef.current);
             return;
           }
-          if (spiderman.comboTimer > 0 && !spiderman.isInComboTransitionWindow()) {
+          if (shadowHero.comboTimer > 0 && !shadowHero.isInComboTransitionWindow()) {
             // Buffer input during windup/strike to seamlessly chain at the 180ms end-of-arc window
             attackBufferUntilRef.current = performance.now() + 550;
             return;
@@ -3244,26 +3244,26 @@ export const SpiderGame: React.FC = () => {
               physics.startZipToTarget(zipTarget, () => {
                 triggerBulletParryPhase(ch0);
               });
-              spiderman.triggerWebPellet();
-              soundEngine.playWebShoot();
+              shadowHero.triggerShadowTraversalPellet();
+              soundEngine.playShadowTraversalShoot();
               triggerTrickBanner(currentLangRef.current === 'ru' ? '⚓ ЗАЦЕП ЗА ГАРГУЛЬЮ!' : '⚓ GARGOYLE GRAPPLE!');
               return;
             }
           } else if (
             ch0PhaseRef.current === 'boss_duel' &&
-            !ch0.raidenDefeated &&
-            ch0.raidenPos.distanceTo(physics.position) <= 28
+            !ch0.kagemaruDefeated &&
+            ch0.kagemaruPos.distanceTo(physics.position) <= 28
           ) {
-            const toBoss = ch0.raidenPos.clone().sub(physics.position).normalize();
+            const toBoss = ch0.kagemaruPos.clone().sub(physics.position).normalize();
             if (toBoss.dot(lookDir) > 0.35) {
               const aimAngle = Math.atan2(
-                ch0.raidenPos.x - physics.position.x,
-                ch0.raidenPos.z - physics.position.z
+                ch0.kagemaruPos.x - physics.position.x,
+                ch0.kagemaruPos.z - physics.position.z
               );
               physics.facingAngle = aimAngle;
-              spiderman.mesh.rotation.y = aimAngle;
+              shadowHero.mesh.rotation.y = aimAngle;
               triggerTrickBanner(currentLangRef.current === 'ru' ? '🗡️ БРОСОК КУНАЯ!' : '🗡️ KUNAI STRIKE!');
-              physics.startWebStrike(ch0.raidenPos.clone().add(new THREE.Vector3(0, 1.1, 0)), () => {
+              physics.startShadowTraversalStrike(ch0.kagemaruPos.clone().add(new THREE.Vector3(0, 1.1, 0)), () => {
                 const ev: Ch0FrameEvents = {
                   thunderTriggered: false,
                   lightningFlash: 0,
@@ -3272,11 +3272,11 @@ export const SpiderGame: React.FC = () => {
                   lootedCrateCount: 0,
                   healedFromCabinet: false,
                   hvacLaunched: false,
-                  raidenDamageDealtToPlayer: 0,
-                  raidenParriedReturn: false,
-                  raidenDefeatedNow: false,
+                  kagemaruDamageDealtToPlayer: 0,
+                  kagemaruParriedReturn: false,
+                  kagemaruDefeatedNow: false,
                 };
-                ch0.strikeAtPosition(ch0.raidenPos, 2.5, 56, ev);
+                ch0.strikeAtPosition(ch0.kagemaruPos, 2.5, 56, ev);
                 soundEngine.playPunch(3);
                 registerHit(1, 0);
                 handleCh0Events(ch0, ev);
@@ -3294,9 +3294,9 @@ export const SpiderGame: React.FC = () => {
             targetEnemy.position.z - physics.position.z
           );
           physics.facingAngle = aimAngle;
-          spiderman.mesh.rotation.y = aimAngle;
+          shadowHero.mesh.rotation.y = aimAngle;
           triggerTrickBanner(currentLangRef.current === 'ru' ? '🗡️ БРОСОК КУНАЯ!' : '🗡️ KUNAI STRIKE!');
-          physics.startWebStrike(targetEnemy.position.clone().add(new THREE.Vector3(0, 0.9, 0)), () => {
+          physics.startShadowTraversalStrike(targetEnemy.position.clone().add(new THREE.Vector3(0, 0.9, 0)), () => {
             // When reaching enemy: deliver heavy flying impact!
             targetEnemy.health -= 65;
             targetEnemy.flinchTimer = 0.55;
@@ -3324,19 +3324,19 @@ export const SpiderGame: React.FC = () => {
             zipTarget.point.z - physics.position.z
           );
           physics.facingAngle = aimAngle;
-          spiderman.mesh.rotation.y = aimAngle;
+          shadowHero.mesh.rotation.y = aimAngle;
           physics.startZipToTarget(zipTarget, () => {
             const { hitCount, defeatedCount } = enemies.hitBanditAtPosition(zipTarget.point, 2.6, 30);
             registerHit(hitCount, defeatedCount);
           });
-          spiderman.triggerWebPellet();
+          shadowHero.triggerShadowTraversalPellet();
           triggerTrickBanner(currentLangRef.current === 'ru' ? '⚓ ЗАЦЕП КАГИНАВОЙ!' : '⚓ KAGINAWA ZIP!');
           return;
         }
 
         // 3. MID-AIR WIRE-ZIP (When in mid-air with no target nearby)
         if (physics.state === 'AIR' || physics.state === 'SWINGING') {
-          physics.releaseWeb(false);
+          physics.releaseShadowTraversal(false);
           const zipDir = new THREE.Vector3(
             -Math.sin(camAngleRef.current.yaw),
             0.16,
@@ -3344,32 +3344,32 @@ export const SpiderGame: React.FC = () => {
           ).normalize();
           physics.velocity.copy(zipDir).multiplyScalar(32);
           physics.isAirTricking = true;
-          spiderman.triggerWebPellet();
-          soundEngine.playWebShoot();
+          shadowHero.triggerShadowTraversalPellet();
+          soundEngine.playShadowTraversalShoot();
           soundEngine.playJump();
           triggerTrickBanner(currentLangRef.current === 'ru' ? '⚡ РЫВОК НА ТРОСЕ!' : '⚡ WIRE-ZIP!');
           return;
         }
 
-        // 4. GROUND FALLBACK: Web Cocoon blast / net
-        if (webFluidRef.current >= 1) {
-          webFluidRef.current = Math.max(0, webFluidRef.current - 1);
-          setWebFluid(webFluidRef.current);
+        // 4. GROUND FALLBACK: Shadow snare bola / net
+        if (shadowTraversalGearRef.current >= 1) {
+          shadowTraversalGearRef.current = Math.max(0, shadowTraversalGearRef.current - 1);
+          setShadowTraversalGear(shadowTraversalGearRef.current);
           const aimAngle = Math.atan2(
             -Math.sin(camAngleRef.current.yaw),
             -Math.cos(camAngleRef.current.yaw)
           );
           physics.facingAngle = aimAngle;
-          spiderman.mesh.rotation.y = aimAngle;
-          spiderman.triggerWebCocoonBlast();
+          shadowHero.mesh.rotation.y = aimAngle;
+          shadowHero.triggerShadowTraversalSnareBlast();
           const wristPos = new THREE.Vector3();
-          spiderman.getRightWristPosition(wristPos);
+          shadowHero.getRightWristPosition(wristPos);
           const blastDir = new THREE.Vector3(
             -Math.sin(camAngleRef.current.yaw),
             Math.tan(-camAngleRef.current.pitch),
             -Math.cos(camAngleRef.current.yaw)
           ).normalize();
-          const { trappedCount } = enemies.shootWebCocoonNet(wristPos, blastDir);
+          const { trappedCount } = enemies.shootShadowTraversalSnareNet(wristPos, blastDir);
           city.notifyPedestrianThreat(physics.position, 14, 3.2);
           registerHit(trappedCount, 0);
         }
@@ -3396,7 +3396,7 @@ export const SpiderGame: React.FC = () => {
       wasPointerLocked = isLocked;
       setIsPointerLocked(isLocked);
       if (!isLocked) {
-        inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, webSwing: false, crouch: false, isInCombat: false, isAttacking: false };
+        inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, shadowSwing: false, crouch: false, isInCombat: false, isAttacking: false };
       }
     };
 
@@ -3407,7 +3407,7 @@ export const SpiderGame: React.FC = () => {
     };
 
     const onBlur = () => {
-      inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, webSwing: false, crouch: false, isInCombat: false, isAttacking: false };
+      inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, shadowSwing: false, crouch: false, isInCombat: false, isAttacking: false };
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -3449,8 +3449,8 @@ export const SpiderGame: React.FC = () => {
     let currentFrameMs = 16.7;
     const wristTemp = new THREE.Vector3();
     const camTarget = new THREE.Vector3();
-    const webMid = new THREE.Vector3();
-    const webDir = new THREE.Vector3();
+    const shadowWireMid = new THREE.Vector3();
+    const shadowWireDir = new THREE.Vector3();
     const upAxis = new THREE.Vector3(0, 1, 0);
 
     // Zero-allocation scratch colors & vectors for the 60 FPS hot loop
@@ -3706,7 +3706,7 @@ export const SpiderGame: React.FC = () => {
       }
 
       // Execute pending strike impact at exact simulation-synced 180° elbow release frame
-      if (pendingStrikeImpactRef.current && spiderman.getComboProgress() >= pendingStrikeImpactRef.current.impactAtProgress) {
+      if (pendingStrikeImpactRef.current && shadowHero.getComboProgress() >= pendingStrikeImpactRef.current.impactAtProgress) {
         const imp = pendingStrikeImpactRef.current;
         pendingStrikeImpactRef.current = null;
 
@@ -3733,9 +3733,9 @@ export const SpiderGame: React.FC = () => {
             lootedCrateCount: 0,
             healedFromCabinet: false,
             hvacLaunched: false,
-            raidenDamageDealtToPlayer: 0,
-            raidenParriedReturn: false,
-            raidenDefeatedNow: false,
+            kagemaruDamageDealtToPlayer: 0,
+            kagemaruParriedReturn: false,
+            kagemaruDefeatedNow: false,
           };
           if (ch0.strikeAtPosition(strikePos, 3.25, meleeDmg, ev)) {
             ch0MeleeHit = true;
@@ -3768,7 +3768,7 @@ export const SpiderGame: React.FC = () => {
       if (attackBufferUntilRef.current > 0) {
         if (performance.now() > attackBufferUntilRef.current || physics.state !== 'GROUND' || physics.isDodging) {
           attackBufferUntilRef.current = 0;
-        } else if (spiderman.isInComboTransitionWindow() && !pendingStrikeImpactRef.current) {
+        } else if (shadowHero.isInComboTransitionWindow() && !pendingStrikeImpactRef.current) {
           attackBufferUntilRef.current = 0;
           executeGroundKatanaStrike();
         }
@@ -3780,7 +3780,7 @@ export const SpiderGame: React.FC = () => {
       const isCh0Combat =
         gameModeRef.current === 'mission_ch0' &&
         (ch0PhaseRef.current === 'boss_duel' || ch0PhaseRef.current === 'bullet_parry');
-      const isAttacking = spiderman.isAttacking();
+      const isAttacking = shadowHero.isAttacking();
       // When no active enemies remain nearby and player is not attacking, smoothly ease into upright idle within 0.3s
       if (!nearestActiveEnemy && !isCh0Combat && !isAttacking && combatTimerRef.current > 0.3) {
         combatTimerRef.current = Math.min(combatTimerRef.current, 0.3);
@@ -3800,7 +3800,7 @@ export const SpiderGame: React.FC = () => {
           city.notifyPedestrianThreat(physics.position, 9, 2.8);
         }
         if (!_bioLandingImpulsedThisFrame && _bioPrevState !== 'GROUND' && physics.state === 'GROUND' && _bioPrevVelY < -2.2) {
-          spiderman.notifyLandingImpact(Math.abs(_bioPrevVelY));
+          shadowHero.notifyLandingImpact(Math.abs(_bioPrevVelY));
           city.notifyPedestrianThreat(physics.position, Math.abs(_bioPrevVelY) >= 10 ? 18 : 11, 3.4);
         }
         _bioLandingImpulsedThisFrame = false;
@@ -3839,7 +3839,7 @@ export const SpiderGame: React.FC = () => {
                 physics.startZipToTarget(zipTarget, () => {
                   triggerBulletParryPhase(ch0);
                 });
-                soundEngine.playWebShoot();
+                soundEngine.playShadowTraversalShoot();
               } else {
                 physics.position.set(-17.5, 170, 5.5);
                 triggerBulletParryPhase(ch0);
@@ -3887,7 +3887,7 @@ export const SpiderGame: React.FC = () => {
                 id: 's2',
                 speaker: tr.ch0BossName,
                 role: 'boss',
-                text: tr.ch0Sub2Raiden,
+                text: tr.ch0Sub2Kagemaru,
               };
             } else {
               nextCue = {
@@ -3919,7 +3919,7 @@ export const SpiderGame: React.FC = () => {
                 id: 's5',
                 speaker: tr.ch0BossName,
                 role: 'boss',
-                text: tr.ch0Sub5Raiden,
+                text: tr.ch0Sub5Kagemaru,
               };
             }
           } else if (phase === 'finale_rift') {
@@ -3951,10 +3951,10 @@ export const SpiderGame: React.FC = () => {
           if (ch0HudAccum >= 0.12) {
             ch0HudAccum = 0;
             setCh0BossHud({
-              hp: Math.max(0, Math.round(ch0.raidenHp)),
-              maxHp: ch0.raidenMaxHp,
-              shield: Math.max(0, Math.round(ch0.raidenShield)),
-              maxShield: ch0.raidenMaxShield,
+              hp: Math.max(0, Math.round(ch0.kagemaruHp)),
+              maxHp: ch0.kagemaruMaxHp,
+              shield: Math.max(0, Math.round(ch0.kagemaruShield)),
+              maxShield: ch0.kagemaruMaxShield,
               jammersAlive: ch0.jammersAlive,
             });
           }
@@ -3972,7 +3972,7 @@ export const SpiderGame: React.FC = () => {
       if (physics.isPointLaunching && trickBadgeRef.current !== '⚡ KAGINAWA BOOST +100') {
         triggerTrickBanner('⚡ KAGINAWA BOOST +100');
       } else if (physics.isDiving) {
-        const diveText = currentLangRef.current === 'ru' ? '🦅 ПИКЕ СОКОЛА' : '🦅 HAYABUSA DIVE';
+        const diveText = currentLangRef.current === 'ru' ? '🦅 ПИКЕ СОКОЛА' : '🦅 KAGEFALL DIVE';
         if (trickBadgeRef.current !== diveText) triggerTrickBanner(diveText);
       } else if (physics.isAirTricking && trickBadgeRef.current !== '🌪️ SHADOW FLIP +50') {
         triggerTrickBanner('🌪️ SHADOW FLIP +50');
@@ -4001,20 +4001,20 @@ export const SpiderGame: React.FC = () => {
         }
       }
 
-      spiderman.mesh.position.copy(physics.position);
+      shadowHero.mesh.position.copy(physics.position);
 
       // Smooth shortest-path angular rotation (locked crisply on enemy during strikes/aiming)
-      let diff = physics.facingAngle - spiderman.mesh.rotation.y;
+      let diff = physics.facingAngle - shadowHero.mesh.rotation.y;
       while (diff < -Math.PI) diff += Math.PI * 2;
       while (diff > Math.PI) diff -= Math.PI * 2;
-      spiderman.mesh.rotation.y += diff * Math.min(1, dt * (isAttacking || activeWeaponRef.current?.type === 'rifle' ? 34 : 18));
+      shadowHero.mesh.rotation.y += diff * Math.min(1, dt * (isAttacking || activeWeaponRef.current?.type === 'rifle' ? 34 : 18));
 
       // Dynamic body pitch (athletic lean into wall run, swan dive, or acrobatic tumble)
       let targetPitch = 0;
       if (physics.state === 'WALL_RUN') {
         targetPitch = 0.35; // Athletic forward lean against the wall facade
       } else if (physics.state === 'WALL_STICK') {
-        targetPitch = 0.15; // 4-point spider cling
+        targetPitch = 0.15; // 4-point wall cling
       } else if (physics.state === 'AIR') {
         if (physics.isDiving) {
           targetPitch = 0.68; // Swan-dive looking down towards the streets
@@ -4026,8 +4026,8 @@ export const SpiderGame: React.FC = () => {
           targetPitch = Math.max(-0.35, Math.min(0.35, -physics.velocity.y * 0.012));
         }
       }
-      spiderman.mesh.rotation.x = THREE.MathUtils.damp(
-        spiderman.mesh.rotation.x,
+      shadowHero.mesh.rotation.x = THREE.MathUtils.damp(
+        shadowHero.mesh.rotation.x,
         targetPitch,
         18,
         dt
@@ -4035,8 +4035,8 @@ export const SpiderGame: React.FC = () => {
 
       // Damp body roll: reset smoothly to 0 on jump / ground, bank into turns only during swinging
       const targetRoll = physics.state === 'SWINGING' ? physics.bankAngle : 0;
-      spiderman.mesh.rotation.z = THREE.MathUtils.damp(
-        spiderman.mesh.rotation.z,
+      shadowHero.mesh.rotation.z = THREE.MathUtils.damp(
+        shadowHero.mesh.rotation.z,
         targetRoll,
         physics.state === 'GROUND' ? 24 : 14,
         dt
@@ -4057,8 +4057,8 @@ export const SpiderGame: React.FC = () => {
       _bioPrevVelY = physics.velocity.y;
 
       if (physics.state === 'GROUND') {
-        const cosF = Math.cos(spiderman.mesh.rotation.y);
-        const sinF = Math.sin(spiderman.mesh.rotation.y);
+        const cosF = Math.cos(shadowHero.mesh.rotation.y);
+        const sinF = Math.sin(shadowHero.mesh.rotation.y);
         const lSurfY = city.sampleSurfaceHeight(
           physics.position.x + cosF * 0.14,
           physics.position.z - sinF * 0.14,
@@ -4105,12 +4105,12 @@ export const SpiderGame: React.FC = () => {
         _bioCtx.lookTargetWorld = _bioLookTarget;
       }
 
-      _bioCtx.facingAngle = spiderman.mesh.rotation.y;
+      _bioCtx.facingAngle = shadowHero.mesh.rotation.y;
       _bioCtx.grappleAnchorWorld = physics.state === 'SWINGING' && physics.activeAnchor ? physics.activeAnchor.point : null;
       _bioCtx.verticalVelocity = physics.velocity.y;
       _bioCtx.yawVelocity = yawVel;
 
-      spiderman.update(
+      shadowHero.update(
         dt,
         physics.state,
         horizSpeed,
@@ -4150,73 +4150,73 @@ export const SpiderGame: React.FC = () => {
       const wristLeft = _wristLeft;
       const wristRight = _wristRight;
 
-      if (webPullTargetRef.current && webMesh && webMesh2) {
-        webPullTargetRef.current.timer -= dt;
-        if (webPullTargetRef.current.timer > 0 && webPullTargetRef.current.bandit.state !== 'KNOCKED_OUT') {
-          webMesh.visible = true;
-          webMesh2.visible = true;
-          spiderman.getLeftWristPosition(wristLeft);
-          spiderman.getRightWristPosition(wristRight);
-          _tmpVec.copy(webPullTargetRef.current.bandit.position);
+      if (shadowTraversalPullTargetRef.current && shadowWireMesh && shadowWireMesh2) {
+        shadowTraversalPullTargetRef.current.timer -= dt;
+        if (shadowTraversalPullTargetRef.current.timer > 0 && shadowTraversalPullTargetRef.current.bandit.state !== 'KNOCKED_OUT') {
+          shadowWireMesh.visible = true;
+          shadowWireMesh2.visible = true;
+          shadowHero.getLeftWristPosition(wristLeft);
+          shadowHero.getRightWristPosition(wristRight);
+          _tmpVec.copy(shadowTraversalPullTargetRef.current.bandit.position);
           _tmpVec.y += 1.1;
           const targetPt = _tmpVec;
 
-          webMid.copy(wristLeft).add(targetPt).multiplyScalar(0.5);
-          webDir.copy(targetPt).sub(wristLeft);
-          const distL = webDir.length();
-          webMesh.position.copy(webMid);
-          webMesh.scale.set(1, distL, 1);
-          webMesh.quaternion.setFromUnitVectors(upAxis, webDir.normalize());
+          shadowWireMid.copy(wristLeft).add(targetPt).multiplyScalar(0.5);
+          shadowWireDir.copy(targetPt).sub(wristLeft);
+          const distL = shadowWireDir.length();
+          shadowWireMesh.position.copy(shadowWireMid);
+          shadowWireMesh.scale.set(1, distL, 1);
+          shadowWireMesh.quaternion.setFromUnitVectors(upAxis, shadowWireDir.normalize());
 
-          webMid.copy(wristRight).add(targetPt).multiplyScalar(0.5);
-          webDir.copy(targetPt).sub(wristRight);
-          const distR = webDir.length();
-          webMesh2.position.copy(webMid);
-          webMesh2.scale.set(1, distR, 1);
-          webMesh2.quaternion.setFromUnitVectors(upAxis, webDir.normalize());
+          shadowWireMid.copy(wristRight).add(targetPt).multiplyScalar(0.5);
+          shadowWireDir.copy(targetPt).sub(wristRight);
+          const distR = shadowWireDir.length();
+          shadowWireMesh2.position.copy(shadowWireMid);
+          shadowWireMesh2.scale.set(1, distR, 1);
+          shadowWireMesh2.quaternion.setFromUnitVectors(upAxis, shadowWireDir.normalize());
 
           grappleClaw.visible = false;
           kunaiAnchor.position.copy(targetPt);
-          kunaiAnchor.quaternion.setFromUnitVectors(upAxis, webDir);
+          kunaiAnchor.quaternion.setFromUnitVectors(upAxis, shadowWireDir);
           kunaiAnchor.visible = true;
         } else {
-          webPullTargetRef.current = null;
+          shadowTraversalPullTargetRef.current = null;
           grappleClaw.visible = false;
           kunaiAnchor.visible = false;
         }
-      } else if (((physics.state === 'ZIP_TO_WALL' && physics.zipTarget) || (physics.state === 'WEB_STRIKE' && physics.webStrikeTarget)) && webMesh && webMesh2) {
+      } else if (((physics.state === 'ZIP_TO_WALL' && physics.zipTarget) || (physics.state === 'SHADOW_STRIKE' && physics.shadowTraversalStrikeTarget)) && shadowWireMesh && shadowWireMesh2) {
         // TWIN-WIRE KAGINAWA ZIP / KUNAI STRIKE
-        webMesh.visible = true;
-        webMesh2.visible = true;
+        shadowWireMesh.visible = true;
+        shadowWireMesh2.visible = true;
 
-        spiderman.getLeftWristPosition(wristLeft);
-        spiderman.getRightWristPosition(wristRight);
-        const isKunaiStrike = physics.state === 'WEB_STRIKE';
-        const targetPt = isKunaiStrike ? physics.webStrikeTarget! : physics.zipTarget!.point;
+        shadowHero.getLeftWristPosition(wristLeft);
+        shadowHero.getRightWristPosition(wristRight);
+        const isKunaiStrike = physics.state === 'SHADOW_STRIKE';
+        const targetPt = isKunaiStrike ? physics.shadowTraversalStrikeTarget! : physics.zipTarget!.point;
 
-        webMid.copy(wristLeft).add(targetPt).multiplyScalar(0.5);
-        webDir.copy(targetPt).sub(wristLeft);
-        const distL = webDir.length();
-        webMesh.position.copy(webMid);
-        webMesh.scale.set(1, distL, 1);
-        webMesh.quaternion.setFromUnitVectors(upAxis, webDir.normalize());
+        shadowWireMid.copy(wristLeft).add(targetPt).multiplyScalar(0.5);
+        shadowWireDir.copy(targetPt).sub(wristLeft);
+        const distL = shadowWireDir.length();
+        shadowWireMesh.position.copy(shadowWireMid);
+        shadowWireMesh.scale.set(1, distL, 1);
+        shadowWireMesh.quaternion.setFromUnitVectors(upAxis, shadowWireDir.normalize());
 
-        webMid.copy(wristRight).add(targetPt).multiplyScalar(0.5);
-        webDir.copy(targetPt).sub(wristRight);
-        const distR = webDir.length();
-        webMesh2.position.copy(webMid);
-        webMesh2.scale.set(1, distR, 1);
-        webMesh2.quaternion.setFromUnitVectors(upAxis, webDir.normalize());
+        shadowWireMid.copy(wristRight).add(targetPt).multiplyScalar(0.5);
+        shadowWireDir.copy(targetPt).sub(wristRight);
+        const distR = shadowWireDir.length();
+        shadowWireMesh2.position.copy(shadowWireMid);
+        shadowWireMesh2.scale.set(1, distR, 1);
+        shadowWireMesh2.quaternion.setFromUnitVectors(upAxis, shadowWireDir.normalize());
 
         if (isKunaiStrike) {
           grappleClaw.visible = false;
           kunaiAnchor.position.copy(targetPt);
-          kunaiAnchor.quaternion.setFromUnitVectors(upAxis, webDir);
+          kunaiAnchor.quaternion.setFromUnitVectors(upAxis, shadowWireDir);
           kunaiAnchor.visible = true;
         } else {
           kunaiAnchor.visible = false;
           grappleClaw.position.copy(targetPt);
-          grappleClaw.quaternion.setFromUnitVectors(upAxis, webDir);
+          grappleClaw.quaternion.setFromUnitVectors(upAxis, shadowWireDir);
           grappleClaw.visible = true;
         }
 
@@ -4229,26 +4229,26 @@ export const SpiderGame: React.FC = () => {
         }
         reticleRing.scale.setScalar(1.25);
         (reticleRing.material as THREE.MeshBasicMaterial).color.setHex(isKunaiStrike ? 0xef4444 : 0xf59e0b);
-      } else if (physics.state === 'SWINGING' && physics.activeAnchor && webMesh) {
-        webMesh.visible = true;
-        if (webMesh2) webMesh2.visible = false;
+      } else if (physics.state === 'SWINGING' && physics.activeAnchor && shadowWireMesh) {
+        shadowWireMesh.visible = true;
+        if (shadowWireMesh2) shadowWireMesh2.visible = false;
 
         if (physics.activeAnchorSide === 'left') {
-          spiderman.getLeftWristPosition(wristTemp);
+          shadowHero.getLeftWristPosition(wristTemp);
         } else {
-          spiderman.getRightWristPosition(wristTemp);
+          shadowHero.getRightWristPosition(wristTemp);
         }
         const anchor = physics.activeAnchor.point;
-        webMid.copy(wristTemp).add(anchor).multiplyScalar(0.5);
-        webDir.copy(anchor).sub(wristTemp);
-        const dist = webDir.length();
-        webMesh.position.copy(webMid);
-        webMesh.scale.set(1, dist, 1);
-        webMesh.quaternion.setFromUnitVectors(upAxis, webDir.normalize());
+        shadowWireMid.copy(wristTemp).add(anchor).multiplyScalar(0.5);
+        shadowWireDir.copy(anchor).sub(wristTemp);
+        const dist = shadowWireDir.length();
+        shadowWireMesh.position.copy(shadowWireMid);
+        shadowWireMesh.scale.set(1, dist, 1);
+        shadowWireMesh.quaternion.setFromUnitVectors(upAxis, shadowWireDir.normalize());
 
         kunaiAnchor.visible = false;
         grappleClaw.position.copy(anchor);
-        grappleClaw.quaternion.setFromUnitVectors(upAxis, webDir);
+        grappleClaw.quaternion.setFromUnitVectors(upAxis, shadowWireDir);
         grappleClaw.visible = true;
 
         reticleGroup.visible = true;
@@ -4256,9 +4256,9 @@ export const SpiderGame: React.FC = () => {
         reticleGroup.quaternion.copy(camera.quaternion);
         reticleRing.scale.setScalar(1 + Math.sin(clock.getElapsedTime() * 12) * 0.15);
         (reticleRing.material as THREE.MeshBasicMaterial).color.setHex(0xf59e0b);
-      } else if (webMesh) {
-        webMesh.visible = false;
-        if (webMesh2) webMesh2.visible = false;
+      } else if (shadowWireMesh) {
+        shadowWireMesh.visible = false;
+        if (shadowWireMesh2) shadowWireMesh2.visible = false;
         grappleClaw.visible = false;
         kunaiAnchor.visible = false;
 
@@ -4270,7 +4270,7 @@ export const SpiderGame: React.FC = () => {
 
         const prospectiveEnemy = enemies.findTargetEnemy(physics.position, _lookDir, 45, 0.55);
         const prospectiveZip = city.findZipTarget(physics.position, _lookDir, 85);
-        const prospectiveSwing = city.findBestWebAnchor(physics.position, _lookDir, 160);
+        const prospectiveSwing = city.findBestShadowTraversalAnchor(physics.position, _lookDir, 160);
 
         if (prospectiveEnemy) {
           reticleGroup.visible = true;
@@ -4304,7 +4304,7 @@ export const SpiderGame: React.FC = () => {
         !isAttacking &&
         physics.state !== 'SWINGING' &&
         physics.state !== 'ZIP_TO_WALL' &&
-        physics.state !== 'WEB_STRIKE';
+        physics.state !== 'SHADOW_STRIKE';
       const nextStealthTarget = canAssassinate
         ? enemies.findStealthTakedownTarget(physics.position, _lookDir)
         : null;
@@ -4352,9 +4352,9 @@ export const SpiderGame: React.FC = () => {
           physics.position,
           camera,
           (dangerAlert) => {
-            spiderSenseActiveRef.current = dangerAlert;
-            setSpiderSenseActive(dangerAlert);
-            spiderman.setSpiderSense(dangerAlert);
+            shadowSenseActiveRef.current = dangerAlert;
+            setShadowSenseActive(dangerAlert);
+            shadowHero.setShadowSense(dangerAlert);
             if (dangerAlert) combatTimerRef.current = 4.0;
           },
           (damage) => {
@@ -4549,7 +4549,7 @@ export const SpiderGame: React.FC = () => {
         });
       }
 
-      // --- PROTOTYPE-STYLE CIRCULAR STREET & BLOCK MINIMAP ---
+      // --- TACTICAL CIRCULAR STREET & BLOCK MINIMAP ---
       if (radarCanvasRef.current) {
         const cvs = radarCanvasRef.current;
         const ctx = cvs.getContext('2d');
@@ -4688,10 +4688,10 @@ export const SpiderGame: React.FC = () => {
               by = cy + Math.sin(ang) * maxClamp;
             }
 
-            const isWebbed = b.state === 'WEB_WRAPPED';
+            const isSnared = b.state === 'SHADOW_SNARED';
             const isAlert = b.state === 'CHASE' || b.state === 'ATTACK_PREP' || b.state === 'ATTACK';
 
-            if (isWebbed) {
+            if (isSnared) {
               ctx.fillStyle = '#38bdf8';
               ctx.beginPath();
               ctx.arc(bx, by, 3.8, 0, Math.PI * 2);
@@ -4739,8 +4739,8 @@ export const SpiderGame: React.FC = () => {
                 ctx.fill();
               }
             }
-            if (!ch0.raidenDefeated && ch0.raidenVisible) {
-              const [rx, ry] = worldToRadar(ch0.raidenPos.x, ch0.raidenPos.z);
+            if (!ch0.kagemaruDefeated && ch0.kagemaruVisible) {
+              const [rx, ry] = worldToRadar(ch0.kagemaruPos.x, ch0.kagemaruPos.z);
               ctx.fillStyle = '#ff2a6d';
               ctx.strokeStyle = '#ffffff';
               ctx.lineWidth = 1.6;
@@ -4766,7 +4766,7 @@ export const SpiderGame: React.FC = () => {
 
           ctx.restore();
 
-          // Prototype Double Bezel (Inner crisp white/steel + outer crimson rim)
+          // Tactical Double Bezel (Inner crisp white/steel + outer crimson rim)
           ctx.beginPath();
           ctx.arc(cx, cy, R, 0, Math.PI * 2);
           ctx.strokeStyle = '#e2e8f0';
@@ -4858,8 +4858,8 @@ export const SpiderGame: React.FC = () => {
     setHealth(maxHealthRef.current);
     playerArmorRef.current = 0;
     setPlayerArmor(0);
-    setWebFluid(gearCapsRef.current.maxWebFluid);
-    webFluidRef.current = gearCapsRef.current.maxWebFluid;
+    setShadowTraversalGear(gearCapsRef.current.maxShadowTraversalGear);
+    shadowTraversalGearRef.current = gearCapsRef.current.maxShadowTraversalGear;
     cityRef.current?.respawnCoins();
     spawnMissionRef.current();
   };
@@ -4890,15 +4890,15 @@ export const SpiderGame: React.FC = () => {
       camAngleRef.current.pitch = 0.22;
       targetCamAngleRef.current.yaw = 0;
       targetCamAngleRef.current.pitch = 0.22;
-      if (spidermanRef.current) {
-        spidermanRef.current.mesh.position.copy(sp);
-        spidermanRef.current.mesh.rotation.y = Math.PI;
+      if (shadowHeroRef.current) {
+        shadowHeroRef.current.mesh.position.copy(sp);
+        shadowHeroRef.current.mesh.rotation.y = Math.PI;
       }
       setHealth(maxHealthRef.current);
       playerArmorRef.current = 0;
       setPlayerArmor(0);
-      setWebFluid(gearCapsRef.current.maxWebFluid);
-      webFluidRef.current = gearCapsRef.current.maxWebFluid;
+      setShadowTraversalGear(gearCapsRef.current.maxShadowTraversalGear);
+      shadowTraversalGearRef.current = gearCapsRef.current.maxShadowTraversalGear;
       setIsMenuOpen(false);
     }
   };
@@ -4916,12 +4916,12 @@ export const SpiderGame: React.FC = () => {
       />
 
       {/* Shinobi Instinct Danger Halo Visual Ripple */}
-      {spiderSenseActive && (
+      {shadowSenseActive && (
         <div className="absolute inset-0 pointer-events-none z-10 flex items-center justify-center">
           <div className="w-64 h-64 border-2 border-cyan-400 rounded-full animate-ping opacity-75" />
           <div className="absolute top-20 bg-[#070b16]/90 backdrop-blur-md text-amber-300 font-shinobi text-base sm:text-lg px-4 py-1.5 shinobi-bevel-sm shadow-xl border border-amber-400/45 tracking-wider animate-bounce flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-rose-400 animate-spin" />
-            {t.spiderSenseAlert}
+            {t.shadowSenseAlert}
           </div>
         </div>
       )}
@@ -5000,7 +5000,7 @@ export const SpiderGame: React.FC = () => {
         </div>
       )}
 
-      {/* TOP-LEFT: CLEAN PROTOTYPE-STYLE HEALTH BAR + CREST */}
+      {/* TOP-LEFT: CLEAN TACTICAL HEALTH BAR + CREST */}
       {screenMode === 'playing' && (
         <div className="absolute top-4 left-4 z-20 flex flex-col gap-1.5 pointer-events-none">
           <div className="flex items-center gap-2">
@@ -5087,7 +5087,7 @@ export const SpiderGame: React.FC = () => {
           <div className="absolute inset-0 pointer-events-none z-10 border-2 border-rose-500/45 shadow-[inset_0_0_65px_rgba(244,63,94,0.22)]" />
         )}
 
-      {/* TOP-CENTER CYBER-SHOGUN RAIDEN BOSS BAR */}
+      {/* TOP-CENTER IRON-SHOGUN KAGEMARU BOSS BAR */}
       {screenMode === 'playing' &&
         gameMode === 'mission_ch0' &&
         (ch0Phase === 'bullet_parry' || ch0Phase === 'boss_duel') && (
@@ -5271,7 +5271,7 @@ export const SpiderGame: React.FC = () => {
         </div>
       )}
 
-      {/* BOTTOM-LEFT: PROTOTYPE-STYLE CIRCULAR STREET MINIMAP & SATELLITE TRIGGERS */}
+      {/* BOTTOM-LEFT: TACTICAL CIRCULAR STREET MINIMAP & SATELLITE TRIGGERS */}
       {screenMode === 'playing' && (
         <div className="absolute bottom-4 left-4 z-20 pointer-events-auto">
           <div className="relative w-36 h-36">

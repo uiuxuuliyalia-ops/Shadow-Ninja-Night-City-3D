@@ -22,10 +22,10 @@ export interface Translations {
   speed: string;
   altitude: string;
   health: string;
-  webFluid: string;
+  shadowTraversalGear: string;
   crimeRadar: string;
   enemies: string;
-  spiderSenseAlert: string;
+  shadowSenseAlert: string;
   citySaved: string;
   citySavedDesc: string;
   patrolAgain: string;
@@ -59,10 +59,10 @@ export interface Translations {
   ctrlSwingDesc: string;
   ctrlMelee: string;
   ctrlMeleeDesc: string;
-  ctrlWebPellet: string;
-  ctrlWebPelletDesc: string;
-  ctrlWebCocoon: string;
-  ctrlWebCocoonDesc: string;
+  ctrlShadowTraversalExecute: string;
+  ctrlShadowTraversalExecuteDesc: string;
+  ctrlShadowTraversalSnare: string;
+  ctrlShadowTraversalSnareDesc: string;
   ctrlSprint: string;
   ctrlSprintDesc: string;
   ctrlZip: string;
@@ -289,10 +289,10 @@ export interface Translations {
   ch0BtnModern: string;
   ch0BtnReplay: string;
   ch0Sub1Strand: string;
-  ch0Sub2Raiden: string;
+  ch0Sub2Kagemaru: string;
   ch0Sub3Kaito: string;
   ch0Sub4Kaito: string;
-  ch0Sub5Raiden: string;
+  ch0Sub5Kagemaru: string;
   ch0Sub6Tengu: string;
   // Hero 2.0 Modular Outfit Silhouette
   outfitModeTitle: string;
@@ -320,10 +320,10 @@ export const translations: Record<Language, Translations> = {
     speed: 'СКОРОСТЬ',
     altitude: 'ВЫСОТА',
     health: 'ЗДОРОВЬЕ',
-    webFluid: 'Снаряжение ниндзя',
+    shadowTraversalGear: 'Снаряжение ниндзя',
     crimeRadar: 'РАДАР ЦЕЛЕЙ',
     enemies: 'Синдикат',
-    spiderSenseAlert: 'ИНСТИНКТ НИНДЗЯ! ОПАСНОСТЬ! УКЛОНЯЙТЕСЬ!',
+    shadowSenseAlert: 'ИНСТИНКТ НИНДЗЯ! ОПАСНОСТЬ! УКЛОНЯЙТЕСЬ!',
     citySaved: 'СЕКТОР ЗАЧИЩЕН!',
     citySavedDesc: 'Бойцы враждебного синдиката обезврежены. Ночной мегаполис под защитой клана тени!',
     patrolAgain: 'НОВЫЙ РЕЙД',
@@ -354,10 +354,10 @@ export const translations: Record<Language, Translations> = {
     ctrlSwingDesc: 'Выстрел титановым крюком-кошкой в небоскреб и полет на тросе',
     ctrlMelee: 'Левая кнопка мыши (ЛКМ)',
     ctrlMeleeDesc: '3 динамические серии по 5 ударов (15 уникальных стоек): I. Мастер Катаны, II. Смешанное Ушу, III. Акробатические вертушки. Серии плавно и случайно сменяют друг друга в бою!',
-    ctrlWebPellet: 'Клавиша F',
-    ctrlWebPelletDesc: 'Добивание катаной (сквозной выпад с вложением в ножны) / Атака клинком',
-    ctrlWebCocoon: 'ПКМ (Правая кнопка)',
-    ctrlWebCocoonDesc: 'Гарпунный рывок к зданию / Опутывающая стальная бола',
+    ctrlShadowTraversalExecute: 'Клавиша F',
+    ctrlShadowTraversalExecuteDesc: 'Добивание катаной (сквозной выпад с вложением в ножны) / Атака клинком',
+    ctrlShadowTraversalSnare: 'ПКМ (Правая кнопка)',
+    ctrlShadowTraversalSnareDesc: 'Гарпунный рывок к зданию / Опутывающая стальная бола',
     ctrlSprint: 'Клавиша Shift',
     ctrlSprintDesc: 'Сверхбыстрый спринт по крышам и вертикальный бег по стенам',
     ctrlZip: 'Клавиша Q',
@@ -552,7 +552,7 @@ export const translations: Record<Language, Translations> = {
     sfxLabel: 'Звуковые эффекты (SFX)',
     modeSwitcherTitle: 'РЕЖИМ И ЭПОХА',
     modeMissionCh0: 'Глава 0: Острие Будущего',
-    modeMissionCh0Desc: 'Сюжетный старт на 170 м, Bullet Time и дуэль с Райдэном',
+    modeMissionCh0Desc: 'Сюжетный старт на 170 м, Bullet Time и дуэль с Кагэмару',
     modeFreeModern: 'Ночной Мегаполис',
     modeFreeModernDesc: 'Свободный паркур по XXI веку, трафик и сбор кобанов',
     modeFreeAncient: 'Древний Восток (755 г.)',
@@ -563,9 +563,9 @@ export const translations: Record<Language, Translations> = {
     ch0PromptParry: '[ЛКМ / V в ритм] Отбей шквал клинками!',
     ch0ObjFall: 'Сорвись с края и зацепись за горгулью [ПКМ / E]',
     ch0ObjParry: 'Парируй магнитные дротики в Bullet Time [ЛКМ / V]',
-    ch0ObjDuel: 'Срази Кибер-Сёгуна Райдэна (взрывай баллоны, ищи лут)',
-    ch0ObjJammer: 'Уничтожь пилоны помех у ног Райдэна!',
-    ch0BossName: 'КИБЕР-СЁГУН РАЙДЭН',
+    ch0ObjDuel: 'Срази Железного Сёгуна Кагэмару (взрывай баллоны, ищи лут)',
+    ch0ObjJammer: 'Уничтожь пилоны помех у ног Кагэмару!',
+    ch0BossName: 'ЖЕЛЕЗНЫЙ СЁГУН КАГЭМАРУ',
     ch0BossShield: 'ЩИТ',
     ch0FinaleTitle: '755 ГОД Н. Э. · ГОРНЫЙ МОНАСТЫРЬ ЛУНМЭНЬ',
     ch0FinaleSubtitle: 'ЗА ЧАС ДО ПАДЕНИЯ · Хроно-вихрь перенёс память в VIII век.',
@@ -573,10 +573,10 @@ export const translations: Record<Language, Translations> = {
     ch0BtnModern: 'Ночной город (XXI век)',
     ch0BtnReplay: 'Повторить Главу 0',
     ch0Sub1Strand: '«...Рысь, ответь! У нас провалилось всё небо над Мидтауном! Башни не держат...»',
-    ch0Sub2Raiden: '«Ты опоздал на тысячу двести лет, брат. Даже с половиной талисманов ты — лишь вор, не сумевший защитить наш дом».',
-    ch0Sub3Kaito: '«Зато я не продавал этот дом за пару металлических рёбер, Райдэн!»',
-    ch0Sub4Kaito: '«Ты помнишь ту ночь в горах Лунмэнь?! Кто открыл ворота клану Куроганэ, Райдэн?!»',
-    ch0Sub5Raiden: '«Ту ночь пережил только тот, кто бросил гордость в грязь! А теперь — падай!»',
+    ch0Sub2Kagemaru: '«Ты опоздал на тысячу двести лет, брат. Даже с половиной талисманов ты — лишь вор, не сумевший защитить наш дом».',
+    ch0Sub3Kaito: '«Зато я не продавал этот дом за пару металлических рёбер, Кагэмару!»',
+    ch0Sub4Kaito: '«Ты помнишь ту ночь в горах Лунмэнь?! Кто открыл ворота клану Куроганэ, Кагэмару?!»',
+    ch0Sub5Kagemaru: '«Ту ночь пережил только тот, кто бросил гордость в грязь! А теперь — падай!»',
     ch0Sub6Tengu: '«Ты всё ещё бежишь от дождя, Кайто… Вспомни, где именно ты впервые отпустил страх?»',
     outfitModeTitle: 'СИЛУЭТ ЭКИПИРОВКИ (HERO 2.0)',
     outfitLatexLabel: 'Тактический Латекс',
@@ -601,10 +601,10 @@ export const translations: Record<Language, Translations> = {
     speed: 'SPEED',
     altitude: 'ALTITUDE',
     health: 'HEALTH',
-    webFluid: 'Ninja Gear',
+    shadowTraversalGear: 'Ninja Gear',
     crimeRadar: 'TARGET RADAR',
     enemies: 'Syndicate',
-    spiderSenseAlert: 'NINJA INSTINCT! DANGER IMMINENT! DODGE NOW!',
+    shadowSenseAlert: 'NINJA INSTINCT! DANGER IMMINENT! DODGE NOW!',
     citySaved: 'SECTOR SECURED!',
     citySavedDesc: 'All hostile syndicate operatives eliminated. The skyline belongs to the Shadow Clan!',
     patrolAgain: 'NEW RAID',
@@ -635,10 +635,10 @@ export const translations: Record<Language, Translations> = {
     ctrlSwingDesc: 'Fire titanium grappling hook and swing like a pendulum',
     ctrlMelee: 'Left Mouse Button (LMB)',
     ctrlMeleeDesc: '3 dynamic 5-hit combo series (15 unique martial poses): I. Katana Master, II. Mixed Wushu, III. Acrobatic Aerial Spins. Chains smoothly and randomly alternate in combat!',
-    ctrlWebPellet: 'F Key',
-    ctrlWebPelletDesc: 'Katana Execution Finisher (Pinpoint blade thrust & sheath) / Stance attack',
-    ctrlWebCocoon: 'Right Mouse Button (RMB)',
-    ctrlWebCocoonDesc: 'Grapple Point-Zip to walls / Weighted wire bola snare',
+    ctrlShadowTraversalExecute: 'F Key',
+    ctrlShadowTraversalExecuteDesc: 'Katana Execution Finisher (Pinpoint blade thrust & sheath) / Stance attack',
+    ctrlShadowTraversalSnare: 'Right Mouse Button (RMB)',
+    ctrlShadowTraversalSnareDesc: 'Grapple Point-Zip to walls / Weighted wire bola snare',
     ctrlSprint: 'Shift Key',
     ctrlSprintDesc: 'Super-sprint across rooftops and vertical wall-run parkour',
     ctrlZip: 'Q Key',
@@ -833,7 +833,7 @@ export const translations: Record<Language, Translations> = {
     sfxLabel: 'Sound Effects (SFX)',
     modeSwitcherTitle: 'GAME MODE & ERA',
     modeMissionCh0: 'Chapter 0: Edge of Future',
-    modeMissionCh0Desc: 'Story cold open at 170m, Bullet Time & Raiden boss duel',
+    modeMissionCh0Desc: 'Story cold open at 170m, Bullet Time & Kagemaru boss duel',
     modeFreeModern: 'Modern Night City',
     modeFreeModernDesc: 'Free-roam 21st-century skyline parkour & Koban collecting',
     modeFreeAncient: 'Ancient East (755 AD)',
@@ -844,9 +844,9 @@ export const translations: Record<Language, Translations> = {
     ch0PromptParry: '[LMB / V in rhythm] Deflect Barrage with Katanas!',
     ch0ObjFall: 'Hook the Gargoyle Ledge with Kaginawa [RMB / E]',
     ch0ObjParry: 'Parry Magnetic Darts in Bullet Time [LMB / V]',
-    ch0ObjDuel: 'Defeat Cyber-Shogun Raiden (detonate cryo tanks & loot crates)',
+    ch0ObjDuel: 'Defeat Iron-Shogun Kagemaru (detonate cryo tanks & loot crates)',
     ch0ObjJammer: 'Destroy crimson Jammer Pylons to clear visor interference!',
-    ch0BossName: 'CYBER-SHOGUN RAIDEN',
+    ch0BossName: 'IRON-SHOGUN KAGEMARU',
     ch0BossShield: 'SHIELD',
     ch0FinaleTitle: '755 AD · LUNGMEN MOUNTAIN MONASTERY',
     ch0FinaleSubtitle: 'ONE HOUR BEFORE THE FALL · The Chrono-Rift echoes back to the 8th century.',
@@ -854,10 +854,10 @@ export const translations: Record<Language, Translations> = {
     ch0BtnModern: 'Explore Modern City',
     ch0BtnReplay: 'Replay Chapter 0',
     ch0Sub1Strand: '“...Lynx, respond! The whole sky over Midtown just collapsed! The towers cannot hold...”',
-    ch0Sub2Raiden: '“You are twelve hundred years too late, brother. Even with half the talismans, you are merely a thief who failed to protect our home.”',
-    ch0Sub3Kaito: '“At least I never sold that home for a pair of steel ribs, Raiden!”',
-    ch0Sub4Kaito: '“Do you remember that night in the Lungmen mountains?! Who opened the gate to Clan Kurogane, Raiden?!”',
-    ch0Sub5Raiden: '“Only those who cast pride into the mud survived that night! Now — fall!”',
+    ch0Sub2Kagemaru: '“You are twelve hundred years too late, brother. Even with half the talismans, you are merely a thief who failed to protect our home.”',
+    ch0Sub3Kaito: '“At least I never sold that home for a pair of steel ribs, Kagemaru!”',
+    ch0Sub4Kaito: '“Do you remember that night in the Lungmen mountains?! Who opened the gate to Clan Kurogane, Kagemaru?!”',
+    ch0Sub5Kagemaru: '“Only those who cast pride into the mud survived that night! Now — fall!”',
     ch0Sub6Tengu: '“Still running from the rain, Kaito… Remember where you first let go of fear?”',
     outfitModeTitle: 'OUTFIT SILHOUETTE (HERO 2.0)',
     outfitLatexLabel: 'Tactical Latex',
@@ -882,10 +882,10 @@ export const translations: Record<Language, Translations> = {
     speed: '速度',
     altitude: '高度',
     health: '生命值',
-    webFluid: '忍者道具',
+    shadowTraversalGear: '忍者道具',
     crimeRadar: '目标雷达',
     enemies: '辛迪加敌人',
-    spiderSenseAlert: '忍者直觉！危险临近！立即闪避！',
+    shadowSenseAlert: '忍者直觉！危险临近！立即闪避！',
     citySaved: '区域肃清！',
     citySavedDesc: '所有敌对辛迪加暴徒已被制服。夜空重归暗影掌控！',
     patrolAgain: '再次突袭',
@@ -916,10 +916,10 @@ export const translations: Record<Language, Translations> = {
     ctrlSwingDesc: '发射钛金属抓钩并如钟摆般荡行',
     ctrlMelee: '鼠标左键 (LMB)',
     ctrlMeleeDesc: '3套动态5连击招式(15种武术架势): I. 武士刀极意, II. 综合武术掌腿, III. 腾空回旋飞踢。战斗中随机流畅轮换！',
-    ctrlWebPellet: 'F 键',
-    ctrlWebPelletDesc: '武士刀处决终结技（贯穿突刺并收刀入鞘）/ 刀势斩击',
-    ctrlWebCocoon: '鼠标右键 (RMB)',
-    ctrlWebCocoonDesc: '飞钩突进到建筑 / 苦无抓钩突袭',
+    ctrlShadowTraversalExecute: 'F 键',
+    ctrlShadowTraversalExecuteDesc: '武士刀处决终结技（贯穿突刺并收刀入鞘）/ 刀势斩击',
+    ctrlShadowTraversalSnare: '鼠标右键 (RMB)',
+    ctrlShadowTraversalSnareDesc: '飞钩突进到建筑 / 苦无抓钩突袭',
     ctrlSprint: 'Shift 键',
     ctrlSprintDesc: '屋顶极速冲刺与垂直爬墙飞奔',
     ctrlZip: 'Q 键',
@@ -1114,7 +1114,7 @@ export const translations: Record<Language, Translations> = {
     sfxLabel: '游戏音效 (SFX)',
     modeSwitcherTitle: '模式与时代切换',
     modeMissionCh0: '第0章：未来之刃',
-    modeMissionCh0Desc: '170米高塔剧情开篇、子弹时间与雷电决战',
+    modeMissionCh0Desc: '170米高塔剧情开篇、子弹时间与影丸决战',
     modeFreeModern: '现代夜之城（自由漫游）',
     modeFreeModernDesc: '自由穿梭于21世纪摩天楼顶，收集小判金币',
     modeFreeAncient: '古代东方（公元755年）',
@@ -1125,9 +1125,9 @@ export const translations: Record<Language, Translations> = {
     ch0PromptParry: '[左键 / V] 在子弹时间挥刀弹反飞镖！',
     ch0ObjFall: '利用钩爪勾住西侧石像鬼重返塔顶 [右键 / E]',
     ch0ObjParry: '在子弹时间弹反磁力飞镖 [左键 / V]',
-    ch0ObjDuel: '击败赛博幕府将军雷电（可引爆低温气罐并搜刮补给箱）',
+    ch0ObjDuel: '击败铁幕将军影丸（可引爆低温气罐并搜刮补给箱）',
     ch0ObjJammer: '摧毁红色干扰信标以清除目镜干扰！',
-    ch0BossName: '赛博将军·雷电',
+    ch0BossName: '铁幕将军·影丸',
     ch0BossShield: '护盾',
     ch0FinaleTitle: '公元755年 · 龙门山古寺',
     ch0FinaleSubtitle: '陷落前一小时 · 时空裂隙将意识带回八世纪。',
@@ -1135,10 +1135,10 @@ export const translations: Record<Language, Translations> = {
     ch0BtnModern: '自由漫步现代都市',
     ch0BtnReplay: '重玩第0章',
     ch0Sub1Strand: '“……山猫，请回答！中城上空的天幕塌陷了！高塔快撑不住了……”',
-    ch0Sub2Raiden: '“你迟到了一千两百年，师弟。就算拿回一半符咒，你也只是个没能守住家园的窃贼。”',
-    ch0Sub3Kaito: '“至少我没有为了几根冷冰冰的钢骨而出卖师门，雷电！”',
+    ch0Sub2Kagemaru: '“你迟到了一千两百年，师弟。就算拿回一半符咒，你也只是个没能守住家园的窃贼。”',
+    ch0Sub3Kaito: '“至少我没有为了几根冷冰冰的钢骨而出卖师门，影丸！”',
     ch0Sub4Kaito: '“你还记得龙门山的那个夜晚吗？！到底是谁给黑铁众打开的山门？！”',
-    ch0Sub5Raiden: '“那一夜只有抛弃尊严的人活了下来！现在——坠落吧！”',
+    ch0Sub5Kagemaru: '“那一夜只有抛弃尊严的人活了下来！现在——坠落吧！”',
     ch0Sub6Tengu: '“你还在逃避这场雨吗，凯特……回想一下，你最初是在哪里放下恐惧的？”',
     outfitModeTitle: '服装廓形（Hero 2.0）',
     outfitLatexLabel: '战术紧身乳胶',

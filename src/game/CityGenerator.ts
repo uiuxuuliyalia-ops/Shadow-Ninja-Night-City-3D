@@ -955,10 +955,10 @@ export class CityGenerator implements PlayableWorld {
       return this.configureCityTex(c);
     };
 
-    const bugleMat = new THREE.MeshBasicMaterial({
+    const cityNewsMat = new THREE.MeshBasicMaterial({
       map: createSignTex('KUROGANE HEAVY IND.', '#991b1b', '#fef08a'),
     });
-    const oscorpMat = new THREE.MeshBasicMaterial({
+    const corporateTowerMat = new THREE.MeshBasicMaterial({
       map: createSignTex('GENTEK BIO-SYSTEMS', '#0369a1', '#ffffff'),
     });
 
@@ -1523,8 +1523,8 @@ export class CityGenerator implements PlayableWorld {
       }
 
       if (activeRoofY > 82 && activeRoofW >= 20 && Math.random() > 0.65) {
-        const isOscorp = Math.random() > 0.5;
-        const billboard = new THREE.Mesh(new THREE.PlaneGeometry(15, 4.4), isOscorp ? oscorpMat : bugleMat);
+        const isCorporateTower = Math.random() > 0.5;
+        const billboard = new THREE.Mesh(new THREE.PlaneGeometry(15, 4.4), isCorporateTower ? corporateTowerMat : cityNewsMat);
         billboard.position.set(activeRoofX, activeRoofY + 3.6, activeRoofZ + activeRoofD / 2 + 0.15);
         this.cityGroup.add(billboard);
       }
@@ -4784,11 +4784,11 @@ export class CityGenerator implements PlayableWorld {
   }
 
   /**
-   * Insomniac-style Smart Skyscraper Web Anchor Finder:
+   * Smart Skyscraper Kaginawa Anchor Finder:
    * Scans a conical field of view with 14 angled rays across both sides of the street.
    * Dynamically evaluates skyscraper heights, swing arcs, and distances for organic swinging.
    */
-  public findBestWebAnchor(
+  public findBestShadowTraversalAnchor(
     origin: THREE.Vector3,
     lookDir: THREE.Vector3,
     maxDistance = 160
@@ -4798,7 +4798,7 @@ export class CityGenerator implements PlayableWorld {
     const forwardHoriz = new THREE.Vector3(lookDir.x, 0, lookDir.z).normalize();
     const rightHoriz = new THREE.Vector3(-forwardHoriz.z, 0, forwardHoriz.x);
 
-    // Multi-angle spread: detects skyscrapers flanking the left and right sides of Manhattan avenues
+    // Multi-angle spread: detects skyscrapers flanking the left and right sides of city avenues
     const angleOffsets = [
       { h: 0.28, v: 0.32 },
       { h: -0.28, v: 0.32 },
@@ -4879,10 +4879,10 @@ export class CityGenerator implements PlayableWorld {
     }
 
     // Direct look fallback
-    return this.findWebAnchor(origin, lookDir, maxDistance);
+    return this.findShadowTraversalAnchor(origin, lookDir, maxDistance);
   }
 
-  public findWebAnchor(
+  public findShadowTraversalAnchor(
     origin: THREE.Vector3,
     direction: THREE.Vector3,
     maxDistance = 150
@@ -4924,7 +4924,7 @@ export class CityGenerator implements PlayableWorld {
   }
 
   /**
-   * Find targeted wall/ledge/roof point for Web-Zip / Point Perch (Right Click):
+   * Find targeted wall/ledge/roof point for Grapple Point-Zip / Point Perch (Right Click):
    * Casts high-precision rays with intelligent rooftop ledge snapping.
    */
   public findZipTarget(

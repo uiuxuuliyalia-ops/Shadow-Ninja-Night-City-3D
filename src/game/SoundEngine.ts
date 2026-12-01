@@ -541,7 +541,7 @@ class SoundEngine {
    * Kaginawa Titanium Winch & Steel Cable Launch Sound:
    * Sharp spring-loaded metallic click + high-speed steel line whistle.
    */
-  public playWebShoot() {
+  public playShadowTraversalShoot() {
     if (this.isMuted) return;
     this.initCtx();
     if (!this.ctx || !this.masterGain) return;
@@ -605,7 +605,7 @@ class SoundEngine {
    * Kaginawa Grappling Talon Anchor Sound:
    * Crisp metallic iron bite + cable tension snap.
    */
-  public playWebAttach() {
+  public playShadowTraversalAttach() {
     if (this.isMuted) return;
     this.initCtx();
     if (!this.ctx || !this.masterGain) return;
@@ -783,7 +783,7 @@ class SoundEngine {
    * Shinobi Instinct Alert Sound:
    * Sharp bronze bell / sensory pulse warning of incoming attack.
    */
-  public playSpiderSense() {
+  public playShadowSense() {
     if (this.isMuted) return;
     this.initCtx();
     if (!this.ctx || !this.masterGain) return;
@@ -815,7 +815,7 @@ class SoundEngine {
   }
 
   /**
-   * Athletic Spider-Man Footstep / Wall-step Sound:
+   * Athletic Shadow Ninja Footstep / Wall-step Sound:
    * Subtle, crisp, rubber-sole contact with slight surface resonance.
    */
   public playFootstep(isWall = false, isSprint = false) {
@@ -844,10 +844,10 @@ class SoundEngine {
   }
 
   /**
-   * Web Cocoon Wrapping Sound:
-   * Multi-shot fast web wrap when an enemy is immobilized.
+   * Shadow Bola Snare Wrapping Sound:
+   * Multi-shot fast cable wrap when an enemy is immobilized.
    */
-  public playWebWrap() {
+  public playShadowTraversalSnare() {
     if (this.isMuted) return;
     this.initCtx();
     if (!this.ctx || !this.masterGain) return;
@@ -904,7 +904,7 @@ class SoundEngine {
   }
 
   /**
-   * Iconic Insomniac Point Launch Slingshot Sound:
+   * Kinetic Point Launch Slingshot Sound:
    * Explosive kinetic spring snap with resonant upward whoosh.
    */
   public playPointLaunch() {
@@ -1337,7 +1337,7 @@ class SoundEngine {
   }
 
   /**
-   * Perfect Dodge Spider-Sense slow-mo flash cue.
+   * Perfect Dodge Shadow-Sense slow-mo flash cue.
    */
   public playPerfectDodge() {
     if (this.isMuted) return;

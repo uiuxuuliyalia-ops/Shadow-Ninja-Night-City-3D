@@ -110,10 +110,10 @@ export function getSpeedMultiplier(skills: SkillLevels): number {
   return 1 + Math.min(5, Math.max(0, skills.shinobiAgility || 0)) * 0.08;
 }
 
-export function getMaxGearStats(skills: SkillLevels): { maxWebFluid: number; maxShurikens: number; maxSmokeBombs: number } {
+export function getMaxGearStats(skills: SkillLevels): { maxShadowTraversalGear: number; maxShurikens: number; maxSmokeBombs: number } {
   const rank = Math.min(5, Math.max(0, skills.gearCapacity || 0));
   return {
-    maxWebFluid: 6 + rank,
+    maxShadowTraversalGear: 6 + rank,
     maxShurikens: 18 + rank * 3,
     maxSmokeBombs: 5 + rank,
   };
@@ -129,7 +129,7 @@ function readLegacyString(key: string): string | null {
 
 function detectInitialLang(): Language {
   if (window.PGF?.lang) return window.PGF.lang;
-  const legacy = readLegacyString('ninja_lang') || readLegacyString('spidey_lang');
+  const legacy = readLegacyString('ninja_lang');
   if (legacy === 'ru' || legacy === 'en' || legacy === 'zh') return legacy;
   return 'ru';
 }

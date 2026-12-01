@@ -141,3 +141,22 @@
 
 ### Этап C — Архивация или очистка старой документации
 9. Выделить или переработать старые файлы (`STORY_AND_CAMPAIGN.md`, `docs/PROLOGUE_SCRIPT.md`, `docs/cities/*`, `docs/concepts/*`, `docs/franchise_ideas/*`, `AGENTS.md`, `WORKFLOW_RULES.md`), чтобы в публичном контуре использовались только чистые документы `franchise_canon_shadow_ninja/`.
+
+---
+
+## 5. Выполненные действия (Этап 1 — Безопасная очистка production-кода)
+
+> **Статус Этапа 1:** Выполнен (`BUILD` и `TYPECHECK` пройдены без ошибок). Подробный поимённый отчёт вынесен в [`IP_CLEANUP_EXECUTION_REPORT.md`](./IP_CLEANUP_EXECUTION_REPORT.md).
+
+1. **Удалён неиспользуемый файл прототипа:** `src/game/SpidermanModel.ts`.
+2. **Удалена неиспользуемая статическая папка:** `public/assets/aistudio/` (`promt_ca6d2ab6.txt` и 4 PNG-изображения); проверено отсутствие этих файлов в `dist/`.
+3. **Переименованы внутренние модули и идентификаторы в `src/`:**
+   - `src/game/SpiderGame.tsx` → `src/game/ShadowNinjaGame.tsx` (`SpiderGame` → `ShadowNinjaGame`, обновлено в `src/App.tsx`).
+   - `src/game/SpiderPhysics.ts` → `src/game/ShadowPhysics.ts` (`SpiderPhysics` → `ShadowPhysics`, `SpiderState` → `ShadowState`, `WebAnchor` → `ShadowTraversalAnchor`, `WEB_STRIKE` → `SHADOW_STRIKE`, `attachWeb`/`releaseWeb`/`startWebStrike` → `attachShadowTraversal`/`releaseShadowTraversal`/`startShadowTraversalStrike`, `webStrike*` → `shadowTraversalStrike*`, `input.webSwing` → `input.shadowSwing`).
+   - `SpiderSense*` → `ShadowSense*` (`NinjaModel.ts`, `EnemiesManager.ts`, `SoundEngine.ts`, `ShadowNinjaGame.tsx`, `localization.ts`).
+   - Проектные `Spider*` / `Web*` идентификаторы и состояния (`NinjaModel.ts` — удалён алиас `SpidermanCharacter`; `EnemiesManager.ts` — `WebPellet` → `ShadowTraversalPellet`, `WEB_WRAPPED` → `SHADOW_SNARED`, `shootWeb*` → `shootShadowTraversal*`, поп-ап `'WEB YANK!'` → `'SHADOW PULL!'`; `WorldTypes.ts`, `CityGenerator.ts`, `AncientEastWorld.ts`, `Chapter0SpireScene.ts` — `findBestWebAnchor` → `findBestShadowTraversalAnchor`; `saveSystem.ts` — `maxWebFluid` → `maxShadowTraversalGear`, удалён `readLegacyString('spidey_lang')`; `EnemyBiomechanics.ts`, `GameMenu.tsx`, `SoundEngine.ts`, `localization.ts`).
+4. **Заменены внутренние материалы билбордов в `src/game/CityGenerator.ts`:** `oscorpMat` → `corporateTowerMat`, `bugleMat` → `cityNewsMat`, `isOscorp` → `isCorporateTower`.
+5. **Заменён баннер пикирования в `src/game/ShadowNinjaGame.tsx`:** `'🦅 HAYABUSA DIVE'` → `'🦅 KAGEFALL DIVE'`.
+6. **Заменён босс Главы 0 во всех production-файлах и локализациях:** `Cyber-Shogun Raiden` / `Raiden` → `Iron-Shogun Kagemaru` / `Kagemaru` (RU: `Железный Сёгун Кагэмару` / `Кагэмару`; ZH: `铁幕将军·影丸` / `影丸`) в `src/game/Chapter0SpireScene.ts`, `src/game/ShadowNinjaGame.tsx` и `src/game/localization.ts`.
+7. **Сознательно не тронуты на Этапе 1 (оставлены для следующего этапа по согласованию):** `Night City`, `SHINOBI`, `'GENTEK BIO-SYSTEMS'` (`src/game/CityGenerator.ts:962`), каноническая и архивная документация (`franchise_canon_shadow_ninja/`, `STORY_AND_CAMPAIGN.md`, `docs/`), а также стандартные Web API / CSS (`WebGL*`, `WebAudio`, `website`, `webkit`).
+
