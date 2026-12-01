@@ -33,7 +33,7 @@
 | **Arc V** | **25–30** | **Tidebreak Terminal** <-> Coral Fleet Cove (1555 CE) | **Admiral Still** *(Sea Mercenaries)* | Waterline grappling & **Seal of Gale Step** |
 | **Arc VI** | **31–36** | **Velvet Crown Heights** <-> Starlight Court (1086 CE) | **Julian Vance** *(Mirage Media Lord)* | Rooftop surveillance disruption; **Scroll of Acoustic Silence** |
 | **Arc VII** | **37–42** | **Clockwork Railward** <-> Basalt Keep (1576 CE) | **Rorke** & **Pyro-Smith Bran** | Moving transit-roof duels; **Seal of Ember Spark** |
-| **Arc VIII** | **43–48** | **Mirage Oasis Row** <-> Sandstone Caves (690 CE) | **Valmont** *(Glass Veils Auctioneer)* | Underground Seal auctions; **Seal of Far Sight** *(Astral Recon)* |
+| **Arc VIII** | **43–48** | **Mirage Oasis Row** <-> Sandstone Caves (690 CE) | **Kessler Voss** *(Glass Veils Auctioneer)* | Underground Seal auctions; **Seal of Far Sight** *(Astral Recon)* |
 | **Arc IX** | **49–54** | **Foghorn Bayfront** <-> Black-Ship Anchorage (1609 CE) | **Dr. Evelyn Wei** *(Vespera Bio-Works)* | Choice: expose Vespera lab to Strand or strike a secret alliance for suit upgrades |
 | **Arc X** | **55–60** | **Coral Expressway** <-> Island Citadel (1429 CE) | **Lady Camila** *(Offshore Syndicate)* | Mid-Saga Climax: Kaito claims his 6th Echo Seal, forms a formal **Clan**, and unlocks high-altitude **Free Glide** |
 

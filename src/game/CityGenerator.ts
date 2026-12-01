@@ -959,7 +959,7 @@ export class CityGenerator implements PlayableWorld {
       map: createSignTex('KUROGANE HEAVY IND.', '#991b1b', '#fef08a'),
     });
     const corporateTowerMat = new THREE.MeshBasicMaterial({
-      map: createSignTex('GENTEK BIO-SYSTEMS', '#0369a1', '#ffffff'),
+      map: createSignTex('VESPERA BIO-WORKS', '#0369a1', '#ffffff'),
     });
 
     // InstancedMesh transform collectors
