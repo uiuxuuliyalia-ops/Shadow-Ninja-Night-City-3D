@@ -26,23 +26,23 @@ export const ShinobiCrest: React.FC<ShinobiCrestProps> = ({
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id="shinobiBladeGrad" x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+        <linearGradient id="shadowOrderBladeGrad" x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#22d3ee" />
           <stop offset="55%" stopColor="#06b6d4" />
           <stop offset="100%" stopColor="#f59e0b" />
         </linearGradient>
       </defs>
-      {/* Outer octagonal shinobi diamond seal */}
+      {/* Outer octagonal Shadow Order diamond seal */}
       <polygon
         points="24,3 45,24 24,45 3,24"
         fill="#070b16"
-        stroke="url(#shinobiBladeGrad)"
+        stroke="url(#shadowOrderBladeGrad)"
         strokeWidth="2"
       />
       {/* Four-point cyber shuriken */}
       <path
         d="M24 9L27.6 20.4L39 24L27.6 27.6L24 39L20.4 27.6L9 24L20.4 20.4L24 9Z"
-        fill="url(#shinobiBladeGrad)"
+        fill="url(#shadowOrderBladeGrad)"
         fillOpacity="0.92"
       />
       {/* Inner core eye */}

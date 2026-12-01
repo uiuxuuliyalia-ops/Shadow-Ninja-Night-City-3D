@@ -502,7 +502,36 @@
           : msg.save;
       var unwrapped = validateEnvelope(incomingPayload) || incomingPayload;
       if (unwrapped && typeof unwrapped === 'object') {
-        save(unwrapped, { silentPortal: true });
+        var existing = load();
+        var merged = existing && typeof existing === 'object' ? Object.assign({}, existing, unwrapped) : unwrapped;
+        if (existing && typeof existing === 'object') {
+          if (existing.skills && unwrapped.skills && typeof unwrapped.skills === 'object') {
+            merged.skills = Object.assign({}, existing.skills, unwrapped.skills);
+          }
+          if (existing.bag && unwrapped.bag && typeof unwrapped.bag === 'object') {
+            merged.bag = Object.assign({}, existing.bag, unwrapped.bag);
+          }
+          if (existing.inventory && unwrapped.inventory && typeof unwrapped.inventory === 'object') {
+            merged.inventory = Object.assign({}, existing.inventory, unwrapped.inventory);
+            if (existing.inventory.ShinobiBagInventory && unwrapped.inventory.ShinobiBagInventory) {
+              merged.inventory.ShinobiBagInventory = Object.assign(
+                {},
+                existing.inventory.ShinobiBagInventory,
+                unwrapped.inventory.ShinobiBagInventory
+              );
+            }
+          }
+          if (existing.statistics && unwrapped.statistics && typeof unwrapped.statistics === 'object') {
+            merged.statistics = Object.assign({}, existing.statistics, unwrapped.statistics);
+          }
+          if (existing.settings && unwrapped.settings && typeof unwrapped.settings === 'object') {
+            merged.settings = Object.assign({}, existing.settings, unwrapped.settings);
+          }
+          if (existing.cameraSettings && unwrapped.cameraSettings && typeof unwrapped.cameraSettings === 'object') {
+            merged.cameraSettings = Object.assign({}, existing.cameraSettings, unwrapped.cameraSettings);
+          }
+        }
+        save(merged, { silentPortal: true });
         for (var i = 0; i < syncListeners.length; i++) {
           try {
             syncListeners[i](unwrapped);

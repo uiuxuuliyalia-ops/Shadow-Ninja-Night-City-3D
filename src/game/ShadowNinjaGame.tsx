@@ -46,15 +46,18 @@ import {
   getMaxGearStats,
   getMaxHealth,
   getSpeedMultiplier,
-  loadGameState,
-  resetGameProgress,
-  saveGameState,
+  loadShadowNinjaSave,
+  mergeShadowNinjaSyncPatch,
+  resetShadowNinjaSave,
+  saveShadowNinjaSave,
 } from './saveSystem';
 import type {
   BagItemKey,
   DailyRewardsSave,
   EnemyWeaponType,
-  ShadowNinjaSaveState,
+  EquippedWeaponSave,
+  PartialWeaponsSave,
+  ShadowNinjaSaveStateV3,
   ShinobiBagInventory,
   SkillKey,
   SkillLevels,
@@ -115,32 +118,34 @@ const pickSafeRoofBuilding = (buildings: BuildingData[]): BuildingData | undefin
 
 export const ShadowNinjaGame: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [initialSave] = useState<ShadowNinjaSaveState>(() => loadGameState());
+  const [initialSave] = useState<ShadowNinjaSaveStateV3>(() => loadShadowNinjaSave());
 
   // Internationalization & Customization states
-  const [currentLang, setCurrentLang] = useState<Language>(() => initialSave.lang);
-  const [currentSuit, setCurrentSuit] = useState<SuitType>(() => initialSave.activeSuit);
+  const [currentLang, setCurrentLang] = useState<Language>(() => initialSave.settings.lang);
+  const [currentSuit, setCurrentSuit] = useState<SuitType>(() => initialSave.selectedCostume ?? 'shadow');
   const [currentOutfit, setCurrentOutfit] = useState<OutfitMode>(() => initialSave.activeOutfit);
-  const [unlockedSuits, setUnlockedSuits] = useState<SuitType[]>(() => initialSave.unlockedSuits);
-  const [currentTimeOfDay, setCurrentTimeOfDay] = useState<TimeOfDay>(() => initialSave.timeOfDay);
-  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() => initialSave.graphicsQuality);
+  const [unlockedSuits, setUnlockedSuits] = useState<SuitType[]>(() => initialSave.costumes);
+  const [currentTimeOfDay, setCurrentTimeOfDay] = useState<TimeOfDay>(() => initialSave.settings.timeOfDay);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() => initialSave.settings.graphicsQuality);
   const [screenMode, setScreenMode] = useState<'loading' | 'title' | 'playing'>('loading');
   const [loadingProgress, setLoadingProgress] = useState<number>(8);
-  const [loadingStage, setLoadingStage] = useState<string>(() => translations[initialSave.lang].loadingStageSdk);
+  const [loadingStage, setLoadingStage] = useState<string>(() => translations[initialSave.settings.lang].loadingStageSdk);
   const [isLoadingFading, setIsLoadingFading] = useState<boolean>(false);
   const [showLoadingOverlay, setShowLoadingOverlay] = useState<boolean>(true);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   // Economy, Progression, Daily Rewards & Monetization states
   const [coins, setCoins] = useState<number>(() => initialSave.coins);
-  const [totalCoinsEarned, setTotalCoinsEarned] = useState<number>(() => initialSave.totalCoinsEarned);
+  const [totalCoinsEarned, setTotalCoinsEarned] = useState<number>(() => initialSave.statistics.totalCoinsEarned);
   const [highScore, setHighScore] = useState<number>(() => initialSave.highScore);
   const [playerLevel, setPlayerLevel] = useState<number>(() => initialSave.level);
   const [playerXp, setPlayerXp] = useState<number>(() => initialSave.xp);
-  const [missionsCompleted, setMissionsCompleted] = useState<number>(() => initialSave.missionsCompleted);
-  const [enemiesDefeatedCount, setEnemiesDefeatedCount] = useState<number>(() => initialSave.enemiesDefeated);
+  const [missionsCompleted, setMissionsCompleted] = useState<number>(() => initialSave.statistics.missionsCompleted);
+  const [enemiesDefeatedCount, setEnemiesDefeatedCount] = useState<number>(() => initialSave.statistics.enemiesDefeated);
   const [skills, setSkills] = useState<SkillLevels>(() => initialSave.skills);
-  const [dailyRewards, setDailyRewards] = useState<DailyRewardsSave>(() => initialSave.dailyRewards);
+  const [dailyRewards, setDailyRewards] = useState<DailyRewardsSave>(
+    () => initialSave.dailyRewards ?? createDefaultDailyRewards()
+  );
   const [isDailyOpen, setIsDailyOpen] = useState(false);
   const [isShopOpen, setIsShopOpen] = useState(false);
   const [shopInitialTab, setShopInitialTab] = useState<'armors' | 'skills' | 'arsenal' | 'bag' | 'treasury'>('armors');
@@ -170,11 +175,11 @@ export const ShadowNinjaGame: React.FC = () => {
     triangles: 0,
   });
 
-  // Camera Settings states (persisted via SafeSave v2)
-  const [invertX, setInvertX] = useState<boolean>(() => initialSave.cameraSettings.invertX);
-  const [invertY, setInvertY] = useState<boolean>(() => initialSave.cameraSettings.invertY);
-  const [cameraSensitivity, setCameraSensitivity] = useState<number>(() => initialSave.cameraSettings.sensitivity);
-  const [cameraSmoothing, setCameraSmoothing] = useState<boolean>(() => initialSave.cameraSettings.smoothing);
+  // Camera Settings states (persisted via SafeSave v3)
+  const [invertX, setInvertX] = useState<boolean>(() => initialSave.settings.cameraSettings.invertX);
+  const [invertY, setInvertY] = useState<boolean>(() => initialSave.settings.cameraSettings.invertY);
+  const [cameraSensitivity, setCameraSensitivity] = useState<number>(() => initialSave.settings.cameraSettings.sensitivity);
+  const [cameraSmoothing, setCameraSmoothing] = useState<boolean>(() => initialSave.settings.cameraSettings.smoothing);
 
   // Derived Max Stats from Skills
   const maxHealth = getMaxHealth(skills);
@@ -182,9 +187,9 @@ export const ShadowNinjaGame: React.FC = () => {
 
   // HUD & Inventory States
   const [health, setHealth] = useState(() => getMaxHealth(initialSave.skills));
-  const [playerArmor, setPlayerArmor] = useState(0);
-  const [activeWeapon, setActiveWeapon] = useState<{ type: EnemyWeaponType; charges: number; maxCharges: number } | null>(null);
-  const [partialWeapons, setPartialWeapons] = useState<Partial<Record<EnemyWeaponType, { charges: number; maxCharges: number }>>>({});
+  const [playerArmor, setPlayerArmor] = useState<number>(() => initialSave.playerArmor ?? 0);
+  const [activeWeapon, setActiveWeapon] = useState<EquippedWeaponSave | null>(() => initialSave.activeWeapon ?? null);
+  const [partialWeapons, setPartialWeapons] = useState<PartialWeaponsSave>(() => initialSave.partsWeapons ?? {});
   const [, setShadowTraversalGear] = useState(() => getMaxGearStats(initialSave.skills).maxShadowTraversalGear);
   const [combo, setCombo] = useState(0);
   const [comboRating, setComboRating] = useState('');
@@ -194,9 +199,9 @@ export const ShadowNinjaGame: React.FC = () => {
   const [, setIsSwinging] = useState(false);
   const [, setIsWallRunning] = useState(false);
   const [banditsRemaining, setBanditsRemaining] = useState(0);
-  const [isMuted, setIsMuted] = useState<boolean>(() => initialSave.isMuted);
-  const [musicVolume, setMusicVolume] = useState<number>(() => initialSave.musicVolume);
-  const [musicMuted, setMusicMuted] = useState<boolean>(() => initialSave.musicMuted);
+  const [isMuted, setIsMuted] = useState<boolean>(() => initialSave.settings.isMuted);
+  const [musicVolume, setMusicVolume] = useState<number>(() => initialSave.settings.musicVolume);
+  const [musicMuted, setMusicMuted] = useState<boolean>(() => initialSave.settings.musicMuted);
   const [musicTheme, setMusicTheme] = useState<MusicTheme>('menu');
   const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [cameraMode, setCameraMode] = useState<'dynamic' | 'cinematic'>('dynamic');
@@ -207,8 +212,10 @@ export const ShadowNinjaGame: React.FC = () => {
   const radarCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Dynamic Night Missions, Modes & Chapter 0 Prologue States
-  const [gameMode, setGameMode] = useState<GameMode>('mission_ch0');
-  const gameModeRef = useRef<GameMode>('mission_ch0');
+  const [gameMode, setGameMode] = useState<GameMode>(() => (initialSave.gameMode as GameMode) || 'mission_ch0');
+  const gameModeRef = useRef<GameMode>((initialSave.gameMode as GameMode) || 'mission_ch0');
+  const [ch0Completed, setCh0Completed] = useState<boolean>(() => Boolean(initialSave.ch0Completed));
+  const ch0CompletedRef = useRef<boolean>(Boolean(initialSave.ch0Completed));
   const [ch0Phase, setCh0Phase] = useState<Chapter0Phase>('intro_cutscene');
   const ch0PhaseRef = useRef<Chapter0Phase>('intro_cutscene');
   const [ch0SubCue, setCh0SubCue] = useState<SubtitleCue | null>(null);
@@ -229,9 +236,11 @@ export const ShadowNinjaGame: React.FC = () => {
   const [currentMission, setCurrentMission] = useState<CityMission | null>(null);
   const [missionDistance, setMissionDistance] = useState<number>(0);
   const [ninjaScore, setNinjaScore] = useState<number>(() => initialSave.score);
-  const [shurikensCount, setShurikensCount] = useState<number>(() => initialSave.shurikens);
-  const [smokeCount, setSmokeCount] = useState<number>(() => initialSave.smokeBombs);
-  const [bag, setBag] = useState<ShinobiBagInventory>(() => initialSave.bag ?? createDefaultBag());
+  const [shurikensCount, setShurikensCount] = useState<number>(() => initialSave.inventory.shuriken);
+  const [smokeCount, setSmokeCount] = useState<number>(() => initialSave.inventory.smokeBombs);
+  const [bag, setBag] = useState<ShinobiBagInventory>(
+    () => initialSave.inventory.ShinobiBagInventory ?? createDefaultBag()
+  );
   const beaconGroupRef = useRef<THREE.Group | null>(null);
   const spawnMissionRef = useRef<() => void>(() => {});
   const currentMissionRef = useRef<CityMission | null>(null);
@@ -298,7 +307,7 @@ export const ShadowNinjaGame: React.FC = () => {
   const isDailyOpenRef = useRef(false);
   const hasAutoOpenedDailyRef = useRef(false);
   const isPausedRef = useRef(true);
-  const currentSuitRef = useRef<SuitType>(initialSave.activeSuit);
+  const currentSuitRef = useRef<SuitType>(initialSave.selectedCostume ?? 'shadow');
   const currentOutfitRef = useRef<OutfitMode>(initialSave.activeOutfit);
   const currentLangRef = useRef<Language>(currentLang);
   const graphicsQualityRef = useRef<GraphicsQuality>(graphicsQuality);
@@ -309,9 +318,9 @@ export const ShadowNinjaGame: React.FC = () => {
   const shurikensCountRef = useRef(shurikensCount);
   const smokeCountRef = useRef(smokeCount);
   const bagRef = useRef<ShinobiBagInventory>(bag);
-  const playerArmorRef = useRef(0);
-  const activeWeaponRef = useRef<{ type: EnemyWeaponType; charges: number; maxCharges: number } | null>(null);
-  const partialWeaponsRef = useRef<Partial<Record<EnemyWeaponType, { charges: number; maxCharges: number }>>>({});
+  const playerArmorRef = useRef<number>(initialSave.playerArmor ?? 0);
+  const activeWeaponRef = useRef<EquippedWeaponSave | null>(initialSave.activeWeapon ?? null);
+  const partialWeaponsRef = useRef<PartialWeaponsSave>(initialSave.partsWeapons ?? {});
   const lastWheelSwitchRef = useRef<number>(0);
   const missionCompleteTimeoutRef = useRef<number | null>(null);
   healthRef.current = health;
@@ -332,7 +341,7 @@ export const ShadowNinjaGame: React.FC = () => {
   const stealthTargetRef = useRef<any>(null);
   const stealthPromptVisibleRef = useRef<boolean>(false);
   const timeOffsetRef = useRef<number>(
-    initialSave.timeOfDay === 'day' ? 450 : initialSave.timeOfDay === 'night' ? 2520 : 1440
+    initialSave.settings.timeOfDay === 'day' ? 450 : initialSave.settings.timeOfDay === 'night' ? 2520 : 1440
   );
   const hitStopTimerRef = useRef<number>(0);
   const katanaStanceRef = useRef<number>(0);
@@ -359,38 +368,60 @@ export const ShadowNinjaGame: React.FC = () => {
   const airComboStepRef = useRef<number>(0);
   const cinematicFinisherTimerRef = useRef<number>(0);
 
-  // Live SafeSave v2 Snapshot Ref
-  const buildSaveSnapshot = useCallback((): ShadowNinjaSaveState => ({
-    coins,
-    totalCoinsEarned,
-    score: ninjaScore,
-    highScore: Math.max(highScore, ninjaScore),
-    level: playerLevel,
-    xp: playerXp,
-    missionsCompleted,
-    enemiesDefeated: enemiesDefeatedCount,
-    unlockedSuits,
-    activeSuit: currentSuit,
-    activeOutfit: currentOutfit,
-    skills,
-    shurikens: shurikensCount,
-    smokeBombs: smokeCount,
-    bag,
-    dailyRewards,
-    lang: currentLang,
-    isMuted,
-    musicVolume,
-    musicMuted,
-    timeOfDay: currentTimeOfDay,
-    graphicsQuality,
-    cameraSettings: {
-      invertX,
-      invertY,
-      sensitivity: cameraSensitivity,
-      smoothing: cameraSmoothing,
-    },
-    savedAt: Date.now(),
-  }), [
+  const saveSnapshotRef = useRef<ShadowNinjaSaveStateV3>(initialSave);
+
+  // Live SafeSave v3 Snapshot Builder
+  const buildSaveSnapshot = useCallback((): ShadowNinjaSaveStateV3 => {
+    const prev = saveSnapshotRef.current;
+    return {
+      ...prev,
+      version: 3,
+      coins,
+      score: ninjaScore,
+      highScore: Math.max(highScore, ninjaScore),
+      level: playerLevel,
+      xp: playerXp,
+      skills,
+      costumes: unlockedSuits,
+      selectedCostume: currentSuit,
+      activeOutfit: currentOutfit,
+      inventory: {
+        shuriken: shurikensCount,
+        smokeBombs: smokeCount,
+        ShinobiBagInventory: bag,
+      },
+      activeWeapon,
+      partsWeapons: partialWeapons,
+      playerArmor,
+      gameMode,
+      ch0Completed,
+      dailyRewards,
+      achievements: prev.achievements ?? [],
+      careerHistory: prev.careerHistory ?? [],
+      statistics: {
+        ...prev.statistics,
+        totalCoinsEarned,
+        missionsCompleted,
+        enemiesDefeated: enemiesDefeatedCount,
+      },
+      settings: {
+        ...prev.settings,
+        lang: currentLang,
+        isMuted,
+        musicVolume,
+        musicMuted,
+        timeOfDay: currentTimeOfDay,
+        graphicsQuality,
+        cameraSettings: {
+          invertX,
+          invertY,
+          sensitivity: cameraSensitivity,
+          smoothing: cameraSmoothing,
+        },
+      },
+      lastUpdated: new Date().toISOString(),
+    };
+  }, [
     coins,
     totalCoinsEarned,
     ninjaScore,
@@ -406,6 +437,11 @@ export const ShadowNinjaGame: React.FC = () => {
     shurikensCount,
     smokeCount,
     bag,
+    activeWeapon,
+    partialWeapons,
+    playerArmor,
+    gameMode,
+    ch0Completed,
     dailyRewards,
     currentLang,
     isMuted,
@@ -418,20 +454,20 @@ export const ShadowNinjaGame: React.FC = () => {
     cameraSensitivity,
     cameraSmoothing,
   ]);
-  const saveSnapshotRef = useRef<ShadowNinjaSaveState>(initialSave);
   useEffect(() => {
     const snap = buildSaveSnapshot();
     saveSnapshotRef.current = snap;
   }, [buildSaveSnapshot]);
 
-  // Debounced auto-save to SafeSave v2 + Portal Cloud
+  // Debounced auto-save to SafeSave v3
   useEffect(() => {
     const tId = window.setTimeout(() => {
-      saveGameState(saveSnapshotRef.current);
+      saveShadowNinjaSave(saveSnapshotRef.current);
     }, 650);
     return () => window.clearTimeout(tId);
   }, [
     coins,
+    totalCoinsEarned,
     ninjaScore,
     highScore,
     playerLevel,
@@ -445,6 +481,11 @@ export const ShadowNinjaGame: React.FC = () => {
     shurikensCount,
     smokeCount,
     bag,
+    activeWeapon,
+    partialWeapons,
+    playerArmor,
+    gameMode,
+    ch0Completed,
     dailyRewards,
     currentLang,
     isMuted,
@@ -460,9 +501,9 @@ export const ShadowNinjaGame: React.FC = () => {
 
   // Register PGF SDK lifecycle hooks + Web Audio adaptive music initialization & visibility lifecycle
   useEffect(() => {
-    soundEngine.setMuted(initialSave.isMuted);
-    soundEngine.setMusicVolume(initialSave.musicVolume);
-    soundEngine.setMusicMuted(initialSave.musicMuted);
+    soundEngine.setMuted(initialSave.settings.isMuted);
+    soundEngine.setMusicVolume(initialSave.settings.musicVolume);
+    soundEngine.setMusicMuted(initialSave.settings.musicMuted);
 
     const unlockAudio = () => {
       soundEngine.unlockAndStartMusic();
@@ -470,12 +511,23 @@ export const ShadowNinjaGame: React.FC = () => {
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
 
+    const flushSaveV3 = () => {
+      saveShadowNinjaSave(saveSnapshotRef.current);
+    };
     const onVisibility = () => {
       soundEngine.handleVisibilityChange(document.hidden);
+      if (document.hidden) {
+        flushSaveV3();
+      }
     };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flushSaveV3);
+    window.addEventListener('beforeunload', flushSaveV3);
 
-    window.PGF?.registerAutoSave?.(() => saveSnapshotRef.current);
+    window.PGF?.registerAutoSave?.(() => {
+      saveShadowNinjaSave(saveSnapshotRef.current);
+      return null;
+    });
     window.PGF?.ready?.();
 
     const unsubLocale = window.PGF?.onLocaleChange?.((nextLang) => {
@@ -484,37 +536,62 @@ export const ShadowNinjaGame: React.FC = () => {
     });
 
     const unsubSync = window.PGF?.onSync?.((incoming) => {
-      if (typeof incoming.coins === 'number') setCoins(incoming.coins);
-      if (typeof incoming.highScore === 'number') setHighScore(incoming.highScore);
-      if (typeof incoming.level === 'number') {
-        playerLevelRef.current = incoming.level;
-        setPlayerLevel(incoming.level);
+      const merged = mergeShadowNinjaSyncPatch(saveSnapshotRef.current, incoming);
+      saveSnapshotRef.current = merged;
+      saveShadowNinjaSave(merged);
+
+      setCoins(merged.coins);
+      setTotalCoinsEarned(merged.statistics.totalCoinsEarned);
+      setNinjaScore(merged.score);
+      setHighScore(merged.highScore);
+      playerLevelRef.current = merged.level;
+      setPlayerLevel(merged.level);
+      playerXpRef.current = merged.xp;
+      setPlayerXp(merged.xp);
+      setMissionsCompleted(merged.statistics.missionsCompleted);
+      setEnemiesDefeatedCount(merged.statistics.enemiesDefeated);
+      setUnlockedSuits(merged.costumes);
+      const nextSuit = merged.selectedCostume ?? 'shadow';
+      setCurrentSuit(nextSuit);
+      currentSuitRef.current = nextSuit;
+      shadowHeroRef.current?.setSuit(nextSuit);
+      setCurrentOutfit(merged.activeOutfit);
+      currentOutfitRef.current = merged.activeOutfit;
+      shadowHeroRef.current?.setOutfit(merged.activeOutfit);
+      setSkills(merged.skills);
+      shurikensCountRef.current = merged.inventory.shuriken;
+      setShurikensCount(merged.inventory.shuriken);
+      smokeCountRef.current = merged.inventory.smokeBombs;
+      setSmokeCount(merged.inventory.smokeBombs);
+      bagRef.current = merged.inventory.ShinobiBagInventory;
+      setBag(merged.inventory.ShinobiBagInventory);
+      const nextWeapon = merged.activeWeapon ?? null;
+      activeWeaponRef.current = nextWeapon;
+      setActiveWeapon(nextWeapon);
+      shadowHeroRef.current?.setActiveTrophyWeapon(nextWeapon?.type ?? null);
+      const nextPartial = merged.partsWeapons ?? {};
+      partialWeaponsRef.current = nextPartial;
+      setPartialWeapons(nextPartial);
+      const nextArmor = merged.playerArmor ?? 0;
+      playerArmorRef.current = nextArmor;
+      setPlayerArmor(nextArmor);
+      ch0CompletedRef.current = merged.ch0Completed;
+      setCh0Completed(merged.ch0Completed);
+      if (merged.dailyRewards) {
+        setDailyRewards(normalizeDailyRewards(merged.dailyRewards));
       }
-      if (typeof incoming.xp === 'number') {
-        playerXpRef.current = incoming.xp;
-        setPlayerXp(incoming.xp);
-      }
-      if (Array.isArray(incoming.unlockedSuits)) setUnlockedSuits(incoming.unlockedSuits);
-      if (incoming.activeSuit) {
-        setCurrentSuit(incoming.activeSuit);
-        shadowHeroRef.current?.setSuit(incoming.activeSuit);
-      }
-      if (incoming.activeOutfit === 'latex' || incoming.activeOutfit === 'street_hoodie') {
-        setCurrentOutfit(incoming.activeOutfit);
-        currentOutfitRef.current = incoming.activeOutfit;
-        shadowHeroRef.current?.setOutfit(incoming.activeOutfit);
-      }
-      if (incoming.skills) setSkills(incoming.skills);
-      if (incoming.dailyRewards) setDailyRewards(normalizeDailyRewards(incoming.dailyRewards));
-      if (typeof incoming.musicVolume === 'number') {
-        const vol = Math.min(1, Math.max(0, incoming.musicVolume));
-        setMusicVolume(vol);
-        soundEngine.setMusicVolume(vol);
-      }
-      if (typeof incoming.musicMuted === 'boolean') {
-        setMusicMuted(incoming.musicMuted);
-        soundEngine.setMusicMuted(incoming.musicMuted);
-      }
+      setIsMuted(merged.settings.isMuted);
+      soundEngine.setMuted(merged.settings.isMuted);
+      setMusicVolume(merged.settings.musicVolume);
+      soundEngine.setMusicVolume(merged.settings.musicVolume);
+      setMusicMuted(merged.settings.musicMuted);
+      soundEngine.setMusicMuted(merged.settings.musicMuted);
+      setCurrentTimeOfDay(merged.settings.timeOfDay);
+      setGraphicsQuality(merged.settings.graphicsQuality);
+      setInvertX(merged.settings.cameraSettings.invertX);
+      setInvertY(merged.settings.cameraSettings.invertY);
+      setCameraSensitivity(merged.settings.cameraSettings.sensitivity);
+      setCameraSmoothing(merged.settings.cameraSettings.smoothing);
     });
 
     const unsubPurchase = window.PGF?.onPurchaseComplete?.((msg) => {
@@ -529,12 +606,14 @@ export const ShadowNinjaGame: React.FC = () => {
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flushSaveV3);
+      window.removeEventListener('beforeunload', flushSaveV3);
       soundEngine.stopMusic();
       unsubLocale?.();
       unsubSync?.();
       unsubPurchase?.();
     };
-  }, [initialSave.isMuted, initialSave.musicVolume, initialSave.musicMuted]);
+  }, [initialSave.settings.isMuted, initialSave.settings.musicVolume, initialSave.settings.musicMuted]);
 
   // Adaptive Story Soundtrack Switcher (Menu -> Rooftop Parkour -> Syndicate Combat -> Ancient 755 AD)
   const combatMusicCooldownRef = useRef<number | null>(null);
@@ -736,10 +815,12 @@ export const ShadowNinjaGame: React.FC = () => {
   const handleSelectSuit = (suit: SuitType) => {
     if (!unlockedSuits.includes(suit)) return;
     setCurrentSuit(suit);
+    currentSuitRef.current = suit;
     localStorage.setItem('ninja_suit', suit);
     if (shadowHeroRef.current) {
       shadowHeroRef.current.setSuit(suit);
     }
+    saveShadowNinjaSave({ ...saveSnapshotRef.current, selectedCostume: suit });
   };
 
   const handleSelectOutfit = (outfit: OutfitMode) => {
@@ -750,7 +831,7 @@ export const ShadowNinjaGame: React.FC = () => {
       shadowHeroRef.current.setOutfit(outfit);
     }
     soundEngine.playCoinPickup();
-    saveGameState({ ...saveSnapshotRef.current, activeOutfit: outfit });
+    saveShadowNinjaSave({ ...saveSnapshotRef.current, activeOutfit: outfit });
   };
 
   const handleSelectTimeOfDay = (time: TimeOfDay) => {
@@ -772,6 +853,11 @@ export const ShadowNinjaGame: React.FC = () => {
     if (res.level > prevLvl) {
       setPlayerLevel(res.level);
       soundEngine.playPurchaseSuccess();
+      saveShadowNinjaSave({
+        ...saveSnapshotRef.current,
+        level: res.level,
+        xp: res.xp,
+      });
     }
   }, []);
 
@@ -787,9 +873,10 @@ export const ShadowNinjaGame: React.FC = () => {
   const handleBuyOrEquipSuit = useCallback((suit: SuitType, price: number) => {
     if (unlockedSuits.includes(suit)) {
       setCurrentSuit(suit);
+      currentSuitRef.current = suit;
       shadowHeroRef.current?.setSuit(suit);
       soundEngine.playCoinPickup();
-      saveGameState({ ...saveSnapshotRef.current, activeSuit: suit });
+      saveShadowNinjaSave({ ...saveSnapshotRef.current, selectedCostume: suit });
       return;
     }
     if (coins < price) return;
@@ -798,13 +885,14 @@ export const ShadowNinjaGame: React.FC = () => {
     setCoins(nextCoins);
     setUnlockedSuits(nextUnlocked);
     setCurrentSuit(suit);
+    currentSuitRef.current = suit;
     shadowHeroRef.current?.setSuit(suit);
     soundEngine.playPurchaseSuccess();
-    saveGameState({
+    saveShadowNinjaSave({
       ...saveSnapshotRef.current,
       coins: nextCoins,
-      unlockedSuits: nextUnlocked,
-      activeSuit: suit,
+      costumes: nextUnlocked,
+      selectedCostume: suit,
     });
   }, [coins, unlockedSuits]);
 
@@ -825,7 +913,7 @@ export const ShadowNinjaGame: React.FC = () => {
       shadowTraversalGearRef.current = nextCaps.maxShadowTraversalGear;
     }
     soundEngine.playPurchaseSuccess();
-    saveGameState({
+    saveShadowNinjaSave({
       ...saveSnapshotRef.current,
       coins: nextCoins,
       skills: nextSkills,
@@ -840,10 +928,13 @@ export const ShadowNinjaGame: React.FC = () => {
     setCoins(nextCoins);
     setShurikensCount(nextCount);
     soundEngine.playPurchaseSuccess();
-    saveGameState({
+    saveShadowNinjaSave({
       ...saveSnapshotRef.current,
       coins: nextCoins,
-      shurikens: nextCount,
+      inventory: {
+        ...saveSnapshotRef.current.inventory,
+        shuriken: nextCount,
+      },
     });
   }, [coins, shurikensCount, gearCaps.maxShurikens]);
 
@@ -855,10 +946,13 @@ export const ShadowNinjaGame: React.FC = () => {
     setCoins(nextCoins);
     setSmokeCount(nextCount);
     soundEngine.playPurchaseSuccess();
-    saveGameState({
+    saveShadowNinjaSave({
       ...saveSnapshotRef.current,
       coins: nextCoins,
-      smokeBombs: nextCount,
+      inventory: {
+        ...saveSnapshotRef.current.inventory,
+        smokeBombs: nextCount,
+      },
     });
   }, [coins, smokeCount, gearCaps.maxSmokeBombs]);
 
@@ -878,8 +972,10 @@ export const ShadowNinjaGame: React.FC = () => {
     if (nextCharges <= 0) {
       setSyncedActiveWeapon(null);
       triggerTrickBanner(translations[currentLangRef.current].weaponBrokenBanner);
+      saveShadowNinjaSave({ ...saveSnapshotRef.current, activeWeapon: null });
     } else {
-      setSyncedActiveWeapon({ ...cur, charges: nextCharges });
+      const next = { ...cur, charges: nextCharges };
+      setSyncedActiveWeapon(next);
     }
   }, [setSyncedActiveWeapon]);
 
@@ -904,12 +1000,10 @@ export const ShadowNinjaGame: React.FC = () => {
         if (!cur) return;
         const nextBag = { ...bagRef.current };
         const nextPartial = { ...partialWeaponsRef.current };
-        let bagChanged = false;
         if (cur.charges > 0) {
           if (cur.charges >= cur.maxCharges) {
             const k = getWeaponBagKey(cur.type);
             nextBag[k] = (nextBag[k] || 0) + 1;
-            bagChanged = true;
           } else {
             nextPartial[cur.type] = { charges: cur.charges, maxCharges: cur.maxCharges };
           }
@@ -921,9 +1015,15 @@ export const ShadowNinjaGame: React.FC = () => {
         setSyncedActiveWeapon(null);
         soundEngine.playDodgeWhoosh();
         triggerTrickBanner(`⚔️ ${tr.katanaName}`);
-        if (bagChanged) {
-          saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
-        }
+        saveShadowNinjaSave({
+          ...saveSnapshotRef.current,
+          inventory: {
+            ...saveSnapshotRef.current.inventory,
+            ShinobiBagInventory: nextBag,
+          },
+          activeWeapon: null,
+          partsWeapons: nextPartial,
+        });
         return;
       }
 
@@ -938,25 +1038,22 @@ export const ShadowNinjaGame: React.FC = () => {
 
       if (!hasPartial && !hasInBag) return;
 
-      let bagChanged = false;
       if (cur && cur.charges > 0) {
         if (cur.charges >= cur.maxCharges) {
           const prevKey = getWeaponBagKey(cur.type);
           nextBag[prevKey] = (nextBag[prevKey] || 0) + 1;
-          bagChanged = true;
         } else {
           nextPartial[cur.type] = { charges: cur.charges, maxCharges: cur.maxCharges };
         }
       }
 
-      let nextEquipped: { type: EnemyWeaponType; charges: number; maxCharges: number };
+      let nextEquipped: EquippedWeaponSave;
       if (hasPartial && savedPartial) {
         nextEquipped = { type: slot, charges: savedPartial.charges, maxCharges: savedPartial.maxCharges };
         delete nextPartial[slot];
       } else {
         const maxCharges = BAG_ITEM_CONFIG[bagKey].charges;
         nextBag[bagKey] = Math.max(0, (nextBag[bagKey] || 0) - 1);
-        bagChanged = true;
         nextEquipped = { type: slot, charges: maxCharges, maxCharges };
       }
 
@@ -967,9 +1064,15 @@ export const ShadowNinjaGame: React.FC = () => {
       setSyncedActiveWeapon(nextEquipped);
       soundEngine.playPurchaseSuccess();
       triggerTrickBanner(`⚔️ ${tr.weaponEquippedBanner}: ${getWeaponTitle(slot, tr)} (${nextEquipped.charges}/${nextEquipped.maxCharges})`);
-      if (bagChanged) {
-        saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
-      }
+      saveShadowNinjaSave({
+        ...saveSnapshotRef.current,
+        inventory: {
+          ...saveSnapshotRef.current.inventory,
+          ShinobiBagInventory: nextBag,
+        },
+        activeWeapon: nextEquipped,
+        partsWeapons: nextPartial,
+      });
     },
     [setSyncedActiveWeapon]
   );
@@ -1044,7 +1147,13 @@ export const ShadowNinjaGame: React.FC = () => {
         setBag(nextBag);
         soundEngine.playHealPickup();
         triggerTrickBanner(`+${BAG_ITEM_CONFIG.healingElixirs.healAmount} ${tr.lootHeal}`);
-        saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
+        saveShadowNinjaSave({
+          ...saveSnapshotRef.current,
+          inventory: {
+            ...saveSnapshotRef.current.inventory,
+            ShinobiBagInventory: nextBag,
+          },
+        });
         return;
       }
 
@@ -1061,7 +1170,14 @@ export const ShadowNinjaGame: React.FC = () => {
         setBag(nextBag);
         soundEngine.playArmorPickup();
         triggerTrickBanner(`+${BAG_ITEM_CONFIG.armorPlates.armorAmount} ${tr.lootArmor}`);
-        saveGameState({ ...saveSnapshotRef.current, bag: nextBag });
+        saveShadowNinjaSave({
+          ...saveSnapshotRef.current,
+          playerArmor: nextArmor,
+          inventory: {
+            ...saveSnapshotRef.current.inventory,
+            ShinobiBagInventory: nextBag,
+          },
+        });
         return;
       }
 
@@ -1081,7 +1197,14 @@ export const ShadowNinjaGame: React.FC = () => {
         setBag(nextBag);
         soundEngine.playPurchaseSuccess();
         triggerTrickBanner(`+${moveAmt} ${tr.lootShuriken}`);
-        saveGameState({ ...saveSnapshotRef.current, shurikens: nextShurikens, bag: nextBag });
+        saveShadowNinjaSave({
+          ...saveSnapshotRef.current,
+          inventory: {
+            ...saveSnapshotRef.current.inventory,
+            shuriken: nextShurikens,
+            ShinobiBagInventory: nextBag,
+          },
+        });
         return;
       }
 
@@ -1101,10 +1224,17 @@ export const ShadowNinjaGame: React.FC = () => {
         setBag(nextBag);
         soundEngine.playPurchaseSuccess();
         triggerTrickBanner(`+${moveAmt} ${tr.lootSmoke}`);
-        saveGameState({ ...saveSnapshotRef.current, smokeBombs: nextSmoke, bag: nextBag });
+        saveShadowNinjaSave({
+          ...saveSnapshotRef.current,
+          inventory: {
+            ...saveSnapshotRef.current.inventory,
+            smokeBombs: nextSmoke,
+            ShinobiBagInventory: nextBag,
+          },
+        });
       }
     },
-    [setSyncedActiveWeapon]
+    [selectWeaponSlot]
   );
   const handleUseBagItemRef = useRef(handleUseBagItem);
   handleUseBagItemRef.current = handleUseBagItem;
@@ -1124,18 +1254,24 @@ export const ShadowNinjaGame: React.FC = () => {
 
     const nextBag = { ...currentBag, [item]: currentBag[item] - 1 };
     const nextCoins = saveSnapshotRef.current.coins + price;
-    const nextTotal = saveSnapshotRef.current.totalCoinsEarned + price;
+    const nextTotal = saveSnapshotRef.current.statistics.totalCoinsEarned + price;
     bagRef.current = nextBag;
     setBag(nextBag);
     setCoins(nextCoins);
     setTotalCoinsEarned(nextTotal);
     soundEngine.playCoinPickup();
     triggerTrickBanner(`${tr.bagSoldBanner}: +${price} ${tr.lootCoins}`);
-    saveGameState({
+    saveShadowNinjaSave({
       ...saveSnapshotRef.current,
       coins: nextCoins,
-      totalCoinsEarned: nextTotal,
-      bag: nextBag,
+      inventory: {
+        ...saveSnapshotRef.current.inventory,
+        ShinobiBagInventory: nextBag,
+      },
+      statistics: {
+        ...saveSnapshotRef.current.statistics,
+        totalCoinsEarned: nextTotal,
+      },
     });
   }, []);
 
@@ -1152,10 +1288,13 @@ export const ShadowNinjaGame: React.FC = () => {
       }
       soundEngine.playPurchaseSuccess();
       triggerTrickBanner(`📺 +${bonusCoins} ${translations[currentLangRef.current].coins}`);
-      saveGameState({
+      saveShadowNinjaSave({
         ...saveSnapshotRef.current,
         coins: saveSnapshotRef.current.coins + bonusCoins,
-        totalCoinsEarned: saveSnapshotRef.current.totalCoinsEarned + bonusCoins,
+        statistics: {
+          ...saveSnapshotRef.current.statistics,
+          totalCoinsEarned: saveSnapshotRef.current.statistics.totalCoinsEarned + bonusCoins,
+        },
       });
     };
 
@@ -1199,10 +1338,13 @@ export const ShadowNinjaGame: React.FC = () => {
     setTotalCoinsEarned((tc) => tc + pack.coins);
     soundEngine.playPurchaseSuccess();
     triggerTrickBanner(`💎 +${pack.coins.toLocaleString()} ${translations[currentLangRef.current].coins}`);
-    saveGameState({
+    saveShadowNinjaSave({
       ...saveSnapshotRef.current,
       coins: saveSnapshotRef.current.coins + pack.coins,
-      totalCoinsEarned: saveSnapshotRef.current.totalCoinsEarned + pack.coins,
+      statistics: {
+        ...saveSnapshotRef.current.statistics,
+        totalCoinsEarned: saveSnapshotRef.current.statistics.totalCoinsEarned + pack.coins,
+      },
     });
   }, []);
 
@@ -1340,16 +1482,22 @@ export const ShadowNinjaGame: React.FC = () => {
         `📅 ${langDict.dailyClaimToast}: +${coinsGranted.toLocaleString()}${milestoneNote}`
       );
 
-      saveGameState({
+      saveShadowNinjaSave({
         ...saveSnapshotRef.current,
         coins: nextCoins,
-        totalCoinsEarned: nextTotalCoins,
-        unlockedSuits: nextUnlocked,
-        activeSuit: nextActiveSuit,
+        costumes: nextUnlocked,
+        selectedCostume: nextActiveSuit,
         skills: nextSkills,
-        shurikens: nextShurikens,
-        smokeBombs: nextSmoke,
+        inventory: {
+          ...saveSnapshotRef.current.inventory,
+          shuriken: nextShurikens,
+          smokeBombs: nextSmoke,
+        },
         dailyRewards: nextDaily,
+        statistics: {
+          ...saveSnapshotRef.current.statistics,
+          totalCoinsEarned: nextTotalCoins,
+        },
       });
     };
 
@@ -1387,9 +1535,10 @@ export const ShadowNinjaGame: React.FC = () => {
   }, [dailyRewards, unlockedSuits, currentSuit, skills, shurikensCount, smokeCount, coins, totalCoinsEarned]);
 
   const handleResetProgress = useCallback(() => {
-    const fresh = resetGameProgress();
+    const fresh = resetShadowNinjaSave(true);
+    saveSnapshotRef.current = fresh;
     setCoins(fresh.coins);
-    setTotalCoinsEarned(fresh.totalCoinsEarned);
+    setTotalCoinsEarned(fresh.statistics.totalCoinsEarned);
     setNinjaScore(0);
     setHighScore(0);
     playerLevelRef.current = 1;
@@ -1398,30 +1547,41 @@ export const ShadowNinjaGame: React.FC = () => {
     setPlayerXp(0);
     setMissionsCompleted(0);
     setEnemiesDefeatedCount(0);
-    setUnlockedSuits(fresh.unlockedSuits);
-    setCurrentSuit(fresh.activeSuit);
+    setUnlockedSuits(fresh.costumes);
+    const nextSuit = fresh.selectedCostume ?? 'shadow';
+    setCurrentSuit(nextSuit);
+    currentSuitRef.current = nextSuit;
     setCurrentOutfit(fresh.activeOutfit);
     currentOutfitRef.current = fresh.activeOutfit;
-    shadowHeroRef.current?.setSuit(fresh.activeSuit);
+    shadowHeroRef.current?.setSuit(nextSuit);
     shadowHeroRef.current?.setOutfit(fresh.activeOutfit);
     setSkills(fresh.skills);
-    setShurikensCount(fresh.shurikens);
-    setSmokeCount(fresh.smokeBombs);
-    bagRef.current = fresh.bag;
-    setBag(fresh.bag);
-    setDailyRewards(createDefaultDailyRewards());
+    setShurikensCount(fresh.inventory.shuriken);
+    setSmokeCount(fresh.inventory.smokeBombs);
+    bagRef.current = fresh.inventory.ShinobiBagInventory;
+    setBag(fresh.inventory.ShinobiBagInventory);
+    setDailyRewards(fresh.dailyRewards ?? createDefaultDailyRewards());
     setHealth(getMaxHealth(fresh.skills));
     playerArmorRef.current = 0;
     setPlayerArmor(0);
     partialWeaponsRef.current = {};
     setPartialWeapons({});
     setSyncedActiveWeapon(null);
+    ch0CompletedRef.current = false;
+    setCh0Completed(false);
+    const resetMode: GameMode = (fresh.gameMode as GameMode) || 'mission_ch0';
+    if (gameModeRef.current !== resetMode) {
+      switchWorldModeRef.current(resetMode, false);
+    } else {
+      gameModeRef.current = resetMode;
+      setGameMode(resetMode);
+    }
     setShadowTraversalGear(getMaxGearStats(fresh.skills).maxShadowTraversalGear);
     shadowTraversalGearRef.current = getMaxGearStats(fresh.skills).maxShadowTraversalGear;
   }, [setSyncedActiveWeapon]);
 
   const handleExitPortal = useCallback(() => {
-    saveGameState(saveSnapshotRef.current);
+    saveShadowNinjaSave(saveSnapshotRef.current);
     window.PGF?.exitToPortal?.();
     setCh0FinaleOpen(false);
     ch0FinaleOpenRef.current = false;
@@ -1542,7 +1702,7 @@ export const ShadowNinjaGame: React.FC = () => {
         if (next >= 20) setComboRating('🐉 SUPREME DRAGON!');
         else if (next >= 15) setComboRating('⚡ SHADOW MASTER!');
         else if (next >= 10) setComboRating('🗡️ NIGHT RONIN!');
-        else if (next >= 5) setComboRating('🥋 SHINOBI STRIKE!');
+        else if (next >= 5) setComboRating('🥋 SHADOW ORDER STRIKE!');
         else setComboRating('💥 CLEAN HIT!');
         return next;
       });
@@ -1598,6 +1758,17 @@ export const ShadowNinjaGame: React.FC = () => {
               document.exitPointerLock?.();
             }
             setMissionComplete(true);
+            saveShadowNinjaSave({
+              ...saveSnapshotRef.current,
+              coins: saveSnapshotRef.current.coins + missionCoins,
+              score: saveSnapshotRef.current.score + 500,
+              highScore: Math.max(saveSnapshotRef.current.highScore, saveSnapshotRef.current.score + 500),
+              statistics: {
+                ...saveSnapshotRef.current.statistics,
+                totalCoinsEarned: saveSnapshotRef.current.statistics.totalCoinsEarned + missionCoins,
+                missionsCompleted: saveSnapshotRef.current.statistics.missionsCompleted + 1,
+              },
+            });
           }, 2400);
         }
         return updated;
@@ -1909,7 +2080,7 @@ export const ShadowNinjaGame: React.FC = () => {
       spawnLandingBurst(physics.position, 6, false);
       if (physics.isSprinting) {
         triggerTrickBanner(
-          currentLangRef.current === 'ru' ? '⚡ ПАРКУР-ПЕРЕМАХ!' : '⚡ SHINOBI VAULT!'
+          currentLangRef.current === 'ru' ? '⚡ ПАРКУР-ПЕРЕМАХ!' : '⚡ SHADOW ORDER VAULT!'
         );
       }
     };
@@ -1933,6 +2104,7 @@ export const ShadowNinjaGame: React.FC = () => {
     shadowHeroRef.current = shadowHero;
     shadowHero.setSuit(currentSuitRef.current);
     shadowHero.setOutfit(currentOutfitRef.current);
+    shadowHero.setActiveTrophyWeapon(activeWeaponRef.current?.type ?? null);
     shadowHero.mesh.position.set(0, 170, 13.5);
     shadowHero.mesh.rotation.y = Math.PI;
     scene.add(shadowHero.mesh);
@@ -2225,6 +2397,8 @@ export const ShadowNinjaGame: React.FC = () => {
       if (ev.kagemaruDefeatedNow && ch0PhaseRef.current !== 'finale_rift' && ch0PhaseRef.current !== 'complete') {
         setCh0PhaseSync('finale_rift');
         ch0RiftFlash = 1.0;
+        ch0CompletedRef.current = true;
+        setCh0Completed(true);
         soundEngine.playGong();
         triggerSlowMo(0.6, 0.28);
         setMissionsCompleted((mc) => mc + 1);
@@ -2236,10 +2410,22 @@ export const ShadowNinjaGame: React.FC = () => {
           setHighScore((hs) => Math.max(hs, next));
           return next;
         });
+        saveShadowNinjaSave({
+          ...saveSnapshotRef.current,
+          ch0Completed: true,
+          coins: saveSnapshotRef.current.coins + 300,
+          score: saveSnapshotRef.current.score + 1200,
+          highScore: Math.max(saveSnapshotRef.current.highScore, saveSnapshotRef.current.score + 1200),
+          statistics: {
+            ...saveSnapshotRef.current.statistics,
+            totalCoinsEarned: saveSnapshotRef.current.statistics.totalCoinsEarned + 300,
+            missionsCompleted: saveSnapshotRef.current.statistics.missionsCompleted + 1,
+          },
+        });
       }
     };
 
-    const mountWorld = (mode: GameMode) => {
+    const mountWorld = (mode: GameMode, preserveArmor = false) => {
       if (missionCompleteTimeoutRef.current) {
         window.clearTimeout(missionCompleteTimeoutRef.current);
         missionCompleteTimeoutRef.current = null;
@@ -2359,8 +2545,10 @@ export const ShadowNinjaGame: React.FC = () => {
 
       healthRef.current = maxHealthRef.current;
       setHealth(maxHealthRef.current);
-      playerArmorRef.current = 0;
-      setPlayerArmor(0);
+      if (!preserveArmor) {
+        playerArmorRef.current = 0;
+        setPlayerArmor(0);
+      }
       shadowTraversalGearRef.current = gearCapsRef.current.maxShadowTraversalGear;
       setShadowTraversalGear(gearCapsRef.current.maxShadowTraversalGear);
     };
@@ -2368,7 +2556,12 @@ export const ShadowNinjaGame: React.FC = () => {
     switchWorldModeRef.current = (mode: GameMode, skipToPlaying = false) => {
       gameModeRef.current = mode;
       setGameMode(mode);
-      mountWorld(mode);
+      mountWorld(mode, false);
+      saveShadowNinjaSave({
+        ...saveSnapshotRef.current,
+        gameMode: mode,
+        playerArmor: 0,
+      });
       if (skipToPlaying) {
         setScreenMode('playing');
         screenModeRef.current = 'playing';
@@ -2378,7 +2571,7 @@ export const ShadowNinjaGame: React.FC = () => {
       }
     };
 
-    mountWorld(gameModeRef.current);
+    mountWorld(gameModeRef.current, true);
 
     // 3D Braided Titanium-Steel Grapple Wire (High-tension shinobi cable)
     const shadowWireGeom = new THREE.CylinderGeometry(0.024, 0.024, 1, 6);
@@ -2657,7 +2850,7 @@ export const ShadowNinjaGame: React.FC = () => {
             triggerCameraShake(0.35, 0.22);
             triggerSlowMo(0.35, 0.20);
             cinematicFinisherTimerRef.current = 1.0; // Trigger dramatic low camera
-            triggerTrickBanner(currentLang === 'ru' ? '🗡️ ДОБИВАНИЕ КАТАНОЙ И ВЛОЖЕНИЕ В НОЖНЫ! +250' : '🗡️ SHINOBI EXECUTE & SHEATH! +250');
+            triggerTrickBanner(currentLang === 'ru' ? '🗡️ ДОБИВАНИЕ КАТАНОЙ И ВЛОЖЕНИЕ В НОЖНЫ! +250' : '🗡️ SHADOW ORDER EXECUTE & SHEATH! +250');
             combatTimerRef.current = 4.0;
           } else {
             katanaStanceRef.current = (katanaStanceRef.current + 1) % 3;
@@ -3076,7 +3269,7 @@ export const ShadowNinjaGame: React.FC = () => {
       // Only display banner on finisher (5/5) to keep screen clean and cinematic without text spam
       if (currentStrike === 4) {
         const seriesBanners = currentLang === 'ru' ? comboNamesRu : comboNamesEn;
-        const bannerText = seriesBanners[0]?.[4] || '🌪️ SHINOBI FINISHER!';
+        const bannerText = seriesBanners[0]?.[4] || '🌪️ SHADOW ORDER FINISHER!';
         triggerTrickBanner(bannerText);
       }
 
@@ -4940,7 +5133,7 @@ export const ShadowNinjaGame: React.FC = () => {
           <div className="flex items-center justify-between border-b border-white/10 pb-1 mb-1.5">
             <span className="flex items-center gap-1.5 text-cyan-400 font-bold tracking-wider">
               <Activity className="w-3.5 h-3.5" />
-              SHINOBI TELEMETRY
+              SHADOW ORDER TELEMETRY
             </span>
             <span className="text-[10px] text-slate-400">F1</span>
           </div>
