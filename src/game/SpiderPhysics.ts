@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { CityGenerator } from './CityGenerator';
+import type { PlayableWorld } from './WorldTypes';
 import { soundEngine } from './SoundEngine';
 
 export type SpiderState = 'GROUND' | 'AIR' | 'SWINGING' | 'WALL_RUN' | 'WALL_STICK' | 'ZIP_TO_WALL' | 'WEB_STRIKE' | 'VAULTING';
@@ -116,6 +116,11 @@ export class SpiderPhysics {
   // Skill Upgrade Multiplier (shinobiAgility)
   public speedMultiplier = 1.0;
 
+  // World Containment Limits (configurable per world/mission mode)
+  public maxSkyAltitude = 120.0;
+  public minFloorY = 0.6;
+  public mapBoundsHalf = 202.0;
+
   // Constants & tuning for realistic heavy inertia
   private gravity = -24.0;
   private groundFriction = 8.5;
@@ -138,7 +143,7 @@ export class SpiderPhysics {
    * Uses Insomniac-style smart conical search to automatically find
    * the best skyscraper anchor to the left or right of player direction.
    */
-  public attachWeb(origin: THREE.Vector3, lookDir: THREE.Vector3, city: CityGenerator): boolean {
+  public attachWeb(origin: THREE.Vector3, lookDir: THREE.Vector3, city: PlayableWorld): boolean {
     const swingDir = lookDir.clone();
     swingDir.y = Math.max(swingDir.y, 0.15);
     swingDir.normalize();
@@ -300,7 +305,7 @@ export class SpiderPhysics {
   /**
    * Ninja Wall Bounce: Explosive acrobatic kick-off from vertical facade.
    */
-  public triggerWallBounce(city: CityGenerator): boolean {
+  public triggerWallBounce(_city: PlayableWorld): boolean {
     if (this.wallBounceCooldown > 0) return false;
     const canBounce = this.state === 'WALL_RUN' || this.state === 'WALL_STICK' || (this.wallNormal !== null);
     if (!canBounce || !this.wallNormal) return false;
@@ -329,7 +334,7 @@ export class SpiderPhysics {
     dt: number,
     input: { forward: number; strafe: number; jump: boolean; sprint: boolean; webSwing: boolean; crouch?: boolean; isInCombat?: boolean; isAttacking?: boolean },
     camYaw: number,
-    city: CityGenerator
+    city: PlayableWorld
   ) {
     const delta = Math.min(dt, 0.05);
     this.isSprinting = input.sprint;
@@ -1072,8 +1077,8 @@ export class SpiderPhysics {
 
     // --- WORLD BOUNDARY CONTAINMENT & SAFETY FLOOR ---
     // 1. Safety Floor: ensure player never falls through the asphalt ground
-    if (this.position.y < 0.6) {
-      this.position.y = 0.6;
+    if (this.position.y < this.minFloorY) {
+      this.position.y = this.minFloorY;
       if (this.state !== 'WALL_RUN') {
         this.velocity.y = 0;
       }
@@ -1083,7 +1088,7 @@ export class SpiderPhysics {
     }
 
     // 2. High-Altitude Soft Ceiling: prevent flying into outer space over buildings
-    const maxSkyAltitude = 120.0;
+    const maxSkyAltitude = this.maxSkyAltitude;
     if (this.position.y > maxSkyAltitude) {
       if (this.velocity.y > 0) {
         this.velocity.y = THREE.MathUtils.damp(this.velocity.y, -3.0, 5.0, delta);
@@ -1091,9 +1096,9 @@ export class SpiderPhysics {
       this.velocity.y += this.gravity * 0.65 * delta;
     }
 
-    // 3. Map Boundaries: keep hero within Manhattan (citySize = 420, span is [-210, 210])
-    const boundWarning = 185.0;
-    const boundHard = 202.0;
+    // 3. Map Boundaries: keep hero within world arena
+    const boundHard = this.mapBoundsHalf;
+    const boundWarning = Math.max(20.0, boundHard - 17.0);
 
     // X-axis boundary containment
     if (Math.abs(this.position.x) > boundWarning) {

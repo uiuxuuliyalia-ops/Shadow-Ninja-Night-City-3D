@@ -10,8 +10,9 @@ import {
   translations,
   Translations,
 } from './localization';
-import { SuitType } from './NinjaModel';
+import { OutfitMode, SuitType } from './NinjaModel';
 import type { MusicTheme } from './SoundEngine';
+import type { GameMode } from './WorldTypes';
 
 export type TimeOfDay = 'sunset' | 'day' | 'night';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
@@ -38,6 +39,9 @@ import {
   Trash2,
   Database,
   Calendar,
+  Swords,
+  Building2,
+  Landmark,
 } from 'lucide-react';
 import { PlayGameFreeLogo } from '../components/PlayGameFreeLogo';
 import { ShinobiCrest } from '../components/ShinobiCrest';
@@ -48,8 +52,12 @@ interface GameMenuProps {
   onClose: () => void;
   currentLang: Language;
   onSelectLang: (lang: Language) => void;
+  currentGameMode: GameMode;
+  onSelectGameMode: (mode: GameMode) => void;
   currentSuit: SuitType;
   unlockedSuits: SuitType[];
+  currentOutfit: OutfitMode;
+  onSelectOutfit: (outfit: OutfitMode) => void;
   coins: number;
   level: number;
   highScore: number;
@@ -89,8 +97,12 @@ export const GameMenu: React.FC<GameMenuProps> = ({
   onClose,
   currentLang,
   onSelectLang,
+  currentGameMode,
+  onSelectGameMode,
   currentSuit,
   unlockedSuits,
+  currentOutfit,
+  onSelectOutfit,
   coins,
   level,
   highScore,
@@ -124,7 +136,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'suits' | 'atmosphere' | 'audio' | 'camera' | 'controls'>('suits');
   const [confirmingReset, setConfirmingReset] = useState(false);
-  const { scale, isCompactMobile } = useMenuScale(790, 600, 20);
+  const { scale, isCompactMobile } = useMenuScale(790, 640, 20);
   const t: Translations = translations[currentLang];
 
   if (!isOpen) return null;
@@ -132,6 +144,8 @@ export const GameMenu: React.FC<GameMenuProps> = ({
   const themeLabel =
     musicTheme === 'combat'
       ? t.themeCombat
+      : musicTheme === 'ancient'
+      ? t.themeAncient
       : musicTheme === 'explore'
       ? t.themeExplore
       : t.themeMenu;
@@ -279,6 +293,42 @@ export const GameMenu: React.FC<GameMenuProps> = ({
             )}
           </div>
 
+          {/* GAME MODE & ERA SWITCHER STRIP */}
+          <div className="px-4 sm:px-5 py-2 bg-[#060a14] border-b border-cyan-500/15 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+              {t.modeSwitcherTitle}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'mission_ch0' as GameMode, label: t.modeMissionCh0, Icon: Swords, activeCls: 'bg-cyan-400 text-slate-950 border-cyan-300' },
+                  { id: 'free_modern' as GameMode, label: t.modeFreeModern, Icon: Building2, activeCls: 'bg-sky-400 text-slate-950 border-sky-300' },
+                  { id: 'free_ancient' as GameMode, label: t.modeFreeAncient, Icon: Landmark, activeCls: 'bg-amber-400 text-slate-950 border-amber-300' },
+                ]
+              ).map(({ id, label, Icon, activeCls }) => {
+                const active = currentGameMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      onSelectGameMode(id);
+                      onClose();
+                    }}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 shinobi-bevel-sm border text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? activeCls
+                        : 'bg-[#0b1121] border-white/10 text-slate-300 hover:border-cyan-400/40'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* TABS BAR */}
           <div className="flex items-center gap-1 px-4 sm:px-5 pt-2 border-b border-cyan-500/15 bg-[#050811]/60 overflow-x-auto shinobi-no-scrollbar">
             <button
@@ -340,9 +390,47 @@ export const GameMenu: React.FC<GameMenuProps> = ({
 
           {/* TAB CONTENTS */}
           <div className="flex-1 overflow-y-auto shinobi-scroll p-4 text-white">
-            {/* TAB 1: SUITS */}
+            {/* TAB 1: SUITS & OUTFIT SILHOUETTE */}
             {activeTab === 'suits' && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="space-y-3">
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-300/80 mb-2">
+                    {t.outfitModeTitle}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {([
+                      { id: 'latex' as OutfitMode, label: t.outfitLatexLabel, desc: t.outfitLatexDesc, tag: 'STEALTH LATEX' },
+                      { id: 'street_hoodie' as OutfitMode, label: t.outfitHoodieLabel, desc: t.outfitHoodieDesc, tag: 'HOODIE + JACKET' },
+                    ]).map((opt) => {
+                      const active = currentOutfit === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onSelectOutfit(opt.id)}
+                          className={`text-left p-2.5 shinobi-bevel-sm border transition-all cursor-pointer flex flex-col justify-between ${
+                            active
+                              ? 'bg-cyan-950/45 border-cyan-400 shadow-md shadow-cyan-950/50'
+                              : 'bg-[#0b1121] border-white/10 hover:border-cyan-400/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`font-shinobi font-bold text-xs whitespace-nowrap shrink-0 ${active ? 'text-cyan-300' : 'text-slate-200'}`}>
+                              {opt.label}
+                            </span>
+                            <span className={`px-1.5 py-0.5 text-[9px] font-mono font-bold whitespace-nowrap shrink-0 shinobi-bevel-sm ${
+                              active ? 'bg-cyan-400 text-slate-950' : 'bg-white/5 text-slate-400'
+                            }`}>
+                              {active ? t.equipped : opt.tag}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-300 mt-1 leading-snug">{opt.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {([
                   { id: 'shadow' as SuitType, tag: 'SHADOW', name: t.suitShadow, desc: t.suitShadowDesc, sub: 'Obsidian & Cyan', activeCard: 'bg-cyan-950/35 border-cyan-400 shadow-md shadow-cyan-950/50', activePill: 'bg-cyan-400 text-slate-950', tagColor: 'text-cyan-300' },
                   { id: 'ronin' as SuitType, tag: 'RONIN', name: t.suitRonin, desc: t.suitRoninDesc, sub: 'Gunmetal & Gold', activeCard: 'bg-amber-950/40 border-amber-400 shadow-md shadow-amber-950/50', activePill: 'bg-amber-400 text-slate-950', tagColor: 'text-amber-300' },
@@ -388,6 +476,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
                     </div>
                   );
                 })}
+                </div>
               </div>
             )}
 

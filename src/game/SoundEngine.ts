@@ -3,7 +3,7 @@
  * 100% self-contained with zero external audio file dependencies.
  */
 
-export type MusicTheme = 'menu' | 'explore' | 'combat';
+export type MusicTheme = 'menu' | 'explore' | 'combat' | 'ancient';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -248,6 +248,36 @@ class SoundEngine {
       }
       if (barStep === 14 && barIndex % 2 === 1) {
         this.playHyoshigiVoice(time, 0.12);
+      }
+      return;
+    }
+
+    if (this.musicTheme === 'ancient') {
+      // 755 AD Lungmen Monastery: meditative koto pentatonic arpeggio, warm breathy shakuhachi & sparse temple taiko
+      if (step % 32 === 0) {
+        const padNotes = barIndex < 2 ? [146.83, 220.0, 293.66] : [130.81, 196.0, 293.66];
+        this.playNightPad(time, padNotes, stepDur * 31, 0.12);
+      }
+      const ancientKoto: Record<number, number> = {
+        0: 293.66,
+        4: 349.23,
+        6: 440.0,
+        8: 587.33,
+        11: 440.0,
+        14: 349.23,
+      };
+      const kNote = ancientKoto[barStep];
+      if (kNote) {
+        this.playKotoVoice(time, kNote, 1.15, 0.23);
+      }
+      if (step === 2) this.playShakuhachiVoice(time, 587.33, stepDur * 14, 0.21);
+      if (step === 22) this.playShakuhachiVoice(time, 698.46, stepDur * 12, 0.18);
+      if (step === 38) this.playShakuhachiVoice(time, 440.0, stepDur * 16, 0.20);
+      if (barStep === 0 && barIndex % 2 === 0) {
+        this.playTaikoVoice(time, true, 0.16);
+      }
+      if (barStep === 12) {
+        this.playHyoshigiVoice(time, 0.09);
       }
       return;
     }
@@ -1603,6 +1633,114 @@ class SoundEngine {
     osc2.start(t);
     osc1.stop(t + 0.38);
     osc2.stop(t + 0.38);
+  }
+
+  /**
+   * Pressurized cryo-propane / gunpowder blast with deep sub punch.
+   */
+  public playExplosion() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140, t);
+    sub.frequency.exponentialRampToValueAtTime(34, t + 0.55);
+    subGain.gain.setValueAtTime(0.65, t);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+    sub.connect(subGain);
+    subGain.connect(this.masterGain);
+    sub.start(t);
+    sub.stop(t + 0.68);
+
+    if (this.noiseBuffer) {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2200, t);
+      filter.frequency.exponentialRampToValueAtTime(160, t + 0.72);
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.55, t);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(this.masterGain);
+      noise.start(t);
+      noise.stop(t + 0.78);
+    }
+  }
+
+  /**
+   * Storm lightning crack & distant thunder rumble.
+   */
+  public playThunder() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const t = this.ctx.currentTime;
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1400, t);
+    filter.frequency.exponentialRampToValueAtTime(110, t + 1.1);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.45, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 1.25);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    noise.start(t);
+    noise.stop(t + 1.3);
+  }
+
+  /**
+   * Deep temple bronze gong resonance (Chrono-Rift finale / Lungmen transition).
+   */
+  public playGong() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    [110, 165, 233.08, 311.13].forEach((f, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.985, t + 2.2);
+      gain.gain.setValueAtTime(idx === 0 ? 0.42 : 0.16, t);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 2.3);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + 2.35);
+    });
+  }
+
+  /**
+   * Bullet Time dilation bass drop / recovery whoosh.
+   */
+  public playBulletTimeShift(entering: boolean) {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(entering ? 240 : 62, t);
+    osc.frequency.exponentialRampToValueAtTime(entering ? 52 : 280, t + 0.35);
+    gain.gain.setValueAtTime(0.38, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.42);
   }
 }
 

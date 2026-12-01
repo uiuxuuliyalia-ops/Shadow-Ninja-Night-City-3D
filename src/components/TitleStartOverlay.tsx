@@ -8,8 +8,12 @@ import {
   VolumeX,
   Music,
   Tv,
+  Swords,
+  Building2,
+  Landmark,
 } from 'lucide-react';
 import { Language, translations } from '../game/localization';
+import type { GameMode } from '../game/WorldTypes';
 import { PlayGameFreeLogo } from './PlayGameFreeLogo';
 import { ShinobiCrest } from './ShinobiCrest';
 import { useMenuScale } from './useMenuScale';
@@ -17,6 +21,8 @@ import { useMenuScale } from './useMenuScale';
 interface TitleStartOverlayProps {
   currentLang: Language;
   onSelectLang: (lang: Language) => void;
+  selectedMode: GameMode;
+  onSelectMode: (mode: GameMode) => void;
   coins: number;
   level: number;
   highScore: number;
@@ -45,6 +51,8 @@ const LANG_OPTIONS: { code: Language; label: string }[] = [
 export const TitleStartOverlay: React.FC<TitleStartOverlayProps> = ({
   currentLang,
   onSelectLang,
+  selectedMode,
+  onSelectMode,
   coins,
   level,
   highScore,
@@ -64,7 +72,38 @@ export const TitleStartOverlay: React.FC<TitleStartOverlayProps> = ({
   onOpenSettings,
 }) => {
   const t = translations[currentLang] || translations.ru;
-  const { scale, isCompactMobile } = useMenuScale(460, 560, 20);
+  const { scale, isCompactMobile } = useMenuScale(460, 670, 20);
+
+  const modeOptions: {
+    id: GameMode;
+    label: string;
+    desc: string;
+    Icon: React.FC<{ className?: string }>;
+    activeCls: string;
+  }[] = [
+    {
+      id: 'mission_ch0',
+      label: t.modeMissionCh0,
+      desc: t.modeMissionCh0Desc,
+      Icon: Swords,
+      activeCls: 'bg-cyan-500/20 border-cyan-400 text-cyan-200',
+    },
+    {
+      id: 'free_modern',
+      label: t.modeFreeModern,
+      desc: t.modeFreeModernDesc,
+      Icon: Building2,
+      activeCls: 'bg-sky-500/20 border-sky-400 text-sky-200',
+    },
+    {
+      id: 'free_ancient',
+      label: t.modeFreeAncient,
+      desc: t.modeFreeAncientDesc,
+      Icon: Landmark,
+      activeCls: 'bg-amber-500/20 border-amber-400 text-amber-200',
+    },
+  ];
+  const activeModeMeta = modeOptions.find((m) => m.id === selectedMode) || modeOptions[0];
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-3 bg-[#03050b]/60 backdrop-blur-[4px] select-none overflow-hidden">
@@ -82,9 +121,9 @@ export const TitleStartOverlay: React.FC<TitleStartOverlayProps> = ({
           isCompactMobile ? 'w-full max-w-md max-h-[94dvh] overflow-y-auto shinobi-scroll' : ''
         }`}
       >
-        <div className="shinobi-panel bg-[#070b16]/94 bg-shoji-grid px-6 py-6 sm:px-8 sm:py-7 text-center">
+        <div className="shinobi-panel bg-[#070b16]/94 bg-shoji-grid px-6 py-5 sm:px-7 sm:py-6 text-center">
           {/* Top Utility Strip: Language & Audio */}
-          <div className="flex items-center justify-between gap-2 pb-4 border-b border-cyan-500/15">
+          <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-cyan-500/15">
             <div
               className="inline-flex items-center p-0.5 shinobi-bevel-sm bg-[#04070f] border border-cyan-500/20"
               role="group"
@@ -138,20 +177,20 @@ export const TitleStartOverlay: React.FC<TitleStartOverlayProps> = ({
           </div>
 
           {/* Cyber-Shinobi Crest & Title */}
-          <div className="mt-5">
-            <div className="flex justify-center mb-3">
+          <div className="mt-4">
+            <div className="flex justify-center mb-2.5">
               <ShinobiCrest size="lg" />
             </div>
             <h1 className="font-shinobi text-2xl sm:text-3xl tracking-wider text-white text-balance">
               {t.gameTitle}
             </h1>
-            <p className="mt-2 text-xs text-slate-300 leading-relaxed">
+            <p className="mt-1.5 text-xs text-slate-300 leading-relaxed">
               {t.titleSubtitle}
             </p>
           </div>
 
           {/* Unboxed Tabular Stats Line */}
-          <div className="mt-4 py-2.5 px-3 border-y border-cyan-500/15 flex items-center justify-center gap-3 text-xs font-mono tabular-nums text-slate-200">
+          <div className="mt-3.5 py-2 px-3 border-y border-cyan-500/15 flex items-center justify-center gap-3 text-xs font-mono tabular-nums text-slate-200">
             <span className="text-amber-300 font-bold">
               <span data-pgf="coins">{t.coins}</span>: {coins.toLocaleString()}
             </span>
@@ -165,8 +204,38 @@ export const TitleStartOverlay: React.FC<TitleStartOverlayProps> = ({
             </span>
           </div>
 
+          {/* 3-Mode Selector Strip */}
+          <div className="mt-3.5 text-left">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1.5 text-center">
+              {t.modeSwitcherTitle}
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {modeOptions.map(({ id, label, Icon, activeCls }) => {
+                const isSelected = selectedMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onSelectMode(id)}
+                    className={`px-2 py-2 shinobi-bevel-sm border text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                      isSelected
+                        ? activeCls
+                        : 'bg-[#0b1121] border-white/10 text-slate-300 hover:border-cyan-400/40'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate max-w-full leading-tight text-center">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-300 leading-snug text-center min-h-[28px]">
+              {activeModeMeta.desc}
+            </p>
+          </div>
+
           {/* Primary & Secondary Action Stack */}
-          <div className="mt-5 flex flex-col gap-2.5">
+          <div className="mt-3.5 flex flex-col gap-2.5">
             <button
               type="button"
               onClick={onStartPlay}

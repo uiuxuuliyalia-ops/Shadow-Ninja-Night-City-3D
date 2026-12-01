@@ -263,7 +263,43 @@ export interface Translations {
   themeMenu: string;
   themeExplore: string;
   themeCombat: string;
+  themeAncient: string;
   sfxLabel: string;
+  // Modes & Chapter 0
+  modeSwitcherTitle: string;
+  modeMissionCh0: string;
+  modeMissionCh0Desc: string;
+  modeFreeModern: string;
+  modeFreeModernDesc: string;
+  modeFreeAncient: string;
+  modeFreeAncientDesc: string;
+  ch0Title: string;
+  ch0SkipTip: string;
+  ch0PromptGrapple: string;
+  ch0PromptParry: string;
+  ch0ObjFall: string;
+  ch0ObjParry: string;
+  ch0ObjDuel: string;
+  ch0ObjJammer: string;
+  ch0BossName: string;
+  ch0BossShield: string;
+  ch0FinaleTitle: string;
+  ch0FinaleSubtitle: string;
+  ch0BtnAncient: string;
+  ch0BtnModern: string;
+  ch0BtnReplay: string;
+  ch0Sub1Strand: string;
+  ch0Sub2Raiden: string;
+  ch0Sub3Kaito: string;
+  ch0Sub4Kaito: string;
+  ch0Sub5Raiden: string;
+  ch0Sub6Tengu: string;
+  // Hero 2.0 Modular Outfit Silhouette
+  outfitModeTitle: string;
+  outfitLatexLabel: string;
+  outfitLatexDesc: string;
+  outfitHoodieLabel: string;
+  outfitHoodieDesc: string;
 }
 
 export const translations: Record<Language, Translations> = {
@@ -512,7 +548,41 @@ export const translations: Record<Language, Translations> = {
     themeMenu: 'Ночь клана (Меню)',
     themeExplore: 'Паркур по крышам',
     themeCombat: 'Схватка с Синдикатом',
+    themeAncient: 'Древний Лунмэнь (755 г.)',
     sfxLabel: 'Звуковые эффекты (SFX)',
+    modeSwitcherTitle: 'РЕЖИМ И ЭПОХА',
+    modeMissionCh0: 'Глава 0: Острие Будущего',
+    modeMissionCh0Desc: 'Сюжетный старт на 170 м, Bullet Time и дуэль с Райдэном',
+    modeFreeModern: 'Ночной Мегаполис',
+    modeFreeModernDesc: 'Свободный паркур по XXI веку, трафик и сбор кобанов',
+    modeFreeAncient: 'Древний Восток (755 г.)',
+    modeFreeAncientDesc: 'Спокойная прогулка по горам Лунмэнь: пагода, мост и джонки',
+    ch0Title: 'ГЛАВА 0 · ОСТРИЕ БУДУЩЕГО',
+    ch0SkipTip: 'Space / ЛКМ — пропустить кат-сцену',
+    ch0PromptGrapple: '[ПКМ / E] Зацепись кагинавой за горгулью!',
+    ch0PromptParry: '[ЛКМ / V в ритм] Отбей шквал клинками!',
+    ch0ObjFall: 'Сорвись с края и зацепись за горгулью [ПКМ / E]',
+    ch0ObjParry: 'Парируй магнитные дротики в Bullet Time [ЛКМ / V]',
+    ch0ObjDuel: 'Срази Кибер-Сёгуна Райдэна (взрывай баллоны, ищи лут)',
+    ch0ObjJammer: 'Уничтожь пилоны помех у ног Райдэна!',
+    ch0BossName: 'КИБЕР-СЁГУН РАЙДЭН',
+    ch0BossShield: 'ЩИТ',
+    ch0FinaleTitle: '755 ГОД Н. Э. · ГОРНЫЙ МОНАСТЫРЬ ЛУНМЭНЬ',
+    ch0FinaleSubtitle: 'ЗА ЧАС ДО ПАДЕНИЯ · Хроно-вихрь перенёс память в VIII век.',
+    ch0BtnAncient: 'Проснуться в 755 году',
+    ch0BtnModern: 'Ночной город (XXI век)',
+    ch0BtnReplay: 'Повторить Главу 0',
+    ch0Sub1Strand: '«...Рысь, ответь! У нас провалилось всё небо над Мидтауном! Башни не держат...»',
+    ch0Sub2Raiden: '«Ты опоздал на тысячу двести лет, брат. Даже с половиной талисманов ты — лишь вор, не сумевший защитить наш дом».',
+    ch0Sub3Kaito: '«Зато я не продавал этот дом за пару металлических рёбер, Райдэн!»',
+    ch0Sub4Kaito: '«Ты помнишь ту ночь в горах Лунмэнь?! Кто открыл ворота клану Куроганэ, Райдэн?!»',
+    ch0Sub5Raiden: '«Ту ночь пережил только тот, кто бросил гордость в грязь! А теперь — падай!»',
+    ch0Sub6Tengu: '«Ты всё ещё бежишь от дождя, Кайто… Вспомни, где именно ты впервые отпустил страх?»',
+    outfitModeTitle: 'СИЛУЭТ ЭКИПИРОВКИ (HERO 2.0)',
+    outfitLatexLabel: 'Тактический Латекс',
+    outfitLatexDesc: 'Кевлар-латекс, нагрудные пластины, ремень с кобурами и респиратор',
+    outfitHoodieLabel: 'Худи + Кожаная Куртка',
+    outfitHoodieDesc: 'Балахон с капюшоном, расстёгнутая куртка на молнии, карго и берцы',
   },
   en: {
     gameTitle: 'SHADOW NINJA: NIGHT CITY',
@@ -759,7 +829,41 @@ export const translations: Record<Language, Translations> = {
     themeMenu: 'Clan Nocturne (Menu)',
     themeExplore: 'Rooftop Traversal',
     themeCombat: 'Syndicate Clash',
+    themeAncient: 'Ancient Lungmen (755 AD)',
     sfxLabel: 'Sound Effects (SFX)',
+    modeSwitcherTitle: 'GAME MODE & ERA',
+    modeMissionCh0: 'Chapter 0: Edge of Future',
+    modeMissionCh0Desc: 'Story cold open at 170m, Bullet Time & Raiden boss duel',
+    modeFreeModern: 'Modern Night City',
+    modeFreeModernDesc: 'Free-roam 21st-century skyline parkour & Koban collecting',
+    modeFreeAncient: 'Ancient East (755 AD)',
+    modeFreeAncientDesc: 'Peaceful free roam in Lungmen: pagoda, river bridge & junks',
+    ch0Title: 'CHAPTER 0 · EDGE OF THE FUTURE',
+    ch0SkipTip: 'Space / LMB — Skip Cutscene',
+    ch0PromptGrapple: '[RMB / E] Hook Kaginawa onto Gargoyle!',
+    ch0PromptParry: '[LMB / V in rhythm] Deflect Barrage with Katanas!',
+    ch0ObjFall: 'Hook the Gargoyle Ledge with Kaginawa [RMB / E]',
+    ch0ObjParry: 'Parry Magnetic Darts in Bullet Time [LMB / V]',
+    ch0ObjDuel: 'Defeat Cyber-Shogun Raiden (detonate cryo tanks & loot crates)',
+    ch0ObjJammer: 'Destroy crimson Jammer Pylons to clear visor interference!',
+    ch0BossName: 'CYBER-SHOGUN RAIDEN',
+    ch0BossShield: 'SHIELD',
+    ch0FinaleTitle: '755 AD · LUNGMEN MOUNTAIN MONASTERY',
+    ch0FinaleSubtitle: 'ONE HOUR BEFORE THE FALL · The Chrono-Rift echoes back to the 8th century.',
+    ch0BtnAncient: 'Awaken in 755 AD',
+    ch0BtnModern: 'Explore Modern City',
+    ch0BtnReplay: 'Replay Chapter 0',
+    ch0Sub1Strand: '“...Lynx, respond! The whole sky over Midtown just collapsed! The towers cannot hold...”',
+    ch0Sub2Raiden: '“You are twelve hundred years too late, brother. Even with half the talismans, you are merely a thief who failed to protect our home.”',
+    ch0Sub3Kaito: '“At least I never sold that home for a pair of steel ribs, Raiden!”',
+    ch0Sub4Kaito: '“Do you remember that night in the Lungmen mountains?! Who opened the gate to Clan Kurogane, Raiden?!”',
+    ch0Sub5Raiden: '“Only those who cast pride into the mud survived that night! Now — fall!”',
+    ch0Sub6Tengu: '“Still running from the rain, Kaito… Remember where you first let go of fear?”',
+    outfitModeTitle: 'OUTFIT SILHOUETTE (HERO 2.0)',
+    outfitLatexLabel: 'Tactical Latex',
+    outfitLatexDesc: 'Contoured kevlar-latex, armor plates, thigh holsters & respirator mask',
+    outfitHoodieLabel: 'Street Hoodie & Jacket',
+    outfitHoodieDesc: 'Pointed assassin hood, open leather jacket with dynamic tails, cargo pants & boots',
   },
   zh: {
     gameTitle: '暗影忍者：夜之城',
@@ -1006,6 +1110,40 @@ export const translations: Record<Language, Translations> = {
     themeMenu: '暗影夜曲（菜单）',
     themeExplore: '屋顶疾走（探索）',
     themeCombat: '激战辛迪加（战斗）',
+    themeAncient: '公元755年·龙门古寺',
     sfxLabel: '游戏音效 (SFX)',
+    modeSwitcherTitle: '模式与时代切换',
+    modeMissionCh0: '第0章：未来之刃',
+    modeMissionCh0Desc: '170米高塔剧情开篇、子弹时间与雷电决战',
+    modeFreeModern: '现代夜之城（自由漫游）',
+    modeFreeModernDesc: '自由穿梭于21世纪摩天楼顶，收集小判金币',
+    modeFreeAncient: '古代东方（公元755年）',
+    modeFreeAncientDesc: '龙门山地自由漫步：四层宝塔、石拱桥与河道帆船',
+    ch0Title: '第0章 · 未来之刃',
+    ch0SkipTip: '空格 / 左键 — 跳过过场动画',
+    ch0PromptGrapple: '[右键 / E] 用钩爪勾住石像鬼边缘！',
+    ch0PromptParry: '[左键 / V] 在子弹时间挥刀弹反飞镖！',
+    ch0ObjFall: '利用钩爪勾住西侧石像鬼重返塔顶 [右键 / E]',
+    ch0ObjParry: '在子弹时间弹反磁力飞镖 [左键 / V]',
+    ch0ObjDuel: '击败赛博幕府将军雷电（可引爆低温气罐并搜刮补给箱）',
+    ch0ObjJammer: '摧毁红色干扰信标以清除目镜干扰！',
+    ch0BossName: '赛博将军·雷电',
+    ch0BossShield: '护盾',
+    ch0FinaleTitle: '公元755年 · 龙门山古寺',
+    ch0FinaleSubtitle: '陷落前一小时 · 时空裂隙将意识带回八世纪。',
+    ch0BtnAncient: '苏醒于公元755年',
+    ch0BtnModern: '自由漫步现代都市',
+    ch0BtnReplay: '重玩第0章',
+    ch0Sub1Strand: '“……山猫，请回答！中城上空的天幕塌陷了！高塔快撑不住了……”',
+    ch0Sub2Raiden: '“你迟到了一千两百年，师弟。就算拿回一半符咒，你也只是个没能守住家园的窃贼。”',
+    ch0Sub3Kaito: '“至少我没有为了几根冷冰冰的钢骨而出卖师门，雷电！”',
+    ch0Sub4Kaito: '“你还记得龙门山的那个夜晚吗？！到底是谁给黑铁众打开的山门？！”',
+    ch0Sub5Raiden: '“那一夜只有抛弃尊严的人活了下来！现在——坠落吧！”',
+    ch0Sub6Tengu: '“你还在逃避这场雨吗，凯特……回想一下，你最初是在哪里放下恐惧的？”',
+    outfitModeTitle: '服装廓形（Hero 2.0）',
+    outfitLatexLabel: '战术紧身乳胶',
+    outfitLatexDesc: '凯夫拉乳胶护甲、胸甲、腿部枪套与战术呼吸面罩',
+    outfitHoodieLabel: '街头连帽衫 + 皮夹克',
+    outfitHoodieDesc: '尖顶兜帽、敞开动态衣摆皮夹克、工装裤与系带战斗靴',
   },
 };

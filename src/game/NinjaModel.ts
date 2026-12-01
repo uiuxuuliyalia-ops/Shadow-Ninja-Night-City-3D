@@ -29,6 +29,7 @@ import {
 } from './BiomechanicsIK';
 
 export type SuitType = 'shadow' | 'ronin' | 'ghost' | 'oni' | 'neon';
+export type OutfitMode = 'latex' | 'street_hoodie';
 
 export interface NinjaBiomechanicsContext {
   worldPos?: THREE.Vector3;
@@ -48,10 +49,18 @@ export interface NinjaRig {
   spineThorax: THREE.Group;
   neck: THREE.Group;
   head: THREE.Group;
+  // Facial animation handles (Living Eyes & Articulated Brows)
+  browL: THREE.Group;
+  browR: THREE.Group;
+  eyeLensL: THREE.Mesh;
+  eyeLensR: THREE.Mesh;
   // Scarf bones for dynamic wind simulation
   scarfRoot: THREE.Group;
   scarfMid: THREE.Group;
   scarfTip: THREE.Group;
+  // Open Jacket tail flaps (street_hoodie mode)
+  jacketTailL: THREE.Group;
+  jacketTailR: THREE.Group;
   // Katana Scabbard & Hand Weapon
   scabbardGroup: THREE.Group;
   scabbardHilt: THREE.Group;
@@ -95,12 +104,21 @@ export interface NinjaRig {
   metallicMeshes: THREE.Mesh[];
   scarfMeshes: THREE.Mesh[];
   backDecalMesh: THREE.Mesh;
+  // Modular Outfit visibility & material handles
+  latexOnlyNodes: THREE.Object3D[];
+  hoodieOnlyNodes: THREE.Object3D[];
+  hoodieMat: THREE.MeshStandardMaterial;
+  jacketMat: THREE.MeshStandardMaterial;
+  cargoMat: THREE.MeshStandardMaterial;
+  gloveMat: THREE.MeshStandardMaterial;
+  bootMat: THREE.MeshStandardMaterial;
 }
 
 export class NinjaCharacter {
   public mesh: THREE.Group;
   public rig: NinjaRig;
   public currentSuit: SuitType = 'shadow';
+  public currentOutfit: OutfitMode = 'latex';
   private animTime = 0;
 
   // Procedural Leg Locomotion & Footsteps
@@ -196,6 +214,10 @@ export class NinjaCharacter {
   private scarfPitchSpring2 = new SecondOrderSpring(5.2, 0.40, 0.3, -0.15);
   private scarfPitchSpring3 = new SecondOrderSpring(5.8, 0.36, 0.2, -0.1);
   private scarfRollSpring = new SecondOrderSpring(4.8, 0.42, 0.4, 0);
+  private jacketTailSpringL = new SecondOrderSpring(5.4, 0.48, 0.4, 0.08);
+  private jacketTailSpringR = new SecondOrderSpring(5.4, 0.48, 0.4, 0.08);
+  private browFurrow = 0.08;
+  private eyeSquint = 1.0;
   private leftHandSpring = new SecondOrderSpringVec3(6.8, 0.78, 0.8, new THREE.Vector3(0.22, -0.18, 0.06));
   private rightHandSpring = new SecondOrderSpringVec3(6.8, 0.78, 0.8, new THREE.Vector3(-0.22, -0.18, 0.06));
 
@@ -228,8 +250,14 @@ export class NinjaCharacter {
   private _lookAngles = { yaw: 0, pitch: 0 };
   private idleShiftPhase = 0;
 
-  // Textures cache for suits
+  // Textures cache for suits & procedural PBR surface micro-detail
   private suitTextures: Record<SuitType, THREE.CanvasTexture>;
+  private kevlarBumpMap: THREE.CanvasTexture;
+  private kevlarRoughMap: THREE.CanvasTexture;
+  private textileBumpMap: THREE.CanvasTexture;
+  private textileRoughMap: THREE.CanvasTexture;
+  private leatherBumpMap: THREE.CanvasTexture;
+  private leatherRoughMap: THREE.CanvasTexture;
 
   constructor() {
     this.suitTextures = {
@@ -239,10 +267,98 @@ export class NinjaCharacter {
       oni: this.createSuitTexture('oni'),
       neon: this.createSuitTexture('neon'),
     };
+    const kevlar = this.createSurfaceDataMaps('kevlar');
+    this.kevlarBumpMap = kevlar.bumpMap;
+    this.kevlarRoughMap = kevlar.roughnessMap;
+    const textile = this.createSurfaceDataMaps('textile');
+    this.textileBumpMap = textile.bumpMap;
+    this.textileRoughMap = textile.roughnessMap;
+    const leather = this.createSurfaceDataMaps('leather');
+    this.leatherBumpMap = leather.bumpMap;
+    this.leatherRoughMap = leather.roughnessMap;
+
     this.mesh = new THREE.Group();
     this.rig = this.buildAnatomicalCharacterMesh();
     this.mesh.add(this.rig.group);
     this.setSuit('shadow');
+    this.setOutfit('latex');
+  }
+
+  private createSurfaceDataMaps(kind: 'kevlar' | 'textile' | 'leather'): {
+    bumpMap: THREE.CanvasTexture;
+    roughnessMap: THREE.CanvasTexture;
+  } {
+    const size = 256;
+    const bCan = document.createElement('canvas');
+    bCan.width = size;
+    bCan.height = size;
+    const bCtx = bCan.getContext('2d')!;
+
+    const rCan = document.createElement('canvas');
+    rCan.width = size;
+    rCan.height = size;
+    const rCtx = rCan.getContext('2d')!;
+
+    if (kind === 'kevlar') {
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+      rCtx.fillStyle = '#686868';
+      rCtx.fillRect(0, 0, size, size);
+      const step = 16;
+      for (let y = 0; y < size; y += step) {
+        const off = ((y / step) % 2) * (step * 0.5);
+        for (let x = -step; x < size + step; x += step) {
+          bCtx.fillStyle = '#c8c8c8';
+          bCtx.fillRect(x + off + 2, y + 2, step - 4, step - 4);
+          bCtx.fillStyle = '#484848';
+          bCtx.fillRect(x + off + 4, y + 4, step - 8, 2);
+          rCtx.fillStyle = (x + y) % 32 === 0 ? '#404040' : '#5e5e5e';
+          rCtx.fillRect(x + off + 2, y + 2, step - 4, step - 4);
+        }
+      }
+    } else if (kind === 'textile') {
+      bCtx.fillStyle = '#828282';
+      bCtx.fillRect(0, 0, size, size);
+      rCtx.fillStyle = '#dcdcdc';
+      rCtx.fillRect(0, 0, size, size);
+      for (let y = 0; y < size; y += 4) {
+        for (let x = 0; x < size; x += 4) {
+          const weave = ((x + y) % 8 === 0);
+          bCtx.fillStyle = weave ? '#a6a6a6' : '#6e6e6e';
+          bCtx.fillRect(x, y, 3, 3);
+          rCtx.fillStyle = weave ? '#e6e6e6' : '#c8c8c8';
+          rCtx.fillRect(x, y, 3, 3);
+        }
+      }
+    } else {
+      bCtx.fillStyle = '#888888';
+      bCtx.fillRect(0, 0, size, size);
+      rCtx.fillStyle = '#707070';
+      rCtx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 1800; i++) {
+        const x = ((i * 73) % size);
+        const y = ((i * 139) % size);
+        const shade = (i % 3 === 0) ? '#9e9e9e' : '#747474';
+        bCtx.fillStyle = shade;
+        bCtx.fillRect(x, y, 3, 2);
+        rCtx.fillStyle = (i % 4 === 0) ? '#505050' : '#7c7c7c';
+        rCtx.fillRect(x, y, 4, 3);
+      }
+    }
+
+    const bumpMap = new THREE.CanvasTexture(bCan);
+    bumpMap.colorSpace = THREE.NoColorSpace;
+    bumpMap.wrapS = THREE.RepeatWrapping;
+    bumpMap.wrapT = THREE.RepeatWrapping;
+    bumpMap.repeat.set(4, 4);
+
+    const roughnessMap = new THREE.CanvasTexture(rCan);
+    roughnessMap.colorSpace = THREE.NoColorSpace;
+    roughnessMap.wrapS = THREE.RepeatWrapping;
+    roughnessMap.wrapT = THREE.RepeatWrapping;
+    roughnessMap.repeat.set(4, 4);
+
+    return { bumpMap, roughnessMap };
   }
 
   private createSuitTexture(suit: SuitType): THREE.CanvasTexture {
@@ -391,9 +507,27 @@ export class NinjaCharacter {
     return tex;
   }
 
+  public setOutfit(outfit: OutfitMode) {
+    this.currentOutfit = outfit;
+    const isLatex = outfit === 'latex';
+
+    this.rig.latexOnlyNodes.forEach((n) => {
+      n.visible = isLatex;
+    });
+    this.rig.hoodieOnlyNodes.forEach((n) => {
+      n.visible = !isLatex;
+    });
+
+    // Offset dynamic scarf collar slightly outward so it drapes cleanly outside raised jacket collar
+    this.rig.scarfRoot.position.set(0, isLatex ? 0.04 : 0.02, isLatex ? -0.12 : -0.165);
+    this.rig.backDecalMesh.visible = isLatex;
+    this.setSuit(this.currentSuit);
+  }
+
   public setSuit(suit: SuitType) {
     this.currentSuit = suit;
     const tex = this.suitTextures[suit];
+    const isLatex = this.currentOutfit === 'latex';
 
     let primaryCol = 0x0f172a;
     let secondaryCol = 0x1e293b;
@@ -401,8 +535,12 @@ export class NinjaCharacter {
     let visorCol = 0xef4444;
     let scarfCol = 0xdc2626;
     let crestColStr = '#dc2626';
-    let roughness = 0.4;
-    let metalness = 0.2;
+    let roughness = isLatex ? 0.34 : 0.42;
+    let metalness = isLatex ? 0.24 : 0.16;
+
+    let hoodieCol = 0x1e2430;
+    let jacketCol = 0x0b0e14;
+    let cargoCol = 0x18202c;
 
     if (suit === 'ronin') {
       primaryCol = 0x334155;
@@ -411,8 +549,11 @@ export class NinjaCharacter {
       visorCol = 0x06b6d4;
       scarfCol = 0x0284c7;
       crestColStr = '#eab308';
-      roughness = 0.25;
-      metalness = 0.75;
+      roughness = 0.28;
+      metalness = 0.72;
+      hoodieCol = 0x334155;
+      jacketCol = 0x111827;
+      cargoCol = 0x262e3d;
     } else if (suit === 'ghost') {
       primaryCol = 0xf8fafc;
       secondaryCol = 0x64748b;
@@ -420,8 +561,11 @@ export class NinjaCharacter {
       visorCol = 0x38bdf8;
       scarfCol = 0x0284c7;
       crestColStr = '#38bdf8';
-      roughness = 0.2;
-      metalness = 0.3;
+      roughness = 0.24;
+      metalness = 0.28;
+      hoodieCol = 0xdce5f0;
+      jacketCol = 0x334155;
+      cargoCol = 0x475569;
     } else if (suit === 'oni') {
       primaryCol = 0x7f1d1d;
       secondaryCol = 0x18181b;
@@ -429,8 +573,11 @@ export class NinjaCharacter {
       visorCol = 0xf97316;
       scarfCol = 0xb91c1c;
       crestColStr = '#f59e0b';
-      roughness = 0.3;
+      roughness = 0.30;
       metalness = 0.45;
+      hoodieCol = 0x5c1919;
+      jacketCol = 0x141216;
+      cargoCol = 0x1f1a1c;
     } else if (suit === 'neon') {
       primaryCol = 0x1e1b4b;
       secondaryCol = 0x312e81;
@@ -440,11 +587,17 @@ export class NinjaCharacter {
       crestColStr = '#10b981';
       roughness = 0.35;
       metalness = 0.5;
+      hoodieCol = 0x241d4b;
+      jacketCol = 0x0c1020;
+      cargoCol = 0x171a2e;
     }
 
     this.rig.primaryMeshes.forEach((m) => {
       const mat = m.material as THREE.MeshStandardMaterial;
       mat.map = tex;
+      mat.bumpMap = this.kevlarBumpMap;
+      mat.bumpScale = isLatex ? 0.014 : 0.008;
+      mat.roughnessMap = this.kevlarRoughMap;
       mat.color.setHex(primaryCol);
       mat.roughness = roughness;
       mat.metalness = metalness;
@@ -453,6 +606,8 @@ export class NinjaCharacter {
 
     this.rig.secondaryMeshes.forEach((m) => {
       const mat = m.material as THREE.MeshStandardMaterial;
+      mat.bumpMap = this.kevlarBumpMap;
+      mat.bumpScale = 0.01;
       mat.color.setHex(secondaryCol);
       mat.roughness = roughness;
       mat.metalness = metalness;
@@ -468,13 +623,22 @@ export class NinjaCharacter {
     this.rig.scarfMeshes.forEach((m) => {
       const mat = m.material as THREE.MeshStandardMaterial;
       mat.color.setHex(scarfCol);
+      mat.bumpMap = this.textileBumpMap;
+      mat.bumpScale = 0.01;
       mat.needsUpdate = true;
     });
+
+    this.rig.hoodieMat.color.setHex(hoodieCol);
+    this.rig.hoodieMat.needsUpdate = true;
+    this.rig.jacketMat.color.setHex(jacketCol);
+    this.rig.jacketMat.needsUpdate = true;
+    this.rig.cargoMat.color.setHex(cargoCol);
+    this.rig.cargoMat.needsUpdate = true;
 
     const visorMat = this.rig.visorMesh.material as THREE.MeshStandardMaterial;
     visorMat.color.setHex(visorCol);
     visorMat.emissive.setHex(visorCol);
-    visorMat.emissiveIntensity = 1.6;
+    visorMat.emissiveIntensity = 1.75;
     visorMat.needsUpdate = true;
 
     (this.rig.backDecalMesh.material as THREE.MeshBasicMaterial).map =
@@ -485,31 +649,37 @@ export class NinjaCharacter {
   /**
    * Anatomical bone construction:
    * Rigged with natural athletic human proportions, broad deltoids,
-   * anatomical elbow hinge, patella kneecaps, and authentic shinobi equipment.
+   * anatomical elbow hinge, patella kneecaps, sculpted facial anatomy,
+   * and modular Tactical Latex vs. Street Hoodie + Open Leather Jacket layers.
    * STRICT NOTE: isRight ? -1 : 1 ensures +X is Left and -X is Right,
    * matching Three.js standard mirror coordinates perfectly with ZERO crossing.
    */
   private buildAnatomicalCharacterMesh(): NinjaRig {
     const primaryMat = new THREE.MeshStandardMaterial({
       color: 0x0f172a,
-      roughness: 0.4,
-      metalness: 0.2,
+      roughness: 0.34,
+      metalness: 0.24,
       map: this.suitTextures.shadow,
+      bumpMap: this.kevlarBumpMap,
+      bumpScale: 0.014,
+      roughnessMap: this.kevlarRoughMap,
     });
     const secondaryMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
-      roughness: 0.45,
-      metalness: 0.25,
+      roughness: 0.42,
+      metalness: 0.26,
+      bumpMap: this.kevlarBumpMap,
+      bumpScale: 0.01,
     });
     const accentMat = new THREE.MeshStandardMaterial({
       color: 0xdc2626,
-      roughness: 0.3,
+      roughness: 0.32,
       metalness: 0.35,
     });
     const metalMat = new THREE.MeshStandardMaterial({
       color: 0x94a3b8,
       metalness: 0.9,
-      roughness: 0.15,
+      roughness: 0.16,
     });
     const goldMat = new THREE.MeshStandardMaterial({
       color: 0xd97706,
@@ -519,15 +689,68 @@ export class NinjaCharacter {
     const visorMat = new THREE.MeshStandardMaterial({
       color: 0xef4444,
       emissive: 0xef4444,
-      emissiveIntensity: 1.6,
-      roughness: 0.1,
-      metalness: 0.9,
+      emissiveIntensity: 1.75,
+      roughness: 0.08,
+      metalness: 0.85,
     });
     const scarfMat = new THREE.MeshStandardMaterial({
       color: 0xdc2626,
-      roughness: 0.6,
-      metalness: 0.1,
+      roughness: 0.72,
+      metalness: 0.06,
+      bumpMap: this.textileBumpMap,
+      bumpScale: 0.01,
       side: THREE.DoubleSide,
+    });
+
+    // Hero 2.0 Contrasting PBR Apparel Materials
+    const hoodieMat = new THREE.MeshStandardMaterial({
+      color: 0x1e2430,
+      roughness: 0.9,
+      metalness: 0.04,
+      bumpMap: this.textileBumpMap,
+      bumpScale: 0.018,
+      roughnessMap: this.textileRoughMap,
+    });
+    const jacketMat = new THREE.MeshStandardMaterial({
+      color: 0x0b0e14,
+      roughness: 0.36,
+      metalness: 0.18,
+      bumpMap: this.leatherBumpMap,
+      bumpScale: 0.014,
+      roughnessMap: this.leatherRoughMap,
+      side: THREE.DoubleSide,
+    });
+    const cargoMat = new THREE.MeshStandardMaterial({
+      color: 0x18202c,
+      roughness: 0.88,
+      metalness: 0.05,
+      bumpMap: this.textileBumpMap,
+      bumpScale: 0.016,
+      roughnessMap: this.textileRoughMap,
+    });
+    const gloveMat = new THREE.MeshStandardMaterial({
+      color: 0x111318,
+      roughness: 0.45,
+      metalness: 0.22,
+      bumpMap: this.leatherBumpMap,
+      bumpScale: 0.012,
+    });
+    const bootMat = new THREE.MeshStandardMaterial({
+      color: 0x14161b,
+      roughness: 0.54,
+      metalness: 0.15,
+      bumpMap: this.leatherBumpMap,
+      bumpScale: 0.014,
+    });
+    const socketMat = new THREE.MeshStandardMaterial({
+      color: 0x05070b,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+    const pupilMat = new THREE.MeshStandardMaterial({
+      color: 0x020408,
+      roughness: 0.08,
+      metalness: 0.9,
     });
 
     const primaryMeshes: THREE.Mesh[] = [];
@@ -535,6 +758,8 @@ export class NinjaCharacter {
     const accentMeshes: THREE.Mesh[] = [];
     const metallicMeshes: THREE.Mesh[] = [];
     const scarfMeshes: THREE.Mesh[] = [];
+    const latexOnlyNodes: THREE.Object3D[] = [];
+    const hoodieOnlyNodes: THREE.Object3D[] = [];
 
     const group = new THREE.Group();
 
@@ -551,22 +776,103 @@ export class NinjaCharacter {
     pelvisMesh.castShadow = true;
     hips.add(pelvisMesh);
     secondaryMeshes.push(pelvisMesh);
+    latexOnlyNodes.push(pelvisMesh);
 
-    // Shinobi sash & belt buckle
+    // Street Cargo Waistband + Dual Hinged Spring-Driven Open Jacket Tails (street_hoodie mode)
+    const cargoPelvisMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.20, 0.19, 0.24, 10),
+      cargoMat
+    );
+    cargoPelvisMesh.castShadow = true;
+    hips.add(cargoPelvisMesh);
+    hoodieOnlyNodes.push(cargoPelvisMesh);
+
+    const cargoBelt = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.206, 0.206, 0.055, 12),
+      bootMat
+    );
+    cargoBelt.position.y = 0.08;
+    hips.add(cargoBelt);
+    hoodieOnlyNodes.push(cargoBelt);
+
+    const cargoBeltBuckle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.085, 0.062, 0.045),
+      metalMat
+    );
+    cargoBeltBuckle.position.set(0, 0.08, 0.195);
+    hips.add(cargoBeltBuckle);
+    metallicMeshes.push(cargoBeltBuckle);
+    hoodieOnlyNodes.push(cargoBeltBuckle);
+
+    const jacketTailL = new THREE.Group();
+    jacketTailL.position.set(0.115, 0.09, -0.15);
+    hips.add(jacketTailL);
+    hoodieOnlyNodes.push(jacketTailL);
+
+    const tailMeshL = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.26, 0.025), jacketMat);
+    tailMeshL.position.set(0, -0.13, 0);
+    tailMeshL.rotation.y = -0.18;
+    tailMeshL.castShadow = true;
+    jacketTailL.add(tailMeshL);
+
+    const tailTrimL = new THREE.Mesh(new THREE.BoxGeometry(0.205, 0.025, 0.03), accentMat);
+    tailTrimL.position.set(0, -0.25, 0);
+    tailTrimL.rotation.y = -0.18;
+    jacketTailL.add(tailTrimL);
+    accentMeshes.push(tailTrimL);
+
+    const jacketTailR = new THREE.Group();
+    jacketTailR.position.set(-0.115, 0.09, -0.15);
+    hips.add(jacketTailR);
+    hoodieOnlyNodes.push(jacketTailR);
+
+    const tailMeshR = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.26, 0.025), jacketMat);
+    tailMeshR.position.set(0, -0.13, 0);
+    tailMeshR.rotation.y = 0.18;
+    tailMeshR.castShadow = true;
+    jacketTailR.add(tailMeshR);
+
+    const tailTrimR = new THREE.Mesh(new THREE.BoxGeometry(0.205, 0.025, 0.03), accentMat);
+    tailTrimR.position.set(0, -0.25, 0);
+    tailTrimR.rotation.y = 0.18;
+    jacketTailR.add(tailTrimR);
+    accentMeshes.push(tailTrimR);
+
+    // Tactical Latex Utility Belt + Buckle + Side Ammo/Smoke Canisters (latex mode)
+    const beltStrap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.188, 0.188, 0.055, 12),
+      gloveMat
+    );
+    beltStrap.position.y = 0.06;
+    hips.add(beltStrap);
+    latexOnlyNodes.push(beltStrap);
+
     const beltBuckle = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.08, 0.04),
+      new THREE.BoxGeometry(0.088, 0.075, 0.045),
       goldMat
     );
-    beltBuckle.position.set(0, 0, 0.17);
+    beltBuckle.position.set(0, 0.06, 0.18);
     hips.add(beltBuckle);
     metallicMeshes.push(beltBuckle);
+    latexOnlyNodes.push(beltBuckle);
+
+    for (const sideSign of [-1, 1]) {
+      const canister = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.024, 0.024, 0.095, 8),
+        metalMat
+      );
+      canister.position.set(sideSign * 0.185, 0.04, 0.055);
+      hips.add(canister);
+      metallicMeshes.push(canister);
+      latexOnlyNodes.push(canister);
+    }
 
     // Hip shuriken pouch on waist
     const pouch = new THREE.Mesh(
-      new THREE.BoxGeometry(0.07, 0.1, 0.05),
+      new THREE.BoxGeometry(0.075, 0.105, 0.055),
       accentMat
     );
-    pouch.position.set(0.19, 0, 0); // on left hip
+    pouch.position.set(0.195, 0.02, -0.02);
     hips.add(pouch);
     accentMeshes.push(pouch);
 
@@ -584,6 +890,77 @@ export class NinjaCharacter {
     abdomenMesh.castShadow = true;
     spineLumbar.add(abdomenMesh);
     primaryMeshes.push(abdomenMesh);
+    latexOnlyNodes.push(abdomenMesh);
+
+    // Abdominal six-pack kevlar segments (latex mode)
+    for (let row = 0; row < 2; row++) {
+      for (const s of [-1, 1]) {
+        const abSeg = new THREE.Mesh(
+          new THREE.BoxGeometry(0.062, 0.065, 0.032),
+          secondaryMat
+        );
+        abSeg.position.set(s * 0.042, 0.075 + row * 0.08, 0.165);
+        abSeg.rotation.y = s * 0.16;
+        spineLumbar.add(abSeg);
+        secondaryMeshes.push(abSeg);
+        latexOnlyNodes.push(abSeg);
+      }
+    }
+
+    // Street Hoodie Lower Abdomen + Kangaroo Pocket (street_hoodie mode)
+    const hoodieAbdomen = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.23, 0.215, 0.24, 12),
+      hoodieMat
+    );
+    hoodieAbdomen.position.y = 0.11;
+    hoodieAbdomen.castShadow = true;
+    spineLumbar.add(hoodieAbdomen);
+    hoodieOnlyNodes.push(hoodieAbdomen);
+
+    const kangarooPocket = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.13, 0.045),
+      hoodieMat
+    );
+    kangarooPocket.position.set(0, 0.09, 0.20);
+    spineLumbar.add(kangarooPocket);
+    hoodieOnlyNodes.push(kangarooPocket);
+
+    const hoodieHem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.218, 0.224, 0.045, 12),
+      hoodieMat
+    );
+    hoodieHem.position.y = 0.01;
+    spineLumbar.add(hoodieHem);
+    hoodieOnlyNodes.push(hoodieHem);
+
+    // Open Leather Jacket Lower Flaps on Lumbar
+    for (const s of [-1, 1]) {
+      const lowerFlap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.145, 0.23, 0.035),
+        jacketMat
+      );
+      lowerFlap.position.set(s * 0.145, 0.11, 0.135);
+      lowerFlap.rotation.y = s * 0.35;
+      spineLumbar.add(lowerFlap);
+      hoodieOnlyNodes.push(lowerFlap);
+
+      const zipStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.016, 0.22, 0.04),
+        metalMat
+      );
+      zipStrip.position.set(s * 0.095, 0.11, 0.19);
+      spineLumbar.add(zipStrip);
+      metallicMeshes.push(zipStrip);
+      hoodieOnlyNodes.push(zipStrip);
+    }
+
+    const jacketBackLower = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.23, 0.06),
+      jacketMat
+    );
+    jacketBackLower.position.set(0, 0.11, -0.185);
+    spineLumbar.add(jacketBackLower);
+    hoodieOnlyNodes.push(jacketBackLower);
 
     // SPINE: THORAX SEGMENT (Chest & Broad Shoulders)
     const spineThorax = new THREE.Group();
@@ -599,19 +976,118 @@ export class NinjaCharacter {
     chestMesh.castShadow = true;
     spineThorax.add(chestMesh);
     primaryMeshes.push(chestMesh);
+    latexOnlyNodes.push(chestMesh);
 
-    // Armored pectoral ninja plates
-    const leftPlate = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.04), secondaryMat);
-    leftPlate.position.set(0.065, 0.17, 0.14);
+    // Armored pectoral ninja plates (latex mode)
+    const leftPlate = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.125, 0.042), secondaryMat);
+    leftPlate.position.set(0.068, 0.17, 0.145);
     leftPlate.rotation.y = 0.15;
     spineThorax.add(leftPlate);
     secondaryMeshes.push(leftPlate);
+    latexOnlyNodes.push(leftPlate);
 
-    const rightPlate = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.04), secondaryMat);
-    rightPlate.position.set(-0.065, 0.17, 0.14);
+    const rightPlate = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.125, 0.042), secondaryMat);
+    rightPlate.position.set(-0.068, 0.17, 0.145);
     rightPlate.rotation.y = -0.15;
     spineThorax.add(rightPlate);
     secondaryMeshes.push(rightPlate);
+    latexOnlyNodes.push(rightPlate);
+
+    // Street Hoodie Upper Chest + Compression Tee Collar + Hanging Drawstrings + Open Leather Jacket
+    const hoodieChest = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.285, 0.235, 0.31, 12),
+      hoodieMat
+    );
+    hoodieChest.position.y = 0.15;
+    hoodieChest.castShadow = true;
+    spineThorax.add(hoodieChest);
+    hoodieOnlyNodes.push(hoodieChest);
+
+    const innerTeeCollar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.125, 0.07, 10),
+      gloveMat
+    );
+    innerTeeCollar.position.set(0, 0.295, 0.03);
+    spineThorax.add(innerTeeCollar);
+    hoodieOnlyNodes.push(innerTeeCollar);
+
+    for (const s of [-1, 1]) {
+      // Hanging hoodie collar drawstring + metallic aglet tip
+      const stringCord = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.008, 0.008, 0.15, 6),
+        accentMat
+      );
+      stringCord.position.set(s * 0.048, 0.21, 0.245);
+      stringCord.rotation.z = s * 0.08;
+      spineThorax.add(stringCord);
+      accentMeshes.push(stringCord);
+      hoodieOnlyNodes.push(stringCord);
+
+      const aglet = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.010, 0.010, 0.025, 6),
+        metalMat
+      );
+      aglet.position.set(s * 0.054, 0.135, 0.248);
+      spineThorax.add(aglet);
+      metallicMeshes.push(aglet);
+      hoodieOnlyNodes.push(aglet);
+
+      // Open Leather Jacket Chest Side + Folded Lapel + Zipper Track + Stand-up Collar
+      const jacketSide = new THREE.Mesh(
+        new THREE.BoxGeometry(0.15, 0.30, 0.26),
+        jacketMat
+      );
+      jacketSide.position.set(s * 0.175, 0.15, 0.01);
+      jacketSide.rotation.y = s * 0.16;
+      jacketSide.castShadow = true;
+      spineThorax.add(jacketSide);
+      hoodieOnlyNodes.push(jacketSide);
+
+      const jacketLapel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.075, 0.16, 0.028),
+        jacketMat
+      );
+      jacketLapel.position.set(s * 0.135, 0.23, 0.195);
+      jacketLapel.rotation.set(-0.18, s * 0.35, -s * 0.28);
+      spineThorax.add(jacketLapel);
+      hoodieOnlyNodes.push(jacketLapel);
+
+      const chestZip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.016, 0.28, 0.025),
+        metalMat
+      );
+      chestZip.position.set(s * 0.098, 0.15, 0.22);
+      spineThorax.add(chestZip);
+      metallicMeshes.push(chestZip);
+      hoodieOnlyNodes.push(chestZip);
+
+      const jacketCollarSide = new THREE.Mesh(
+        new THREE.BoxGeometry(0.032, 0.095, 0.18),
+        jacketMat
+      );
+      jacketCollarSide.position.set(s * 0.125, 0.32, -0.02);
+      jacketCollarSide.rotation.z = -s * 0.14;
+      spineThorax.add(jacketCollarSide);
+      hoodieOnlyNodes.push(jacketCollarSide);
+    }
+
+    const jacketBackUpper = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.31, 0.075),
+      jacketMat
+    );
+    jacketBackUpper.position.set(0, 0.15, -0.195);
+    jacketBackUpper.castShadow = true;
+    spineThorax.add(jacketBackUpper);
+    hoodieOnlyNodes.push(jacketBackUpper);
+
+    const jacketCollarBack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.095, 0.035),
+      jacketMat
+    );
+    jacketCollarBack.position.set(0, 0.32, -0.135);
+    jacketCollarBack.rotation.x = -0.16;
+    spineThorax.add(jacketCollarBack);
+    hoodieOnlyNodes.push(jacketCollarBack);
 
     // BACK CLAN CREST DECAL
     const backDecalGeom = new THREE.PlaneGeometry(0.24, 0.24);
@@ -735,37 +1211,124 @@ export class NinjaCharacter {
     scarfTip.add(scarfNode3);
     scarfMeshes.push(scarfNode3);
 
-    // HEAD
+    // HEAD (Hero 2.0: Sculpted Brow, Cheekbones, Nose Bridge, Jawline, Living Almond Eyes & Articulated Brows + Half-Mask)
     const head = new THREE.Group();
     head.position.y = 0.14;
     neck.add(head);
 
     const headMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.165, 16, 14),
+      new THREE.SphereGeometry(0.162, 18, 16),
       primaryMat
     );
-    headMesh.scale.set(0.9, 1.12, 1.05);
-    headMesh.position.y = 0.08;
+    headMesh.scale.set(0.90, 1.12, 1.04);
+    headMesh.position.y = 0.082;
     headMesh.castShadow = true;
     head.add(headMesh);
     primaryMeshes.push(headMesh);
 
-    // Lower shinobi half-face mask & sculpted jawline
+    // Sculpted Facial Planes: Brow Ridge, Cheekbones, Nose Bridge & Chin
+    const browRidge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.19, 0.028, 0.055),
+      secondaryMat
+    );
+    browRidge.position.set(0, 0.132, 0.138);
+    browRidge.rotation.x = 0.18;
+    head.add(browRidge);
+    secondaryMeshes.push(browRidge);
+
+    const noseBridge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.032, 0.068, 0.042),
+      primaryMat
+    );
+    noseBridge.position.set(0, 0.082, 0.162);
+    noseBridge.rotation.x = -0.22;
+    head.add(noseBridge);
+    primaryMeshes.push(noseBridge);
+
+    const noseTip = new THREE.Mesh(
+      new THREE.SphereGeometry(0.018, 8, 8),
+      primaryMat
+    );
+    noseTip.position.set(0, 0.056, 0.175);
+    head.add(noseTip);
+    primaryMeshes.push(noseTip);
+
+    for (const s of [-1, 1]) {
+      const cheekbone = new THREE.Mesh(
+        new THREE.BoxGeometry(0.055, 0.035, 0.045),
+        secondaryMat
+      );
+      cheekbone.position.set(s * 0.072, 0.068, 0.132);
+      cheekbone.rotation.set(0.1, -s * 0.42, 0);
+      head.add(cheekbone);
+      secondaryMeshes.push(cheekbone);
+
+      const jawline = new THREE.Mesh(
+        new THREE.BoxGeometry(0.065, 0.045, 0.095),
+        secondaryMat
+      );
+      jawline.position.set(s * 0.064, 0.008, 0.078);
+      jawline.rotation.set(0.28, -s * 0.35, -s * 0.18);
+      head.add(jawline);
+      secondaryMeshes.push(jawline);
+    }
+
+    // Lower Vented Shinobi Tactical Half-Mask / Respirator + Chin Guard
     const faceMask = new THREE.Mesh(
-      new THREE.ConeGeometry(0.12, 0.15, 8),
+      new THREE.ConeGeometry(0.118, 0.145, 8),
       secondaryMat
     );
     faceMask.rotation.x = Math.PI;
-    faceMask.position.set(0, 0.01, 0.04);
+    faceMask.position.set(0, 0.008, 0.048);
     head.add(faceMask);
     secondaryMeshes.push(faceMask);
 
-    // Forehead hitai-ate metal protector plate
+    const respiratorCenter = new THREE.Mesh(
+      new THREE.BoxGeometry(0.068, 0.072, 0.042),
+      gloveMat
+    );
+    respiratorCenter.position.set(0, 0.022, 0.152);
+    respiratorCenter.rotation.x = 0.25;
+    head.add(respiratorCenter);
+
+    for (let g = -1; g <= 1; g++) {
+      const ventSlit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.008, 0.048, 0.014),
+        metalMat
+      );
+      ventSlit.position.set(g * 0.018, 0.022, 0.172);
+      ventSlit.rotation.x = 0.25;
+      head.add(ventSlit);
+      metallicMeshes.push(ventSlit);
+    }
+
+    for (const s of [-1, 1]) {
+      const sideFilter = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.022, 0.020, 0.028, 8),
+        metalMat
+      );
+      sideFilter.rotation.set(0, 0, Math.PI / 2);
+      sideFilter.rotation.y = s * 0.45;
+      sideFilter.position.set(s * 0.068, 0.015, 0.132);
+      head.add(sideFilter);
+      metallicMeshes.push(sideFilter);
+    }
+
+    // Forehead hitai-ate metal protector plate & headband wrap
+    const headband = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.156, 0.156, 0.046, 16),
+      accentMat
+    );
+    headband.scale.set(0.92, 1, 1.06);
+    headband.position.set(0, 0.16, 0.004);
+    head.add(headband);
+    accentMeshes.push(headband);
+
     const foreheadPlate = new THREE.Mesh(
-      new THREE.BoxGeometry(0.16, 0.048, 0.02),
+      new THREE.BoxGeometry(0.155, 0.046, 0.022),
       metalMat
     );
-    foreheadPlate.position.set(0, 0.16, 0.15);
+    foreheadPlate.position.set(0, 0.16, 0.152);
     head.add(foreheadPlate);
     metallicMeshes.push(foreheadPlate);
 
@@ -774,15 +1337,101 @@ export class NinjaCharacter {
       goldMat
     );
     crestPebble.rotation.x = Math.PI / 2;
-    crestPebble.position.set(0, 0.16, 0.16);
+    crestPebble.position.set(0, 0.16, 0.162);
     head.add(crestPebble);
     metallicMeshes.push(crestPebble);
 
-    // GLOWING TACTICAL CYBER-OPTICS VISOR
-    const visorGeom = new THREE.BoxGeometry(0.2, 0.038, 0.035);
+    // LIVING SCULPTED ALMOND EYES + DARK EYE SOCKETS + PUPIL CATCHLIGHTS + ARTICULATED BROWS
+    const makeEyeSide = (isRight: boolean) => {
+      const sign = isRight ? -1 : 1;
+      const socket = new THREE.Mesh(
+        new THREE.BoxGeometry(0.072, 0.036, 0.024),
+        socketMat
+      );
+      socket.position.set(sign * 0.056, 0.106, 0.148);
+      socket.rotation.set(0.06, sign * 0.24, -sign * 0.14);
+      head.add(socket);
+
+      const lens = new THREE.Mesh(
+        new THREE.BoxGeometry(0.054, 0.022, 0.018),
+        visorMat
+      );
+      lens.position.set(sign * 0.057, 0.106, 0.156);
+      lens.rotation.set(0.06, sign * 0.24, -sign * 0.16);
+      head.add(lens);
+
+      const pupil = new THREE.Mesh(
+        new THREE.SphereGeometry(0.0075, 6, 6),
+        pupilMat
+      );
+      pupil.position.set(0, 0, 0.008);
+      lens.add(pupil);
+
+      const browGroup = new THREE.Group();
+      browGroup.position.set(sign * 0.056, 0.125, 0.156);
+      browGroup.rotation.y = sign * 0.22;
+      head.add(browGroup);
+
+      const browBar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.068, 0.014, 0.020),
+        gloveMat
+      );
+      browGroup.add(browBar);
+
+      return { lens, browGroup };
+    };
+    const leftEye = makeEyeSide(false);
+    const rightEye = makeEyeSide(true);
+
+    // Keep subtle bridge handle as visorMesh so suit material updates affect both eyes + bridge seamlessly
+    const visorGeom = new THREE.BoxGeometry(0.04, 0.008, 0.012);
     const visorMesh = new THREE.Mesh(visorGeom, visorMat);
-    visorMesh.position.set(0, 0.11, 0.155);
+    visorMesh.position.set(0, 0.105, 0.16);
+    visorMesh.visible = false;
     head.add(visorMesh);
+
+    // RAISED POINTED ASSASSIN / PROTOTYPE HOOD SHELL (street_hoodie mode)
+    const hoodGroup = new THREE.Group();
+    head.add(hoodGroup);
+    hoodieOnlyNodes.push(hoodGroup);
+
+    const hoodCrown = new THREE.Mesh(
+      new THREE.SphereGeometry(0.186, 16, 14, 0, Math.PI * 2, 0, Math.PI * 0.72),
+      hoodieMat
+    );
+    hoodCrown.scale.set(0.98, 1.15, 1.16);
+    hoodCrown.position.set(0, 0.088, -0.025);
+    hoodCrown.rotation.x = -0.18;
+    hoodCrown.castShadow = true;
+    hoodGroup.add(hoodCrown);
+
+    // Iconic Assassin's Creed pointed hood peak over forehead
+    const hoodBeak = new THREE.Mesh(
+      new THREE.ConeGeometry(0.075, 0.12, 4),
+      hoodieMat
+    );
+    hoodBeak.rotation.x = Math.PI * 0.56;
+    hoodBeak.rotation.y = Math.PI * 0.25;
+    hoodBeak.position.set(0, 0.205, 0.115);
+    hoodGroup.add(hoodBeak);
+
+    for (const s of [-1, 1]) {
+      const hoodCheekFlap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.042, 0.22, 0.16),
+        hoodieMat
+      );
+      hoodCheekFlap.position.set(s * 0.152, 0.04, 0.02);
+      hoodCheekFlap.rotation.z = s * 0.12;
+      hoodGroup.add(hoodCheekFlap);
+    }
+
+    const hoodBackDrape = new THREE.Mesh(
+      new THREE.BoxGeometry(0.26, 0.18, 0.075),
+      hoodieMat
+    );
+    hoodBackDrape.position.set(0, 0.01, -0.155);
+    hoodBackDrape.rotation.x = 0.24;
+    hoodGroup.add(hoodBackDrape);
 
     // NINJA INSTINCT / SENSORY RADAR AURA
     const spiderSenseAlertMesh = new THREE.Group();
@@ -811,7 +1460,7 @@ export class NinjaCharacter {
       clavicle.position.set(sign * 0.14, 0.24, 0);
       spineThorax.add(clavicle);
 
-      // Deltoid Shoulder Pad
+      // Deltoid Shoulder Pad (latex mode)
       const shoulderMesh = new THREE.Mesh(
         new THREE.SphereGeometry(0.092, 10, 10),
         secondaryMat
@@ -820,6 +1469,18 @@ export class NinjaCharacter {
       shoulderMesh.scale.set(1.15, 0.95, 1.18);
       clavicle.add(shoulderMesh);
       secondaryMeshes.push(shoulderMesh);
+      latexOnlyNodes.push(shoulderMesh);
+
+      // Leather Jacket Shoulder Epaulet & Cap (street_hoodie mode)
+      const jacketShoulder = new THREE.Mesh(
+        new THREE.SphereGeometry(0.104, 10, 10),
+        jacketMat
+      );
+      jacketShoulder.position.set(sign * 0.14, 0.005, 0);
+      jacketShoulder.scale.set(1.16, 0.92, 1.2);
+      jacketShoulder.castShadow = true;
+      clavicle.add(jacketShoulder);
+      hoodieOnlyNodes.push(jacketShoulder);
 
       // Upper Arm
       const upperArm = new THREE.Group();
@@ -833,6 +1494,7 @@ export class NinjaCharacter {
       );
       upperArm.add(shoulderSocket);
       primaryMeshes.push(shoulderSocket);
+      latexOnlyNodes.push(shoulderSocket);
 
       const bicepMesh = new THREE.Mesh(
         new THREE.CylinderGeometry(0.065, 0.055, 0.26, 8),
@@ -842,6 +1504,17 @@ export class NinjaCharacter {
       bicepMesh.castShadow = true;
       upperArm.add(bicepMesh);
       primaryMeshes.push(bicepMesh);
+      latexOnlyNodes.push(bicepMesh);
+
+      // Jacket Upper Sleeve (street_hoodie mode)
+      const jacketUpperSleeve = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.082, 0.072, 0.26, 10),
+        jacketMat
+      );
+      jacketUpperSleeve.position.y = -0.13;
+      jacketUpperSleeve.castShadow = true;
+      upperArm.add(jacketUpperSleeve);
+      hoodieOnlyNodes.push(jacketUpperSleeve);
 
       // Olecranon Elbow Joint Cap (sharp athletic joint articulation at rear)
       const elbowCap = new THREE.Mesh(
@@ -852,6 +1525,7 @@ export class NinjaCharacter {
       elbowCap.position.set(0, -0.26, -0.025);
       upperArm.add(elbowCap);
       secondaryMeshes.push(elbowCap);
+      latexOnlyNodes.push(elbowCap);
 
       // Forearm (Hinges at elbow: y = -0.26)
       const forearm = new THREE.Group();
@@ -865,6 +1539,7 @@ export class NinjaCharacter {
       );
       forearm.add(elbowPivotSphere);
       secondaryMeshes.push(elbowPivotSphere);
+      latexOnlyNodes.push(elbowPivotSphere);
 
       const armMesh = new THREE.Mesh(
         new THREE.CylinderGeometry(0.056, 0.046, 0.26, 8),
@@ -874,8 +1549,27 @@ export class NinjaCharacter {
       armMesh.castShadow = true;
       forearm.add(armMesh);
       secondaryMeshes.push(armMesh);
+      latexOnlyNodes.push(armMesh);
 
-      // Forearm extensor bulge
+      // Rolled Jacket Cuff + Exposed Hoodie Forearm Sleeve (street_hoodie mode)
+      const jacketRolledCuff = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.075, 0.072, 0.075, 10),
+        jacketMat
+      );
+      jacketRolledCuff.position.y = -0.04;
+      forearm.add(jacketRolledCuff);
+      hoodieOnlyNodes.push(jacketRolledCuff);
+
+      const hoodieForearm = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.064, 0.054, 0.22, 10),
+        hoodieMat
+      );
+      hoodieForearm.position.y = -0.14;
+      hoodieForearm.castShadow = true;
+      forearm.add(hoodieForearm);
+      hoodieOnlyNodes.push(hoodieForearm);
+
+      // Forearm extensor bulge (latex)
       const forearmBulge = new THREE.Mesh(
         new THREE.SphereGeometry(0.05, 6, 6),
         primaryMat
@@ -883,6 +1577,7 @@ export class NinjaCharacter {
       forearmBulge.position.set(sign * 0.02, -0.08, -0.01);
       forearm.add(forearmBulge);
       primaryMeshes.push(forearmBulge);
+      latexOnlyNodes.push(forearmBulge);
 
       // Wrist Grapple Gauntlet (Metallic winch & cartridge)
       const gauntletMesh = new THREE.Mesh(
@@ -902,45 +1597,49 @@ export class NinjaCharacter {
       forearm.add(nozzle);
       metallicMeshes.push(nozzle);
 
-      // Wrist & Hand
+      // Wrist & Hand (Shared Fingerless Tactical Glove Silhouette)
       const hand = new THREE.Group();
       hand.position.set(0, -0.26, 0);
       forearm.add(hand);
 
-      // Seamless Carpal Wrist Joint Sphere
       const wristSphere = new THREE.Mesh(
         new THREE.SphereGeometry(0.040, 8, 8),
-        secondaryMat
+        gloveMat
       );
       hand.add(wristSphere);
-      secondaryMeshes.push(wristSphere);
 
       const palmMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.065, 0.07, 0.04),
-        primaryMat
+        new THREE.BoxGeometry(0.066, 0.072, 0.042),
+        gloveMat
       );
       palmMesh.position.y = -0.035;
       hand.add(palmMesh);
-      primaryMeshes.push(palmMesh);
+
+      // Armored Knuckle Guard Plate
+      const knucklePlate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.064, 0.024, 0.022),
+        metalMat
+      );
+      knucklePlate.position.set(0, -0.056, 0.018);
+      hand.add(knucklePlate);
+      metallicMeshes.push(knucklePlate);
 
       // Thumb
       const thumb = new THREE.Mesh(
         new THREE.CylinderGeometry(0.012, 0.01, 0.05, 6),
-        secondaryMat
+        gloveMat
       );
       thumb.position.set(sign * 0.035, -0.04, 0.015);
       thumb.rotation.z = sign * 0.55;
       hand.add(thumb);
-      secondaryMeshes.push(thumb);
 
       // Knuckles
       const curledKnuckles = new THREE.Mesh(
-        new THREE.BoxGeometry(0.05, 0.03, 0.035),
-        secondaryMat
+        new THREE.BoxGeometry(0.052, 0.03, 0.036),
+        gloveMat
       );
-      curledKnuckles.position.set(0, -0.065, 0.015);
+      curledKnuckles.position.set(0, -0.068, 0.014);
       hand.add(curledKnuckles);
-      secondaryMeshes.push(curledKnuckles);
 
       // Grapple Cable Emitter Node on inside wrist
       const wristWebNode = new THREE.Object3D();
@@ -1170,8 +1869,9 @@ export class NinjaCharacter {
       );
       thigh.add(hipJointSphere);
       primaryMeshes.push(hipJointSphere);
+      latexOnlyNodes.push(hipJointSphere);
 
-      // Upper Thigh
+      // Upper Thigh (Latex)
       const thighMesh = new THREE.Mesh(
         new THREE.CylinderGeometry(0.088, 0.068, 0.38, 8),
         primaryMat
@@ -1180,29 +1880,90 @@ export class NinjaCharacter {
       thighMesh.castShadow = true;
       thigh.add(thighMesh);
       primaryMeshes.push(thighMesh);
+      latexOnlyNodes.push(thighMesh);
 
-      // Sculpted Patella Knee Cap (Faces FORWARD on +Z with tendon crest)
-      const kneeCap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.062, 8, 8),
-        secondaryMat
+      // Dual Tactical Thigh Holsters & Straps (latex mode)
+      const thighStrap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.084, 0.082, 0.036, 10),
+        gloveMat
       );
-      kneeCap.scale.set(0.95, 1.2, 0.95);
-      kneeCap.position.set(0, -0.38, 0.035);
+      thighStrap.position.y = -0.16;
+      thigh.add(thighStrap);
+      latexOnlyNodes.push(thighStrap);
+
+      const thighHolster = new THREE.Mesh(
+        new THREE.BoxGeometry(0.045, 0.12, 0.068),
+        gloveMat
+      );
+      thighHolster.position.set(sign * 0.086, -0.17, 0.01);
+      thighHolster.rotation.z = sign * 0.06;
+      thigh.add(thighHolster);
+      latexOnlyNodes.push(thighHolster);
+
+      const holsterClip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.022, 0.04, 0.022),
+        metalMat
+      );
+      holsterClip.position.set(sign * 0.105, -0.15, 0.02);
+      thigh.add(holsterClip);
+      metallicMeshes.push(holsterClip);
+      latexOnlyNodes.push(holsterClip);
+
+      // Baggy Cargo Pants Thigh + Outer Pocket Flap (street_hoodie mode)
+      const cargoThigh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.112, 0.094, 0.38, 10),
+        cargoMat
+      );
+      cargoThigh.position.y = -0.19;
+      cargoThigh.castShadow = true;
+      thigh.add(cargoThigh);
+      hoodieOnlyNodes.push(cargoThigh);
+
+      const cargoPocket = new THREE.Mesh(
+        new THREE.BoxGeometry(0.048, 0.14, 0.095),
+        cargoMat
+      );
+      cargoPocket.position.set(sign * 0.102, -0.21, 0);
+      thigh.add(cargoPocket);
+      hoodieOnlyNodes.push(cargoPocket);
+
+      const cargoPocketFlap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.052, 0.032, 0.098),
+        bootMat
+      );
+      cargoPocketFlap.position.set(sign * 0.104, -0.145, 0);
+      thigh.add(cargoPocketFlap);
+      hoodieOnlyNodes.push(cargoPocketFlap);
+
+      // Sculpted Strapped Tactical Knee Pad (shared across outfits with armor plate)
+      const kneeCap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.092, 0.105, 0.052),
+        gloveMat
+      );
+      kneeCap.position.set(0, -0.37, 0.066);
       thigh.add(kneeCap);
-      secondaryMeshes.push(kneeCap);
+
+      const kneeArmorPlate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.072, 0.075, 0.022),
+        metalMat
+      );
+      kneeArmorPlate.position.set(0, -0.37, 0.088);
+      thigh.add(kneeArmorPlate);
+      metallicMeshes.push(kneeArmorPlate);
 
       // Shin (Hinges backward at knee: y = -0.38)
       const shin = new THREE.Group();
       shin.position.set(0, -0.38, 0);
       thigh.add(shin);
 
-      // Seamless Knee Pivot Joint Sphere (Eliminates knee gaps at 135° flex)
+      // Seamless Knee Pivot Joint Sphere
       const kneePivotSphere = new THREE.Mesh(
         new THREE.SphereGeometry(0.065, 10, 8),
         secondaryMat
       );
       shin.add(kneePivotSphere);
       secondaryMeshes.push(kneePivotSphere);
+      latexOnlyNodes.push(kneePivotSphere);
 
       const shinMesh = new THREE.Mesh(
         new THREE.CylinderGeometry(0.068, 0.052, 0.38, 8),
@@ -1212,8 +1973,9 @@ export class NinjaCharacter {
       shinMesh.castShadow = true;
       shin.add(shinMesh);
       secondaryMeshes.push(shinMesh);
+      latexOnlyNodes.push(shinMesh);
 
-      // Calf muscle bulge at rear
+      // Calf muscle bulge at rear (latex)
       const calfBulge = new THREE.Mesh(
         new THREE.SphereGeometry(0.066, 8, 8),
         secondaryMat
@@ -1222,8 +1984,9 @@ export class NinjaCharacter {
       calfBulge.position.set(0, -0.15, -0.035);
       shin.add(calfBulge);
       secondaryMeshes.push(calfBulge);
+      latexOnlyNodes.push(calfBulge);
 
-      // Kyahan Strapping Wraps on Shin
+      // Kyahan Strapping Wraps on Shin (latex)
       for (const y of [-0.1, -0.2, -0.3]) {
         const wrap = new THREE.Mesh(
           new THREE.TorusGeometry(0.062, 0.008, 4, 10),
@@ -1233,56 +1996,89 @@ export class NinjaCharacter {
         wrap.position.y = y;
         shin.add(wrap);
         accentMeshes.push(wrap);
+        latexOnlyNodes.push(wrap);
       }
 
-      // Foot (Traditional split-toe ninja Tabi boot)
+      // Baggy Cargo Lower Leg (tucked into boot cuff) + Combat Boot Cuff (street_hoodie)
+      const cargoShin = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.096, 0.078, 0.25, 10),
+        cargoMat
+      );
+      cargoShin.position.y = -0.125;
+      cargoShin.castShadow = true;
+      shin.add(cargoShin);
+      hoodieOnlyNodes.push(cargoShin);
+
+      const bootShaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.074, 0.064, 0.17, 10),
+        bootMat
+      );
+      bootShaft.position.y = -0.30;
+      bootShaft.castShadow = true;
+      shin.add(bootShaft);
+      hoodieOnlyNodes.push(bootShaft);
+
+      const bootAnkleStrap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.077, 0.077, 0.026, 10),
+        metalMat
+      );
+      bootAnkleStrap.position.y = -0.26;
+      shin.add(bootAnkleStrap);
+      metallicMeshes.push(bootAnkleStrap);
+      hoodieOnlyNodes.push(bootAnkleStrap);
+
+      // Foot (5-Part Combat Boot / Split-Toe Shinobi Tabi)
       const foot = new THREE.Group();
       foot.position.set(0, -0.38, 0.02);
       shin.add(foot);
 
-      // Seamless Ankle Talus Sphere
       const ankleSphere = new THREE.Mesh(
         new THREE.SphereGeometry(0.046, 8, 8),
-        secondaryMat
+        bootMat
       );
       foot.add(ankleSphere);
-      secondaryMeshes.push(ankleSphere);
 
-      // Foot Instep
       const footInstep = new THREE.Mesh(
-        new THREE.BoxGeometry(0.085, 0.062, 0.14),
-        secondaryMat
+        new THREE.BoxGeometry(0.092, 0.068, 0.15),
+        bootMat
       );
       footInstep.position.set(0, -0.031, 0.02);
       foot.add(footInstep);
-      secondaryMeshes.push(footInstep);
+
+      // Laced Tongue & Eyelets on Instep (street_hoodie)
+      const bootLaces = new THREE.Mesh(
+        new THREE.BoxGeometry(0.052, 0.022, 0.085),
+        accentMat
+      );
+      bootLaces.position.set(0, 0.002, 0.048);
+      bootLaces.rotation.x = 0.25;
+      foot.add(bootLaces);
+      accentMeshes.push(bootLaces);
+      hoodieOnlyNodes.push(bootLaces);
 
       // Heel Cup
       const heelCup = new THREE.Mesh(
-        new THREE.SphereGeometry(0.044, 8, 8),
-        secondaryMat
+        new THREE.SphereGeometry(0.046, 8, 8),
+        bootMat
       );
       heelCup.position.set(0, -0.025, -0.06);
       foot.add(heelCup);
-      secondaryMeshes.push(heelCup);
 
-      // Split-Toe Ninja Tabi Box
+      // Split-Toe Ninja Tabi / Reinforced Combat Toe Cap
       const toeBox = new THREE.Mesh(
-        new THREE.BoxGeometry(0.088, 0.035, 0.07),
-        secondaryMat
+        new THREE.BoxGeometry(0.094, 0.042, 0.076),
+        bootMat
       );
-      toeBox.position.set(0, -0.046, 0.10);
+      toeBox.position.set(0, -0.044, 0.102);
       foot.add(toeBox);
-      secondaryMeshes.push(toeBox);
 
-      // Outsole Plate
+      // Heavy Lug-Soled Outsole Plate
       const soleMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.092, 0.016, 0.22),
-        metalMat
+        new THREE.BoxGeometry(0.098, 0.022, 0.235),
+        gloveMat
       );
-      soleMesh.position.set(0, -0.065, 0.02);
+      soleMesh.position.set(0, -0.068, 0.02);
       foot.add(soleMesh);
-      metallicMeshes.push(soleMesh);
 
       return { thigh, shin, foot };
     };
@@ -1326,9 +2122,15 @@ export class NinjaCharacter {
       spineThorax,
       neck,
       head,
+      browL: leftEye.browGroup,
+      browR: rightEye.browGroup,
+      eyeLensL: leftEye.lens,
+      eyeLensR: rightEye.lens,
       scarfRoot,
       scarfMid,
       scarfTip,
+      jacketTailL,
+      jacketTailR,
       scabbardGroup,
       scabbardHilt,
       katanaHandGroup: rightArmData.katanaHandGroup!,
@@ -1368,6 +2170,13 @@ export class NinjaCharacter {
       metallicMeshes,
       scarfMeshes,
       backDecalMesh,
+      latexOnlyNodes,
+      hoodieOnlyNodes,
+      hoodieMat,
+      jacketMat,
+      cargoMat,
+      gloveMat,
+      bootMat,
     };
   }
 
@@ -1701,6 +2510,30 @@ export class NinjaCharacter {
     r.scarfMid.rotation.z = this.scarfRollSpring.update(dt, scarfFlutter1 * 0.55 + scarfLateralWhip);
     r.scarfTip.rotation.x = this.scarfPitchSpring3.update(dt, -scarfBackPull * 0.52 + scarfFlutter2);
     r.scarfTip.rotation.z = r.scarfMid.rotation.z * 0.85 + scarfFlutter2 * 0.35;
+
+    // Living Eyebrow Furrow & Eye Lens Squint (combat, parrying, sprinting, high-speed traversal)
+    const isFierce = isInCombat || comboActiveNow || isParrying || this.rifleFireTimer > 0;
+    const targetFurrow = isFierce ? 0.28 : isSprinting || isDiving || isSwinging ? 0.18 : 0.06;
+    const targetSquint = isFierce ? 0.72 : isSprinting || isDiving || isSwinging ? 0.84 : 1.0;
+    this.browFurrow = damp(this.browFurrow, targetFurrow, 14);
+    this.eyeSquint = damp(this.eyeSquint, targetSquint, 14);
+
+    r.browL.rotation.z = -this.browFurrow;
+    r.browR.rotation.z = this.browFurrow;
+    r.browL.position.y = 0.125 - (this.browFurrow - 0.06) * 0.025;
+    r.browR.position.y = 0.125 - (this.browFurrow - 0.06) * 0.025;
+    r.eyeLensL.scale.y = this.eyeSquint;
+    r.eyeLensR.scale.y = this.eyeSquint;
+
+    // Spring-Animated Open Jacket Tails (street_hoodie mode)
+    if (this.currentOutfit === 'street_hoodie') {
+      const tailLift = isDiving ? 0.72 : isSwinging ? 0.52 : isSprinting ? 0.36 : 0.08 + Math.sin(this.animTime * 2.2) * 0.02;
+      const tailFlutter = Math.sin(this.animTime * (12 + speed * 0.4)) * (0.04 + speed * 0.008);
+      r.jacketTailL.rotation.x = this.jacketTailSpringL.update(dt, tailLift + tailFlutter);
+      r.jacketTailR.rotation.x = this.jacketTailSpringR.update(dt, tailLift - tailFlutter);
+      r.jacketTailL.rotation.z = damp(r.jacketTailL.rotation.z, Math.max(0, -bankAngle * 0.45) + 0.04, 12);
+      r.jacketTailR.rotation.z = damp(r.jacketTailR.rotation.z, Math.min(0, -bankAngle * 0.45) - 0.04, 12);
+    }
 
     // Gaze look-at angles (smoothed via second-order head springs)
     if (bioContext?.worldPos && bioContext?.facingAngle !== undefined) {

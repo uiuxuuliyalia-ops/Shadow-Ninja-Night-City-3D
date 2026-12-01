@@ -3,7 +3,7 @@
  * Integrates seamlessly with window.PGF (public/games/pgf-sdk.js).
  */
 import type { Language } from './localization';
-import type { SuitType } from './NinjaModel';
+import type { OutfitMode, SuitType } from './NinjaModel';
 import type { TimeOfDay, GraphicsQuality } from './GameMenu';
 import type {
   ShadowNinjaSaveState,
@@ -146,6 +146,10 @@ export function createDefaultSaveState(): ShadowNinjaSaveState {
 
   const legacySens = parseFloat(readLegacyString('ninja_cam_sens') || '1.0');
 
+  const legacyOutfit = readLegacyString('ninja_outfit') as OutfitMode | null;
+  const activeOutfit: OutfitMode =
+    legacyOutfit === 'street_hoodie' || legacyOutfit === 'latex' ? legacyOutfit : 'latex';
+
   return {
     coins: 100, // Starter coin pouch so new players can experience upgrades right away
     totalCoinsEarned: 100,
@@ -157,6 +161,7 @@ export function createDefaultSaveState(): ShadowNinjaSaveState {
     enemiesDefeated: 0,
     unlockedSuits,
     activeSuit,
+    activeOutfit,
     skills: {
       vitality: 0,
       katanaMastery: 0,
@@ -195,6 +200,10 @@ export function normalizeSaveState(raw: Partial<ShadowNinjaSaveState> | null | u
 
   const activeSuit: SuitType =
     raw.activeSuit && unlockedRaw.includes(raw.activeSuit) ? raw.activeSuit : 'shadow';
+  const activeOutfit: OutfitMode =
+    raw.activeOutfit === 'street_hoodie' || raw.activeOutfit === 'latex'
+      ? raw.activeOutfit
+      : def.activeOutfit;
 
   const skills: SkillLevels = {
     vitality: Math.min(5, Math.max(0, Number(raw.skills?.vitality ?? def.skills.vitality) || 0)),
@@ -226,6 +235,7 @@ export function normalizeSaveState(raw: Partial<ShadowNinjaSaveState> | null | u
     enemiesDefeated: Math.max(0, Math.floor(Number(raw.enemiesDefeated ?? 0) || 0)),
     unlockedSuits: Array.from(new Set(unlockedRaw)),
     activeSuit,
+    activeOutfit,
     skills,
     shurikens: Math.min(gearCaps.maxShurikens, Math.max(0, Math.floor(Number(raw.shurikens ?? 12) || 0))),
     smokeBombs: Math.min(gearCaps.maxSmokeBombs, Math.max(0, Math.floor(Number(raw.smokeBombs ?? 3) || 0))),

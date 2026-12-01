@@ -1,5 +1,5 @@
 import type { Language } from '../game/localization';
-import type { SuitType } from '../game/NinjaModel';
+import type { OutfitMode, SuitType } from '../game/NinjaModel';
 import type { TimeOfDay, GraphicsQuality } from '../game/GameMenu';
 
 export type SkillKey = 'vitality' | 'katanaMastery' | 'shinobiAgility' | 'gearCapacity';
@@ -55,6 +55,7 @@ export interface ShadowNinjaSaveState {
   enemiesDefeated: number;
   unlockedSuits: SuitType[];
   activeSuit: SuitType;
+  activeOutfit: OutfitMode;
   skills: SkillLevels;
   shurikens: number;
   smokeBombs: number;

@@ -719,6 +719,8 @@ interface CanvasTriple {
   bCtx: CanvasRenderingContext2D;
   ec: HTMLCanvasElement;
   emCtx: CanvasRenderingContext2D;
+  rc: HTMLCanvasElement;
+  rCtx: CanvasRenderingContext2D;
 }
 
 function makeCanvasTriple(size = 512): CanvasTriple {
@@ -741,7 +743,14 @@ function makeCanvasTriple(size = 512): CanvasTriple {
   emCtx.fillStyle = '#000000';
   emCtx.fillRect(0, 0, size, size);
 
-  return { c, ctx, bc, bCtx, ec, emCtx };
+  const rc = document.createElement('canvas');
+  rc.width = size;
+  rc.height = size;
+  const rCtx = rc.getContext('2d')!;
+  rCtx.fillStyle = '#e8e8e8';
+  rCtx.fillRect(0, 0, size, size);
+
+  return { c, ctx, bc, bCtx, ec, emCtx, rc, rCtx };
 }
 
 function paintBrickMasonry(
@@ -861,7 +870,9 @@ function fillWindowGlass(
   warmth: 'warm' | 'cool' | 'dim' | 'amber',
   curtain = false
 ) {
-  const { ctx, emCtx } = t;
+  const { ctx, emCtx, rCtx } = t;
+  rCtx.fillStyle = lit ? '#222222' : '#141414';
+  rCtx.fillRect(gx, gy, gw, gh);
   if (lit) {
     const grad = ctx.createLinearGradient(gx, gy, gx, gy + gh);
     if (warmth === 'warm') {
@@ -899,8 +910,8 @@ function fillWindowGlass(
       ctx.fillStyle = 'rgba(148, 163, 184, 0.24)';
       ctx.fillRect(gx, gy, gw, gh * 0.44);
     }
-    ctx.fillStyle = 'rgba(186, 230, 253, 0.14)';
-    ctx.fillRect(gx + 1, gy + 1, gw * 0.32, Math.max(2, gh - 2));
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.16)';
+    ctx.fillRect(gx + 1, gy + 1, gw * 0.34, Math.max(2, gh - 2));
   }
 }
 
@@ -970,15 +981,18 @@ function drawRecessedSashWindow(
 
   ctx.fillStyle = frame;
   emCtx.fillStyle = '#000000';
+  t.rCtx.fillStyle = '#dcdcdc';
   for (let px = 1; px < panesX; px++) {
     const mx = gx + (gw * px) / panesX - 1;
     ctx.fillRect(mx, gy, 2.5, gh);
     emCtx.fillRect(mx, gy, 2.5, gh);
+    t.rCtx.fillRect(mx, gy, 2.5, gh);
   }
   for (let py = 1; py < panesY; py++) {
     const my = gy + (gh * py) / panesY - 1;
     ctx.fillRect(gx, my, gw, 2.5);
     emCtx.fillRect(gx, my, gw, 2.5);
+    t.rCtx.fillRect(gx, my, gw, 2.5);
   }
 
   if (options.hasAC) {
@@ -994,6 +1008,8 @@ function drawRecessedSashWindow(
     bCtx.fillRect(acX, acY, acW, acH);
     emCtx.fillStyle = '#000000';
     emCtx.fillRect(acX, acY, acW, acH);
+    t.rCtx.fillStyle = '#b4b4b4';
+    t.rCtx.fillRect(acX, acY, acW, acH);
   }
 }
 
@@ -1354,6 +1370,7 @@ export function createCityArchitectureAssets(maxAnisotropy: number): CityArchite
       map: configColorTex(t.c),
       bumpMap: configDataTex(t.bc),
       bumpScale,
+      roughnessMap: configDataTex(t.rc),
       emissive: 0xffffff,
       emissiveMap: configColorTex(t.ec),
       emissiveIntensity,
@@ -2753,6 +2770,13 @@ export function createCityArchitectureAssets(maxAnisotropy: number): CityArchite
     emCtx.fillStyle = '#000000';
     emCtx.fillRect(0, 0, 512, 128);
 
+    const rc = document.createElement('canvas');
+    rc.width = 512;
+    rc.height = 128;
+    const rCtx = rc.getContext('2d')!;
+    rCtx.fillStyle = '#dcdcdc';
+    rCtx.fillRect(0, 0, 512, 128);
+
     ctx.fillStyle = cfg.bg;
     ctx.fillRect(0, 0, 512, 128);
 
@@ -2767,6 +2791,8 @@ export function createCityArchitectureAssets(maxAnisotropy: number): CityArchite
         // Corrugated steel roll-up shutter doors
         ctx.fillStyle = '#334155';
         ctx.fillRect(bayX, 34, bayW, 92);
+        rCtx.fillStyle = '#969696';
+        rCtx.fillRect(bayX, 34, bayW, 92);
         ctx.fillStyle = '#1e293b';
         for (let y = 38; y < 126; y += 7) {
           ctx.fillRect(bayX + 2, y, bayW - 4, 2);
@@ -2779,6 +2805,8 @@ export function createCityArchitectureAssets(maxAnisotropy: number): CityArchite
         const col = i === 2 ? '#1e293b' : i % 2 === 0 ? cfg.pane1 : cfg.pane2;
         ctx.fillStyle = col;
         ctx.fillRect(bayX, y, bayW, h);
+        rCtx.fillStyle = '#181818';
+        rCtx.fillRect(bayX, y, bayW, h);
         if (i !== 2) {
           ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
           ctx.fillRect(bayX, y + h * 0.62, bayW, h * 0.38);
@@ -2792,6 +2820,8 @@ export function createCityArchitectureAssets(maxAnisotropy: number): CityArchite
 
     ctx.fillStyle = cfg.signBg;
     ctx.fillRect(14, 4, 484, 24);
+    rCtx.fillStyle = '#2e2e2e';
+    rCtx.fillRect(14, 4, 484, 24);
     ctx.fillStyle = cfg.signText;
     ctx.font = 'bold 17px sans-serif';
     ctx.textAlign = 'center';
@@ -2810,10 +2840,11 @@ export function createCityArchitectureAssets(maxAnisotropy: number): CityArchite
 
     const mat = new THREE.MeshStandardMaterial({
       map: configColorTex(c),
+      roughnessMap: configDataTex(rc),
       emissive: 0xffffff,
       emissiveMap: configColorTex(ec),
-      emissiveIntensity: cfg.loadingBay ? 0.1 : 0.68,
-      roughness: 0.45,
+      emissiveIntensity: cfg.loadingBay ? 0.1 : 0.72,
+      roughness: 0.85,
       metalness: 0.22,
     });
     disposableMaterials.push(mat);
@@ -2821,14 +2852,29 @@ export function createCityArchitectureAssets(maxAnisotropy: number): CityArchite
     return { mat, awningColor: cfg.awningColor, hasCanopy: cfg.hasCanopy };
   });
 
-  // Diverse Roof Materials (Tar gravel, Slate shingle, Copper patina, Terracotta clay, Corrugated roof, Concrete deck)
-  const makeRoofMat = (baseHex: string, lineHex: string, roughness: number, metalness: number, gridStep = 128) => {
+  // Diverse Roof Materials (Tar gravel with damp puddles, Slate shingle, Copper patina, Terracotta clay, Corrugated roof, Concrete deck)
+  const makeRoofMat = (
+    baseHex: string,
+    lineHex: string,
+    roughness: number,
+    metalness: number,
+    gridStep = 128,
+    hasPuddles = false
+  ) => {
     const c = document.createElement('canvas');
     c.width = 256;
     c.height = 256;
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, 256, 256);
+
+    const rc = document.createElement('canvas');
+    rc.width = 256;
+    rc.height = 256;
+    const rCtx = rc.getContext('2d')!;
+    rCtx.fillStyle = '#e0e0e0';
+    rCtx.fillRect(0, 0, 256, 256);
+
     for (let i = 0; i < 2000; i++) {
       const x = seededHash(i, 1, 31) * 256;
       const y = seededHash(i, 2, 37) * 256;
@@ -2849,10 +2895,28 @@ export function createCityArchitectureAssets(maxAnisotropy: number): CityArchite
       ctx.lineTo(x, 256);
       ctx.stroke();
     }
+    if (hasPuddles) {
+      for (let p = 0; p < 7; p++) {
+        const px = seededHash(p, 9, 41) * 256;
+        const py = seededHash(p, 11, 53) * 256;
+        const rad = 18 + seededHash(p, 13, 61) * 28;
+        const grad = rCtx.createRadialGradient(px, py, 2, px, py, rad);
+        grad.addColorStop(0, 'rgba(22, 22, 22, 0.92)');
+        grad.addColorStop(0.65, 'rgba(48, 48, 48, 0.65)');
+        grad.addColorStop(1, 'rgba(220, 220, 220, 0)');
+        rCtx.fillStyle = grad;
+        rCtx.beginPath();
+        rCtx.arc(px, py, rad, 0, Math.PI * 2);
+        rCtx.fill();
+      }
+    }
     const tex = configColorTex(c);
     tex.repeat.set(3, 3);
+    const rTex = hasPuddles ? configDataTex(rc) : undefined;
+    if (rTex) rTex.repeat.set(3, 3);
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
+      roughnessMap: rTex,
       roughness,
       metalness,
     });
@@ -2861,12 +2925,12 @@ export function createCityArchitectureAssets(maxAnisotropy: number): CityArchite
   };
 
   const roofMaterials = {
-    tarGravel: makeRoofMat('#262930', '#111318', 0.94, 0.05, 64),
+    tarGravel: makeRoofMat('#262930', '#111318', 0.94, 0.12, 64, true),
     slateTile: makeRoofMat('#2c353f', '#1a2026', 0.78, 0.14, 16),
     copperPatina: makeRoofMat('#3f6e62', '#26473f', 0.48, 0.45, 32),
     terracottaClay: makeRoofMat('#8b482e', '#592c1b', 0.84, 0.05, 16),
     corrugatedRoof: makeRoofMat('#4b5563', '#27303b', 0.56, 0.55, 12),
-    concreteDeck: makeRoofMat('#6b7075', '#4b4f54', 0.88, 0.06, 64),
+    concreteDeck: makeRoofMat('#6b7075', '#4b4f54', 0.88, 0.10, 64, true),
   };
 
   return {
