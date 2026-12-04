@@ -78,6 +78,11 @@ export interface AncientEastMaterialSet {
   kambanSignAtlas: THREE.MeshStandardMaterial;
   fusumaMuralAtlas: THREE.MeshStandardMaterial;
   wetPuddleRipple: THREE.MeshBasicMaterial;
+  wetAvenueSlate: THREE.MeshStandardMaterial;
+  graniteSidewalk: THREE.MeshStandardMaterial;
+  litShopBanner: THREE.MeshStandardMaterial;
+  roadReflectionStreakAmber: THREE.MeshBasicMaterial;
+  roadReflectionStreakRed: THREE.MeshBasicMaterial;
   updateShaders: (timeSec: number) => void;
   dispose: () => void;
 }
@@ -1877,6 +1882,172 @@ export function createAncientEastMaterials(maxAnisotropy: number): AncientEastMa
     })
   );
 
+  // ---------------------------------------------------------------------------
+  // STAGE VIII: WET REFLECTIVE AVENUE SLATE, GRANITE SIDEWALKS, LIT BANNERS
+  // ---------------------------------------------------------------------------
+  const wetCvs = document.createElement('canvas');
+  wetCvs.width = 512;
+  wetCvs.height = 512;
+  const wetCtx = wetCvs.getContext('2d')!;
+  const wetBump = document.createElement('canvas');
+  wetBump.width = 512;
+  wetBump.height = 512;
+  const wetBumpCtx = wetBump.getContext('2d')!;
+  const wetRough = document.createElement('canvas');
+  wetRough.width = 512;
+  wetRough.height = 512;
+  const wroCtx = wetRough.getContext('2d')!;
+
+  wetCtx.fillStyle = '#090e17';
+  wetCtx.fillRect(0, 0, 512, 512);
+  wetBumpCtx.fillStyle = '#202020';
+  wetBumpCtx.fillRect(0, 0, 512, 512);
+  wroCtx.fillStyle = '#707070';
+  wroCtx.fillRect(0, 0, 512, 512);
+
+  // Dressed dark slate avenue slabs (staggered urban road masonry)
+  for (let r = 0; r < 16; r++) {
+    const sy = r * 32;
+    const xShift = (r % 2) * 32;
+    for (let c = -1; c < 9; c++) {
+      const sx = c * 64 + xShift;
+      const shade = 16 + ((r * 11 + (c + 2) * 7) % 12);
+      wetCtx.fillStyle = `rgb(${shade}, ${shade + 5}, ${shade + 14})`;
+      wetCtx.fillRect(sx + 2, sy + 2, 60, 28);
+      wetCtx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+      wetCtx.fillRect(sx + 2, sy + 2, 60, 2);
+
+      const bv = 168 + ((r * 13 + (c + 2) * 19) % 46);
+      wetBumpCtx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
+      wetBumpCtx.fillRect(sx + 2, sy + 2, 60, 28);
+    }
+  }
+  // Subtle rain-slick tire/wheel wear sheen tracks & puddles for night-drive reflections
+  for (const laneX of [136, 376]) {
+    const sheen = wroCtx.createLinearGradient(laneX - 72, 0, laneX + 72, 0);
+    sheen.addColorStop(0, 'rgba(112, 112, 112, 0)');
+    sheen.addColorStop(0.5, 'rgba(18, 18, 18, 0.88)');
+    sheen.addColorStop(1, 'rgba(112, 112, 112, 0)');
+    wroCtx.fillStyle = sheen;
+    wroCtx.fillRect(laneX - 72, 0, 144, 512);
+  }
+  for (let p = 0; p < 10; p++) {
+    const px = 48 + ((p * 97) % 416);
+    const py = 48 + ((p * 151) % 416);
+    const rx = 34 + (p % 3) * 18;
+    const ry = 26 + ((p + 1) % 3) * 16;
+    const g = wroCtx.createRadialGradient(px, py, 2, px, py, Math.max(rx, ry));
+    g.addColorStop(0, 'rgba(6, 6, 6, 0.98)');
+    g.addColorStop(0.65, 'rgba(22, 22, 22, 0.85)');
+    g.addColorStop(1, 'rgba(112, 112, 112, 0)');
+    wroCtx.fillStyle = g;
+    wroCtx.beginPath();
+    wroCtx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+    wroCtx.fill();
+  }
+  applyPixelGrain(wetCtx, 512, 512, 12, 8811);
+  applyPixelGrain(wetBumpCtx, 512, 512, 18, 8812);
+
+  const wetAvenueSlate = regMat(
+    new THREE.MeshStandardMaterial({
+      map: regTex(new THREE.CanvasTexture(wetCvs), true, 1, 1),
+      bumpMap: regTex(new THREE.CanvasTexture(wetBump), false, 1, 1),
+      bumpScale: 0.055,
+      roughnessMap: regTex(new THREE.CanvasTexture(wetRough), false, 1, 1),
+      roughness: 0.42,
+      metalness: 0.28,
+      envMapIntensity: 2.05,
+    })
+  );
+
+  // Raised Granite Sidewalk & Curb Stone (high-contrast matte stone beside wet road)
+  const walkCvs = document.createElement('canvas');
+  walkCvs.width = 256;
+  walkCvs.height = 256;
+  const wkCtx = walkCvs.getContext('2d')!;
+  wkCtx.fillStyle = '#2d3542';
+  wkCtx.fillRect(0, 0, 256, 256);
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 4; c++) {
+      const shade = 52 + ((r * 7 + c * 11) % 14);
+      wkCtx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 10})`;
+      wkCtx.fillRect(c * 64 + 2, r * 32 + 2, 60, 28);
+      wkCtx.strokeStyle = 'rgba(203, 213, 225, 0.16)';
+      wkCtx.strokeRect(c * 64 + 2, r * 32 + 2, 60, 28);
+    }
+  }
+  applyPixelGrain(wkCtx, 256, 256, 16, 9914);
+  const graniteSidewalk = regMat(
+    new THREE.MeshStandardMaterial({
+      map: regTex(new THREE.CanvasTexture(walkCvs), true, 1, 1),
+      bumpMap: regTex(new THREE.CanvasTexture(axialBump), false, 1, 1),
+      bumpScale: 0.06,
+      roughness: 0.86,
+      metalness: 0.06,
+      envMapIntensity: 1.2,
+    })
+  );
+
+  // Illuminated Vertical Silk Shop Banner (Kamban / Paper Lantern Signboard)
+  const banCvs = document.createElement('canvas');
+  banCvs.width = 256;
+  banCvs.height = 512;
+  const bCtx = banCvs.getContext('2d')!;
+  const bgBan = bCtx.createLinearGradient(0, 0, 0, 512);
+  bgBan.addColorStop(0, '#991b1b');
+  bgBan.addColorStop(0.5, '#d97706');
+  bgBan.addColorStop(1, '#7c2d12');
+  bCtx.fillStyle = bgBan;
+  bCtx.fillRect(0, 0, 256, 512);
+  bCtx.strokeStyle = '#fde68a';
+  bCtx.lineWidth = 10;
+  bCtx.strokeRect(14, 14, 228, 484);
+  bCtx.fillStyle = '#fffbeb';
+  bCtx.font = 'bold 68px "Noto Serif JP", serif';
+  bCtx.textAlign = 'center';
+  ['龍', '門', '夜', '市', '酒'].forEach((ch, idx) => {
+    bCtx.fillText(ch, 128, 108 + idx * 84);
+  });
+  const banTex = regTex(new THREE.CanvasTexture(banCvs), true, 1, 1);
+  const litShopBanner = regMat(
+    new THREE.MeshStandardMaterial({
+      map: banTex,
+      emissiveMap: banTex,
+      emissive: 0xffb703,
+      emissiveIntensity: 0.92,
+      roughness: 0.55,
+      metalness: 0.08,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  // Wet-road specular reflection light streaks beneath lamps & carriages
+  const makeStreakMat = (r: number, g: number, b: number, peakAlpha: number) => {
+    const sCvs = document.createElement('canvas');
+    sCvs.width = 128;
+    sCvs.height = 256;
+    const sCtx = sCvs.getContext('2d')!;
+    const grad = sCtx.createRadialGradient(64, 128, 4, 64, 128, 118);
+    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${peakAlpha})`);
+    grad.addColorStop(0.35, `rgba(${r}, ${g}, ${b}, ${peakAlpha * 0.45})`);
+    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+    sCtx.fillStyle = grad;
+    sCtx.fillRect(0, 0, 128, 256);
+    return regMat(
+      new THREE.MeshBasicMaterial({
+        map: regTex(new THREE.CanvasTexture(sCvs), true, 1, 1),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      })
+    );
+  };
+  const roadReflectionStreakAmber = makeStreakMat(255, 180, 56, 0.44);
+  const roadReflectionStreakRed = makeStreakMat(248, 86, 66, 0.38);
+
   return {
     groundCobble,
     axialStone,
@@ -1955,6 +2126,11 @@ export function createAncientEastMaterials(maxAnisotropy: number): AncientEastMa
     kambanSignAtlas,
     fusumaMuralAtlas,
     wetPuddleRipple,
+    wetAvenueSlate,
+    graniteSidewalk,
+    litShopBanner,
+    roadReflectionStreakAmber,
+    roadReflectionStreakRed,
     updateShaders: (timeSec: number) => {
       sharedTimeUniform.value = timeSec;
     },

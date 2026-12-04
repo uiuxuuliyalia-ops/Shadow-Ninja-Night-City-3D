@@ -35,6 +35,8 @@ export class ShadowPhysics {
   public wallNormal: THREE.Vector3 | null = null;
   public wallRunTimer = 0;
   public isSprinting = false;
+  public isWalking = false;
+  public isMounted = false;
   public superheroLandingTimer = 0;
   public bankAngle = 0;
   public swingTime = 0;
@@ -118,15 +120,16 @@ export class ShadowPhysics {
 
   // World Containment Limits (configurable per world/mission mode)
   public maxSkyAltitude = 120.0;
-  public minFloorY = 0.6;
+  public minFloorY = 0.0;
   public mapBoundsHalf = 202.0;
 
-  // Constants & tuning for realistic heavy inertia
+  // Constants & tuning for realistic GTA/Spider-Man locomotion inertia
   private gravity = -24.0;
-  private groundFriction = 8.5;
+  private groundFriction = 9.5;
   private airDrag = 0.32;
-  private normalSpeed = 16.5;
-  private sprintSpeed = 29.0;
+  private walkSpeed = 2.4;
+  private normalSpeed = 4.2;
+  private sprintSpeed = 12.6;
   private jumpForce = 15.5;
   private swingPumpForce = 38.0;
   private wallRunSpeed = 24.0;
@@ -136,6 +139,45 @@ export class ShadowPhysics {
     this.position = initialPos.clone();
     this.prevPosition = initialPos.clone();
     this.velocity = new THREE.Vector3();
+  }
+
+  public mountHorse(pos?: THREE.Vector3, yaw?: number) {
+    this.isMounted = true;
+    this.isCrouching = false;
+    this.isSliding = false;
+    this.isDodging = false;
+    this.isWallBouncing = false;
+    this.isVaulting = false;
+    this.isDiving = false;
+    this.isAirTricking = false;
+    this.isPointLaunching = false;
+    this.isSkidTurning = false;
+    this.activeAnchor = null;
+    this.zipTarget = null;
+    this.wallNormal = null;
+    if (pos) {
+      this.position.copy(pos);
+      this.prevPosition.copy(pos);
+    }
+    if (yaw !== undefined) {
+      this.facingAngle = yaw;
+    }
+    this.state = 'GROUND';
+  }
+
+  public dismountHorse(stepSide = false) {
+    if (!this.isMounted) return;
+    this.isMounted = false;
+    this.bankAngle = 0;
+    if (stepSide) {
+      this.position.x -= Math.cos(this.facingAngle) * 1.15;
+      this.position.z += Math.sin(this.facingAngle) * 1.15;
+      this.prevPosition.copy(this.position);
+    }
+    this.velocity.multiplyScalar(0.35);
+    if (this.state !== 'AIR') {
+      this.state = 'GROUND';
+    }
   }
 
   /**
@@ -332,14 +374,32 @@ export class ShadowPhysics {
    */
   public update(
     dt: number,
-    input: { forward: number; strafe: number; jump: boolean; sprint: boolean; shadowSwing: boolean; crouch?: boolean; isInCombat?: boolean; isAttacking?: boolean },
+    input: {
+      forward: number;
+      strafe: number;
+      jump: boolean;
+      sprint: boolean;
+      walk?: boolean;
+      shadowSwing: boolean;
+      crouch?: boolean;
+      isInCombat?: boolean;
+      isAttacking?: boolean;
+    },
     camYaw: number,
     city: PlayableWorld
   ) {
     const delta = Math.min(dt, 0.05);
+    this.isWalking = !input.sprint && !!input.walk;
     this.isSprinting = input.sprint;
-    // Crouch is strictly allowed ONLY out of combat when deliberately holding crouch key, never while swinging weapons or fighting
-    this.isCrouching = !!input.crouch && this.state === 'GROUND' && !input.isInCombat && !input.isAttacking && !this.isDodging && !this.isSkidTurning;
+    // Crouch is strictly allowed ONLY out of combat & unmounted when deliberately holding crouch key
+    this.isCrouching =
+      !this.isMounted &&
+      !!input.crouch &&
+      this.state === 'GROUND' &&
+      !input.isInCombat &&
+      !input.isAttacking &&
+      !this.isDodging &&
+      !this.isSkidTurning;
 
     if (this.isDodging) {
       this.dodgeTimer -= delta;
@@ -362,9 +422,11 @@ export class ShadowPhysics {
       if (this.landingRollTimer <= 0) this.isLandingRolling = false;
     }
 
-    const maxSpeed = this.isCrouching
-      ? 6.0 * this.speedMultiplier
-      : (input.sprint ? this.sprintSpeed : this.normalSpeed) * this.speedMultiplier;
+    const maxSpeed = this.isMounted
+      ? (input.sprint ? 38.0 : this.isWalking ? 11.5 : 21.5) * this.speedMultiplier
+      : this.isCrouching
+        ? 4.6 * this.speedMultiplier
+        : (input.sprint ? this.sprintSpeed : this.isWalking ? this.walkSpeed : this.normalSpeed) * this.speedMultiplier;
 
     if (this.superheroLandingTimer > 0) {
       this.superheroLandingTimer -= delta;
@@ -380,77 +442,59 @@ export class ShadowPhysics {
 
     if (moveDir.lengthSq() > 0.001) {
       moveDir.normalize();
-      if (this.state !== 'WALL_STICK' && !input.isAttacking) {
+      if (this.state !== 'WALL_STICK' && (!input.isAttacking || this.isMounted)) {
         const targetFacing = Math.atan2(moveDir.x, moveDir.z);
-        if (this.state === 'GROUND') {
+        if (this.state === 'GROUND' || this.isMounted) {
           let diff = targetFacing - this.facingAngle;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          this.facingAngle += diff * (1 - Math.exp(-16.0 * delta));
+          const turnRate = this.isMounted ? 8.5 : 11.5;
+          this.facingAngle += diff * (1 - Math.exp(-turnRate * delta));
         } else {
           this.facingAngle = targetFacing;
         }
       }
     }
 
-    // Biomechanical forward lean calculation based on smooth linear acceleration
+    // Biomechanical forward lean calculation based on smooth linear acceleration (zero on grounded foot locomotion for GTA V upright poise)
     const currentHorizVel = new THREE.Vector2(this.velocity.x, this.velocity.z);
     const horizAccel = currentHorizVel.clone().sub(this.prevHorizVel).divideScalar(Math.max(0.001, delta));
     this.prevHorizVel.copy(currentHorizVel);
 
     const facingFwd = new THREE.Vector2(Math.sin(this.facingAngle), Math.cos(this.facingAngle));
     const forwardAccel = horizAccel.dot(facingFwd);
-    const targetLean = THREE.MathUtils.clamp(forwardAccel * 0.009, -0.07, 0.14);
+    const targetLean =
+      this.state === 'GROUND' && !this.isMounted
+        ? 0
+        : THREE.MathUtils.clamp(forwardAccel * 0.008, -0.06, 0.11);
     this.accelForwardLean = THREE.MathUtils.damp(this.accelForwardLean, targetLean, 9, delta);
 
-    // Skid Turn Cooldown & Timer
-    if (this.skidTurnCooldown > 0) this.skidTurnCooldown -= delta;
-    if (this.skidTurnTimer > 0) {
-      this.skidTurnTimer -= delta;
-      if (this.skidTurnTimer <= 0) this.isSkidTurning = false;
-    }
+    // Keep ground turning smooth and planted without abrupt velocity-cutting skid turns
+    this.isSkidTurning = false;
+    this.skidTurnTimer = 0;
 
     const currentHorizSpeed = currentHorizVel.length();
-
-    // Athletic Skid Turn upon sudden 120-180 degree direction reversal
-    if (
-      this.state === 'GROUND' &&
-      !input.isAttacking &&
-      !this.isDodging &&
-      !this.isSliding &&
-      this.skidTurnCooldown <= 0 &&
-      currentHorizSpeed > 8.5 &&
-      moveDir.lengthSq() > 0.1 &&
-      this.prevMoveDir.lengthSq() > 0.1
-    ) {
-      const turnDot = this.prevMoveDir.dot(moveDir);
-      if (turnDot < -0.35) {
-        this.isSkidTurning = true;
-        this.skidTurnTimer = this.skidTurnDuration;
-        this.skidTurnCooldown = 0.70;
-        const crossY = this.prevMoveDir.x * moveDir.z - this.prevMoveDir.z * moveDir.x;
-        this.skidTurnSign = crossY >= 0 ? 1 : -1;
-
-        // Friction impulse braking
-        this.velocity.x *= 0.35;
-        this.velocity.z *= 0.35;
-        soundEngine.playSkid();
-      }
-    }
 
     if (moveDir.lengthSq() > 0.05) {
       this.prevMoveDir.copy(moveDir);
     }
 
-    // Dynamic banking into turns: large aerodynamic bank in air/swinging, subtle athletic lean on ground
-    const groundTurnRatio = Math.min(1, currentHorizSpeed / 26.0);
-    const maxGroundBank = this.state === 'GROUND' ? 0.055 * groundTurnRatio : 0.34;
+    // Dynamic banking into turns: aerodynamic bank in air/swinging/gallop, strictly zero lateral roll on ground foot locomotion
+    const maxGroundBank = this.isMounted
+      ? 0.22 * Math.min(1, currentHorizSpeed / 24.0)
+      : this.state === 'GROUND'
+        ? 0
+        : 0.34;
     const targetBank = input.isAttacking ? 0 : -input.strafe * maxGroundBank;
     this.bankAngle = THREE.MathUtils.damp(this.bankAngle, targetBank, 12, delta);
 
     // STATE-SPECIFIC PHYSICS EXECUTION
     switch (this.state) {
       case 'GROUND': {
+        this.isDiving = false;
+        this.isAirTricking = false;
+        this.isPointLaunching = false;
+        this.isAcrobaticLeap = false;
         if (this.isSkidTurning) {
           // Controlled friction deceleration while planting foot and pivoting
           this.velocity.x *= 1 - 6.5 * delta;
@@ -491,6 +535,29 @@ export class ShadowPhysics {
 
         // Progressive organic acceleration & deceleration with physical inertia
         const currentHorizSpeed = Math.sqrt(this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z);
+        if (this.isMounted) {
+          if (moveDir.lengthSq() > 0.01) {
+            const horseHeading = new THREE.Vector3(Math.sin(this.facingAngle), 0, Math.cos(this.facingAngle));
+            const targetVel = horseHeading.multiplyScalar(maxSpeed);
+            this.velocity.x = THREE.MathUtils.damp(this.velocity.x, targetVel.x, 5.8, delta);
+            this.velocity.z = THREE.MathUtils.damp(this.velocity.z, targetVel.z, 5.8, delta);
+          } else {
+            this.velocity.x = THREE.MathUtils.damp(this.velocity.x, 0, 5.2, delta);
+            this.velocity.z = THREE.MathUtils.damp(this.velocity.z, 0, 5.2, delta);
+          }
+
+          if (input.jump) {
+            this.velocity.y = 16.2;
+            const jumpFwd = new THREE.Vector3(Math.sin(this.facingAngle), 0, Math.cos(this.facingAngle));
+            this.velocity.addScaledVector(jumpFwd, input.sprint ? 5.5 : 3.0);
+            soundEngine.playJump();
+            this.state = 'AIR';
+          } else {
+            this.velocity.y = -2;
+          }
+          break;
+        }
+
         if (input.isAttacking) {
           // Subtle fencing footwork without overriding sword lunge momentum or orientation
           if (moveDir.lengthSq() > 0.01) {
@@ -503,14 +570,13 @@ export class ShadowPhysics {
           }
         } else if (moveDir.lengthSq() > 0.01) {
           const targetVel = moveDir.clone().multiplyScalar(maxSpeed);
-          // Progressive acceleration: smooth ramp-up from standstill, snappy at full speed
-          const accelRate = currentHorizSpeed < 5.0 ? 8.5 : 12.0;
+          const accelRate = this.isWalking ? 8.5 : input.sprint ? 10.5 : 9.5;
           this.velocity.x = THREE.MathUtils.damp(this.velocity.x, targetVel.x, accelRate, delta);
           this.velocity.z = THREE.MathUtils.damp(this.velocity.z, targetVel.z, accelRate, delta);
         } else {
-          // Weighty deceleration
-          this.velocity.x = THREE.MathUtils.damp(this.velocity.x, 0, this.groundFriction, delta);
-          this.velocity.z = THREE.MathUtils.damp(this.velocity.z, 0, this.groundFriction, delta);
+          // Smooth planted deceleration without abrupt snap
+          this.velocity.x = THREE.MathUtils.damp(this.velocity.x, 0, this.groundFriction * 1.1, delta);
+          this.velocity.z = THREE.MathUtils.damp(this.velocity.z, 0, this.groundFriction * 1.1, delta);
         }
 
         // Jump: Acrobatic superhero leap with forward arc and tuck
@@ -551,9 +617,10 @@ export class ShadowPhysics {
       }
 
       case 'AIR': {
-        this.isDiving = this.velocity.y < -12;
+        // Forward dive pitch during falling is disabled per posture setting; normal jumps stay vertical
+        this.isDiving = false;
         // Tricking is only enabled for deliberate Point Launch acrobatics, NOT standard Space jump!
-        this.isAirTricking = this.isPointLaunching && !this.isDiving;
+        this.isAirTricking = !this.isMounted && this.isPointLaunching;
 
         if (this.pointLaunchTimer > 0) {
           this.pointLaunchTimer -= delta;
@@ -588,16 +655,16 @@ export class ShadowPhysics {
 
         // Air steering control
         if (moveDir.lengthSq() > 0.01) {
-          this.velocity.addScaledVector(moveDir, (this.isDiving ? 36 : 28) * delta);
+          this.velocity.addScaledVector(moveDir, (this.isMounted ? 18 : this.isDiving ? 36 : 28) * delta);
         }
 
-        // Plunge dive acceleration when holding sprint in mid-air
-        if (input.sprint && this.velocity.y < 0) {
+        // Plunge dive acceleration when holding sprint in mid-air (unmounted only)
+        if (!this.isMounted && input.sprint && this.velocity.y < 0) {
           this.velocity.y += this.gravity * 0.45 * delta;
         }
 
-        // Grapple swing latch if E is held or pressed
-        if (input.shadowSwing && !this.activeAnchor) {
+        // Grapple swing latch if E is held or pressed (unmounted only)
+        if (!this.isMounted && input.shadowSwing && !this.activeAnchor) {
           this.attachShadowTraversal(this.position, forwardVec, city);
         }
         break;
@@ -731,6 +798,10 @@ export class ShadowPhysics {
             this.prevPosition.copy(this.position);
             this.velocity.set(0, 0, 0);
             this.state = 'GROUND';
+            this.isDiving = false;
+            this.isAirTricking = false;
+            this.isPointLaunching = false;
+            this.isAcrobaticLeap = false;
             this.superheroLandingTimer = 0.32;
             soundEngine.playHeavyLanding(0.85);
             this.onLanding?.(16, 'heavy');
@@ -741,6 +812,10 @@ export class ShadowPhysics {
             this.velocity.set(0, 0, 0);
             this.wallNormal = this.zipTarget.normal.clone();
             this.state = 'WALL_STICK';
+            this.isDiving = false;
+            this.isAirTricking = false;
+            this.isPointLaunching = false;
+            this.isAcrobaticLeap = false;
             this.facingAngle = Math.atan2(-this.zipTarget.normal.x, -this.zipTarget.normal.z);
           }
           if (this.onZipComplete) {
@@ -899,10 +974,13 @@ export class ShadowPhysics {
       vaultCandidate: null as { targetPos: THREE.Vector3; height: number; pushDir: THREE.Vector3 } | null,
     };
 
+    const colRadius = this.isMounted ? 0.85 : 0.65;
+    const colHeight = this.isMounted ? 2.3 : 1.8;
+
     for (let s = 0; s < subSteps; s++) {
       this.prevPosition.copy(this.position);
       this.position.addScaledVector(this.velocity, subDelta);
-      const subCol = city.resolveCollision(this.position, this.prevPosition, 0.65, 1.8);
+      const subCol = city.resolveCollision(this.position, this.prevPosition, colRadius, colHeight);
       this.position.copy(subCol.pos);
       if (subCol.isGrounded) finalCol.isGrounded = true;
       finalCol.wallNormal = subCol.wallNormal;
@@ -911,8 +989,9 @@ export class ShadowPhysics {
     }
     const col = finalCol;
 
-    // Trigger automatic Shinobi Rooftop Vault if running/jumping into a climbable obstacle or roof ledge
+    // Trigger automatic Shinobi Rooftop Vault if running/jumping into a climbable obstacle or roof ledge (foot only)
     if (
+      !this.isMounted &&
       col.vaultCandidate &&
       this.vaultCooldown <= 0 &&
       !input.isAttacking &&
@@ -952,9 +1031,11 @@ export class ShadowPhysics {
     if (col.isGrounded) {
       if (this.state === 'AIR') {
         const dropSpeed = -this.velocity.y;
-        if (dropSpeed >= 12) {
-          if (input.forward > 0 || input.sprint) {
-            // Dynamic Parkour Landing Roll: converts vertical drop into forward kinetic momentum
+        // Normal ground jumps (dropSpeed ~14-20 m/s) always land softly upright on feet;
+        // landing roll / heavy crouch only trigger after high rooftop drops (>12.5m, dropSpeed >= 24.5).
+        if (dropSpeed >= 24.5) {
+          if (!this.isMounted && (input.forward > 0 || input.sprint)) {
+            // Dynamic Parkour Landing Roll: converts high-altitude vertical drop into forward kinetic momentum
             this.isLandingRolling = true;
             this.landingRollTimer = this.landingRollDuration;
             this.superheroLandingTimer = 0;
@@ -964,7 +1045,7 @@ export class ShadowPhysics {
             soundEngine.playLandingRoll();
             this.onLanding?.(dropSpeed, 'roll');
           } else {
-            this.superheroLandingTimer = 0.34;
+            if (!this.isMounted) this.superheroLandingTimer = 0.34;
             soundEngine.playHeavyLanding(Math.min(1.5, dropSpeed / 18));
             this.onLanding?.(dropSpeed, 'heavy');
           }
@@ -973,9 +1054,13 @@ export class ShadowPhysics {
           this.onLanding?.(dropSpeed, 'soft');
         }
       }
-      if (!col.wallNormal) {
+      if (!col.wallNormal || this.isMounted) {
         this.state = 'GROUND';
         this.activeAnchor = null;
+        this.isDiving = false;
+        this.isAirTricking = false;
+        this.isPointLaunching = false;
+        this.isAcrobaticLeap = false;
         this.velocity.y = Math.max(0, this.velocity.y);
       }
     }
@@ -984,7 +1069,13 @@ export class ShadowPhysics {
       this.wallNormal = col.wallNormal.clone();
       const wallHeightAbove = (col.roofY ?? this.position.y + 50) - this.position.y;
 
-      if (this.state === 'SWINGING') {
+      if (this.isMounted) {
+        // Warhorse smoothly glances off masonry walls without latching into wall-run
+        const dot = this.velocity.dot(col.wallNormal);
+        if (dot < 0) {
+          this.velocity.sub(col.wallNormal.clone().multiplyScalar(dot));
+        }
+      } else if (this.state === 'SWINGING') {
         // AUTOMATIC WALL-RUN FROM KAGINAWA SWING:
         // Convert kinetic swinging momentum directly into vertical wall run
         const horizSpeed = Math.sqrt(this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z);
@@ -1035,7 +1126,24 @@ export class ShadowPhysics {
       }
     } else {
       if (this.state === 'GROUND' && !col.isGrounded) {
-        this.state = 'AIR';
+        // Curb & stair step-down adhesion probe: snap smoothly to walkable surface within 0.38m below
+        // instead of popping into AIR/dive pitch on sidewalks, bridge arches, or stone steps.
+        let snappedStepDown = false;
+        if (!input.jump && !this.isVaulting && !this.isSliding && !this.isDodging) {
+          const stepProbePos = this.position.clone();
+          stepProbePos.y -= 0.38;
+          const stepCol = city.resolveCollision(stepProbePos, this.position, colRadius, colHeight);
+          const dropDist = this.position.y - stepCol.pos.y;
+          if (stepCol.isGrounded && dropDist >= -0.05 && dropDist <= 0.42 && (!stepCol.wallNormal || this.isMounted)) {
+            this.position.y = stepCol.pos.y;
+            this.prevPosition.y = stepCol.pos.y;
+            this.velocity.y = 0;
+            snappedStepDown = true;
+          }
+        }
+        if (!snappedStepDown) {
+          this.state = 'AIR';
+        }
       }
       if ((this.state === 'WALL_RUN' || this.state === 'WALL_STICK') && !col.wallNormal) {
         // Vaulted over roof ledge onto the rooftop!
@@ -1084,6 +1192,10 @@ export class ShadowPhysics {
       }
       if (this.state === 'AIR') {
         this.state = 'GROUND';
+        this.isDiving = false;
+        this.isAirTricking = false;
+        this.isPointLaunching = false;
+        this.isAcrobaticLeap = false;
       }
     }
 

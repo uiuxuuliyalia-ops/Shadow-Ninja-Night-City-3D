@@ -7,11 +7,12 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { createGlobalSkyAndStars, createNightReflectionEnvMap } from './NightSkyEnvironment';
-import { NinjaCharacter, NinjaBiomechanicsContext, OutfitMode, SuitType } from './NinjaModel';
+import { HeroVersion, NinjaCharacter, NinjaBiomechanicsContext, OutfitMode, SuitType } from './NinjaModel';
 import { CityGenerator, BuildingData } from './CityGenerator';
 import { Chapter0SpireScene, Ch0FrameEvents } from './Chapter0SpireScene';
 import { AncientEastWorld } from './AncientEastWorld';
-import type { Chapter0Phase, GameMode, PlayableWorld, SubtitleCue } from './WorldTypes';
+import { AncientEastWarhorseMount } from './AncientEastWarhorseMount';
+import type { Chapter0Phase, GameMode, PlayableWorld, SubtitleCue, WorldInspectPrompt } from './WorldTypes';
 import { ShadowPhysics } from './ShadowPhysics';
 import { EnemiesManager, LootType } from './EnemiesManager';
 import { soundEngine, MusicTheme } from './SoundEngine';
@@ -37,6 +38,7 @@ import {
   ARSENAL_PRICES,
   BAG_ITEM_CONFIG,
   ENEMY_KILL_COINS,
+  HERO_VERSION_STORAGE_KEY,
   MISSION_BASE_COINS,
   REWARDED_AD_SHOP_COINS,
   WORLD_COIN_VALUE,
@@ -124,6 +126,7 @@ export const ShadowNinjaGame: React.FC = () => {
   const [currentLang, setCurrentLang] = useState<Language>(() => initialSave.settings.lang);
   const [currentSuit, setCurrentSuit] = useState<SuitType>(() => initialSave.selectedCostume ?? 'shadow');
   const [currentOutfit, setCurrentOutfit] = useState<OutfitMode>(() => initialSave.activeOutfit);
+  const [heroVersion, setHeroVersion] = useState<HeroVersion>(() => initialSave.settings.heroVersion ?? 'mocap_v2');
   const [unlockedSuits, setUnlockedSuits] = useState<SuitType[]>(() => initialSave.costumes);
   const [currentTimeOfDay, setCurrentTimeOfDay] = useState<TimeOfDay>(() => initialSave.settings.timeOfDay);
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() => initialSave.settings.graphicsQuality);
@@ -208,8 +211,15 @@ export const ShadowNinjaGame: React.FC = () => {
   const [missionComplete, setMissionComplete] = useState(false);
   const [trickBadge, setTrickBadge] = useState<string | null>(null);
   const [stealthPromptVisible, setStealthPromptVisible] = useState(false);
+  const [inspectPrompt, setInspectPrompt] = useState<WorldInspectPrompt | null>(null);
+  const [inspectLore, setInspectLore] = useState<WorldInspectPrompt | null>(null);
+  const [isMountedHud, setIsMountedHud] = useState(false);
+  const [nearHorsePrompt, setNearHorsePrompt] = useState(false);
   const trickTimeoutRef = useRef<number | null>(null);
+  const inspectLoreTimeoutRef = useRef<number | null>(null);
   const radarCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const nearHorsePromptRef = useRef(false);
+  const warhorseMountRef = useRef<AncientEastWarhorseMount | null>(null);
 
   // Dynamic Night Missions, Modes & Chapter 0 Prologue States
   const [gameMode, setGameMode] = useState<GameMode>(() => (initialSave.gameMode as GameMode) || 'mission_ch0');
@@ -272,6 +282,7 @@ export const ShadowNinjaGame: React.FC = () => {
     strafe: 0,
     jump: false,
     sprint: false,
+    walk: false,
     shadowSwing: false,
     crouch: false,
     isInCombat: false,
@@ -309,6 +320,7 @@ export const ShadowNinjaGame: React.FC = () => {
   const isPausedRef = useRef(true);
   const currentSuitRef = useRef<SuitType>(initialSave.selectedCostume ?? 'shadow');
   const currentOutfitRef = useRef<OutfitMode>(initialSave.activeOutfit);
+  const heroVersionRef = useRef<HeroVersion>(initialSave.settings.heroVersion ?? 'mocap_v2');
   const currentLangRef = useRef<Language>(currentLang);
   const graphicsQualityRef = useRef<GraphicsQuality>(graphicsQuality);
   const skillsRef = useRef<SkillLevels>(skills);
@@ -340,6 +352,7 @@ export const ShadowNinjaGame: React.FC = () => {
   const shadowTraversalPullTargetRef = useRef<{ bandit: any; timer: number } | null>(null);
   const stealthTargetRef = useRef<any>(null);
   const stealthPromptVisibleRef = useRef<boolean>(false);
+  const inspectPromptIdRef = useRef<string | null>(null);
   const timeOffsetRef = useRef<number>(
     initialSave.settings.timeOfDay === 'day' ? 450 : initialSave.settings.timeOfDay === 'night' ? 2520 : 1440
   );
@@ -412,6 +425,7 @@ export const ShadowNinjaGame: React.FC = () => {
         musicMuted,
         timeOfDay: currentTimeOfDay,
         graphicsQuality,
+        heroVersion,
         cameraSettings: {
           invertX,
           invertY,
@@ -449,6 +463,7 @@ export const ShadowNinjaGame: React.FC = () => {
     musicMuted,
     currentTimeOfDay,
     graphicsQuality,
+    heroVersion,
     invertX,
     invertY,
     cameraSensitivity,
@@ -493,6 +508,7 @@ export const ShadowNinjaGame: React.FC = () => {
     musicMuted,
     currentTimeOfDay,
     graphicsQuality,
+    heroVersion,
     invertX,
     invertY,
     cameraSensitivity,
@@ -588,6 +604,10 @@ export const ShadowNinjaGame: React.FC = () => {
       soundEngine.setMusicMuted(merged.settings.musicMuted);
       setCurrentTimeOfDay(merged.settings.timeOfDay);
       setGraphicsQuality(merged.settings.graphicsQuality);
+      const nextHeroVer: HeroVersion = merged.settings.heroVersion ?? 'mocap_v2';
+      setHeroVersion(nextHeroVer);
+      heroVersionRef.current = nextHeroVer;
+      shadowHeroRef.current?.setHeroVersion(nextHeroVer);
       setInvertX(merged.settings.cameraSettings.invertX);
       setInvertY(merged.settings.cameraSettings.invertY);
       setCameraSensitivity(merged.settings.cameraSettings.sensitivity);
@@ -802,6 +822,7 @@ export const ShadowNinjaGame: React.FC = () => {
 
   const comboTimerRef = useRef<number | null>(null);
   const combatTimerRef = useRef<number>(0);
+  const practiceCombatUntilRef = useRef<number>(0);
   const shadowSenseActiveRef = useRef<boolean>(false);
   const t = translations[currentLang];
 
@@ -832,6 +853,23 @@ export const ShadowNinjaGame: React.FC = () => {
     }
     soundEngine.playCoinPickup();
     saveShadowNinjaSave({ ...saveSnapshotRef.current, activeOutfit: outfit });
+  };
+
+  const handleSelectHeroVersion = (version: HeroVersion) => {
+    setHeroVersion(version);
+    heroVersionRef.current = version;
+    localStorage.setItem(HERO_VERSION_STORAGE_KEY, version);
+    if (shadowHeroRef.current) {
+      shadowHeroRef.current.setHeroVersion(version);
+    }
+    soundEngine.playCoinPickup();
+    saveShadowNinjaSave({
+      ...saveSnapshotRef.current,
+      settings: {
+        ...saveSnapshotRef.current.settings,
+        heroVersion: version,
+      },
+    });
   };
 
   const handleSelectTimeOfDay = (time: TimeOfDay) => {
@@ -1553,8 +1591,12 @@ export const ShadowNinjaGame: React.FC = () => {
     currentSuitRef.current = nextSuit;
     setCurrentOutfit(fresh.activeOutfit);
     currentOutfitRef.current = fresh.activeOutfit;
+    const nextHeroVer: HeroVersion = fresh.settings.heroVersion ?? 'mocap_v2';
+    setHeroVersion(nextHeroVer);
+    heroVersionRef.current = nextHeroVer;
     shadowHeroRef.current?.setSuit(nextSuit);
     shadowHeroRef.current?.setOutfit(fresh.activeOutfit);
+    shadowHeroRef.current?.setHeroVersion(nextHeroVer);
     setSkills(fresh.skills);
     setShurikensCount(fresh.inventory.shuriken);
     setSmokeCount(fresh.inventory.smokeBombs);
@@ -1923,6 +1965,11 @@ export const ShadowNinjaGame: React.FC = () => {
     const globalSky = createGlobalSkyAndStars();
     scene.add(globalSky.group);
 
+    // Rideable Samurai Warhorse (#19) for Ancient East Night Metropolis
+    const warhorseMount = new AncientEastWarhorseMount(graphicsQualityRef.current !== 'low');
+    warhorseMountRef.current = warhorseMount;
+    scene.add(warhorseMount.group);
+
     // Hardware PBR Reflections via Procedural Nocturnal Horizon IBL (skipped on software renderers)
     let pmremGen: THREE.PMREMGenerator | null = null;
     let envRT: THREE.WebGLRenderTarget | null = null;
@@ -2100,7 +2147,7 @@ export const ShadowNinjaGame: React.FC = () => {
     };
     physicsRef.current = physics;
 
-    const shadowHero = new NinjaCharacter();
+    const shadowHero = new NinjaCharacter(heroVersionRef.current);
     shadowHeroRef.current = shadowHero;
     shadowHero.setSuit(currentSuitRef.current);
     shadowHero.setOutfit(currentOutfitRef.current);
@@ -2332,6 +2379,7 @@ export const ShadowNinjaGame: React.FC = () => {
         }
       }
       combatTimerRef.current = 4.0;
+      shadowHero.triggerHitReaction(amount >= 18);
     };
 
     const handleCh0Events = (ch0: Chapter0SpireScene, ev: Ch0FrameEvents) => {
@@ -2442,6 +2490,23 @@ export const ShadowNinjaGame: React.FC = () => {
         stealthPromptVisibleRef.current = false;
         setStealthPromptVisible(false);
       }
+      if (inspectPromptIdRef.current !== null) {
+        inspectPromptIdRef.current = null;
+        setInspectPrompt(null);
+      }
+      setInspectLore(null);
+      if (inspectLoreTimeoutRef.current) {
+        window.clearTimeout(inspectLoreTimeoutRef.current);
+        inspectLoreTimeoutRef.current = null;
+      }
+      physics.dismountHorse(false);
+      setIsMountedHud(false);
+      if (nearHorsePromptRef.current) {
+        nearHorsePromptRef.current = false;
+        setNearHorsePrompt(false);
+      }
+      warhorseMount.dismountAt(new THREE.Vector3(6.5, 0, -10.5), -0.45);
+      warhorseMount.setWorldVisibility(mode === 'free_ancient');
       beaconGroup.visible = false;
       setCurrentMission(null);
       setBanditsRemaining(0);
@@ -2501,7 +2566,7 @@ export const ShadowNinjaGame: React.FC = () => {
 
         physics.maxSkyAltitude = 110;
         physics.minFloorY = -0.6;
-        physics.mapBoundsHalf = 118;
+        physics.mapBoundsHalf = 162;
 
         const sp = anc.getSpawnPoint();
         physics.releaseShadowTraversal(false);
@@ -2524,7 +2589,7 @@ export const ShadowNinjaGame: React.FC = () => {
         scene.add(mod.cityGroup);
 
         physics.maxSkyAltitude = 120;
-        physics.minFloorY = 0.6;
+        physics.minFloorY = 0.0;
         physics.mapBoundsHalf = 202;
 
         const sb = pickSafeRoofBuilding(mod.buildings) || mod.buildings[0];
@@ -2668,7 +2733,7 @@ export const ShadowNinjaGame: React.FC = () => {
       }
       if (e.code === 'Escape') {
         e.preventDefault();
-        inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, shadowSwing: false, crouch: false, isInCombat: false, isAttacking: false };
+        inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, walk: false, shadowSwing: false, crouch: false, isInCombat: false, isAttacking: false };
         if (document.pointerLockElement) {
           document.exitPointerLock?.();
         }
@@ -2774,6 +2839,11 @@ export const ShadowNinjaGame: React.FC = () => {
         case 'ShiftRight':
           inputRef.current.sprint = true;
           break;
+        case 'AltLeft':
+        case 'AltRight':
+          e.preventDefault();
+          inputRef.current.walk = true;
+          break;
         case 'KeyE': {
           if (gameModeRef.current === 'mission_ch0' && ch0SceneRef.current && ch0PhaseRef.current === 'fall_grapple') {
             const ch0 = ch0SceneRef.current;
@@ -2791,6 +2861,13 @@ export const ShadowNinjaGame: React.FC = () => {
               soundEngine.playShadowTraversalShoot();
               break;
             }
+          }
+          if (physics.isMounted) {
+            const hp = physics.position.clone();
+            const hy = physics.facingAngle;
+            physics.dismountHorse(false);
+            warhorseMount.dismountAt(hp, hy);
+            setIsMountedHud(false);
           }
           inputRef.current.shadowSwing = true;
           if (physics.state !== 'SWINGING') {
@@ -2852,26 +2929,28 @@ export const ShadowNinjaGame: React.FC = () => {
             cinematicFinisherTimerRef.current = 1.0; // Trigger dramatic low camera
             triggerTrickBanner(currentLang === 'ru' ? '🗡️ ДОБИВАНИЕ КАТАНОЙ И ВЛОЖЕНИЕ В НОЖНЫ! +250' : '🗡️ SHADOW ORDER EXECUTE & SHEATH! +250');
             combatTimerRef.current = 4.0;
+            practiceCombatUntilRef.current = performance.now() + 2800;
           } else {
             katanaStanceRef.current = (katanaStanceRef.current + 1) % 3;
             lastKatanaTimeRef.current = Date.now();
             const stanceFwd = new THREE.Vector3(Math.sin(physics.facingAngle), 0, Math.cos(physics.facingAngle)).normalize();
             if (physics.state === 'GROUND') {
-              physics.velocity.addScaledVector(stanceFwd, 3.8);
+              physics.velocity.addScaledVector(stanceFwd, 2.4);
             }
             shadowHero.triggerKatanaStance(katanaStanceRef.current);
             pendingStrikeImpactRef.current = {
               series: 0,
               strike: katanaStanceRef.current,
               forward: stanceFwd,
-              forwardImpulse: 0.8,
-              impactAtProgress: 0.48,
+              forwardImpulse: 0.7,
+              impactAtProgress: 0.44,
               weapon: activeWeaponRef.current?.type ?? null,
             };
             const stanceNamesRu = ['⚔️ КРУГОВОЙ ВЗМАХ КАТАНОЙ! (I)', '⚔️ РАССЕЧЕНИЕ В ПРЫЖКЕ! (II)', '🌪️ ВИХРЬ 360° БУРЯ КЛИНКА! (III)'];
             const stanceNamesEn = ['⚔️ HORIZONTAL CIRCULAR SLASH! (I)', '⚔️ LEAPING OVERHEAD CLEAVE! (II)', '🌪️ 360° CYCLONE BLADE WHIRLWIND! (III)'];
             triggerTrickBanner(currentLang === 'ru' ? stanceNamesRu[katanaStanceRef.current] : stanceNamesEn[katanaStanceRef.current]);
             combatTimerRef.current = 4.0;
+            practiceCombatUntilRef.current = performance.now() + 2800;
           }
           break;
         }
@@ -2892,21 +2971,21 @@ export const ShadowNinjaGame: React.FC = () => {
             }
           }
 
-          // KATANA PARRY & DEFLECT WITH BLADE STANCE COUNTER
+          // KATANA PARRY & INSTANT RIPOSTE COUNTER-LUNGE
           const parried = enemies.triggerParry();
           katanaStanceRef.current = (katanaStanceRef.current + 1) % 3;
           lastKatanaTimeRef.current = Date.now();
           const counterFwd = new THREE.Vector3(Math.sin(physics.facingAngle), 0, Math.cos(physics.facingAngle)).normalize();
           if (physics.state === 'GROUND') {
-            physics.velocity.addScaledVector(counterFwd, 4.0);
+            physics.velocity.addScaledVector(counterFwd, 2.8);
           }
-          shadowHero.triggerKatanaStance(katanaStanceRef.current);
+          shadowHero.triggerKatanaParry(true);
           pendingStrikeImpactRef.current = {
             series: 0,
-            strike: katanaStanceRef.current,
+            strike: 3,
             forward: counterFwd,
-            forwardImpulse: 0.8,
-            impactAtProgress: 0.48,
+            forwardImpulse: 0.9,
+            impactAtProgress: 0.44,
             weapon: activeWeaponRef.current?.type ?? null,
           };
           if (parried) {
@@ -2915,10 +2994,11 @@ export const ShadowNinjaGame: React.FC = () => {
           }
           triggerTrickBanner(
             parried
-              ? (currentLang === 'ru' ? '⚔️ ПАРИРОВАНИЕ КАТАНОЙ!' : '⚔️ KATANA PARRY DEFLECT!')
-              : (currentLang === 'ru' ? '⚔️ КОНТРУДАР КАТАНОЙ!' : '⚔️ KATANA COUNTER STANCE!')
+              ? (currentLang === 'ru' ? '⚔️ ПАРИРОВАНИЕ И РИПОСТ!' : '⚔️ PARRY & RIPOSTE!')
+              : (currentLang === 'ru' ? '⚔️ ЗАЩИТА И ВЫПАД-РИПОСТ!' : '⚔️ GUARD & RIPOSTE THRUST!')
           );
           combatTimerRef.current = 4.0;
+          practiceCombatUntilRef.current = performance.now() + 2800;
           break;
         }
         case 'KeyQ': {
@@ -3028,6 +3108,51 @@ export const ShadowNinjaGame: React.FC = () => {
           }
           break;
         }
+        case 'KeyG': {
+          const info = city.triggerInspect?.(physics.position) ?? null;
+          if (info) {
+            shadowHero.triggerInteract();
+            soundEngine.playAncientInspect(info.soundKind);
+            setInspectLore(info);
+            if (inspectLoreTimeoutRef.current) window.clearTimeout(inspectLoreTimeoutRef.current);
+            inspectLoreTimeoutRef.current = window.setTimeout(() => {
+              setInspectLore(null);
+            }, 4600);
+          }
+          break;
+        }
+        case 'KeyH': {
+          if (gameModeRef.current !== 'free_ancient') break;
+          if (physics.isMounted) {
+            const horsePos = physics.position.clone();
+            const horseYaw = physics.facingAngle;
+            physics.dismountHorse(true);
+            warhorseMount.dismountAt(horsePos, horseYaw);
+            setIsMountedHud(false);
+            soundEngine.playHorseMount(false);
+            triggerTrickBanner(translations[currentLangRef.current].horseDismountedBanner);
+          } else if (physics.state === 'GROUND' || physics.position.y <= 9.5) {
+            const stables = city.getHorseStablePoints?.() ?? [];
+            let mountPos = physics.position;
+            let mountYaw = physics.facingAngle;
+            if (physics.position.distanceTo(warhorseMount.parkedPos) <= 4.5) {
+              mountPos = warhorseMount.parkedPos;
+              mountYaw = warhorseMount.parkedYaw;
+            } else {
+              const nearStable = stables.find((st) => st.pos.distanceTo(physics.position) <= 4.5);
+              if (nearStable) {
+                mountPos = nearStable.pos;
+                mountYaw = nearStable.yaw;
+              }
+            }
+            physics.mountHorse(mountPos, mountYaw);
+            warhorseMount.mountAt(physics.position, physics.facingAngle);
+            setIsMountedHud(true);
+            soundEngine.playHorseMount(true);
+            triggerTrickBanner(translations[currentLangRef.current].horseMountedBanner);
+          }
+          break;
+        }
         case 'KeyB':
           setCameraMode((m) => {
             const next = m === 'dynamic' ? 'cinematic' : 'dynamic';
@@ -3068,6 +3193,10 @@ export const ShadowNinjaGame: React.FC = () => {
         case 'ShiftLeft':
         case 'ShiftRight':
           inputRef.current.sprint = false;
+          break;
+        case 'AltLeft':
+        case 'AltRight':
+          inputRef.current.walk = false;
           break;
         case 'KeyC':
         case 'ControlLeft':
@@ -3201,7 +3330,7 @@ export const ShadowNinjaGame: React.FC = () => {
 
       // 5-STRIKE COMBO (Katana/Ninjato/Bat or Wushu Knuckles)
       const now = Date.now();
-      if (now - lastComboTimeRef.current > 1550) {
+      if (now - lastComboTimeRef.current > 2200) {
         comboSeriesRef.current = activeSeries;
         comboStrikeRef.current = 0;
       } else {
@@ -3218,24 +3347,24 @@ export const ShadowNinjaGame: React.FC = () => {
 
       const strikeAngle = physics.facingAngle;
       const forward = new THREE.Vector3(Math.sin(strikeAngle), 0, Math.cos(strikeAngle)).normalize();
-      let stepImpulse = 4.2;
+      let stepImpulse = 2.6;
 
       if (autoTarget && autoTarget.distance > 1.6) {
         const gap = Math.min(autoTarget.distance - 1.45, 3.6);
         stepImpulse = Math.max(stepImpulse, Math.min(13.5, gap * 3.8));
       }
 
-      if (currentStrike === 0) stepImpulse = Math.max(stepImpulse, 4.5);
-      else if (currentStrike === 1) stepImpulse = Math.max(stepImpulse, 4.8);
-      else if (currentStrike === 2) stepImpulse = Math.max(stepImpulse, 4.2);
-      else if (currentStrike === 3) stepImpulse = Math.max(stepImpulse, 5.8);
-      else if (currentStrike === 4) stepImpulse = Math.max(stepImpulse, 4.8);
+      if (currentStrike === 0) stepImpulse = Math.max(stepImpulse, 2.6);
+      else if (currentStrike === 1) stepImpulse = Math.max(stepImpulse, 3.0);
+      else if (currentStrike === 2) stepImpulse = Math.max(stepImpulse, 2.8);
+      else if (currentStrike === 3) stepImpulse = Math.max(stepImpulse, 4.2);
+      else if (currentStrike === 4) stepImpulse = Math.max(stepImpulse, 3.2);
 
       if (physics.state === 'GROUND') {
         physics.velocity.addScaledVector(forward, stepImpulse);
       }
 
-      const strikeDur = currentStrike === 4 ? 0.56 : 0.48;
+      const strikeDur = currentStrike === 4 ? 0.92 : 0.80;
       shadowHero.triggerComboSeriesStrike(currentSeries, currentStrike, strikeDur);
 
       pendingStrikeImpactRef.current = {
@@ -3243,7 +3372,7 @@ export const ShadowNinjaGame: React.FC = () => {
         strike: currentStrike,
         forward,
         forwardImpulse: stepImpulse * 0.2,
-        impactAtProgress: currentStrike === 4 ? 0.46 : 0.50,
+        impactAtProgress: 0.44,
         weapon: equipped?.type ?? null,
       };
 
@@ -3274,6 +3403,7 @@ export const ShadowNinjaGame: React.FC = () => {
       }
 
       combatTimerRef.current = 4.0;
+      practiceCombatUntilRef.current = performance.now() + 2800;
     };
 
     let wasPointerLocked = document.pointerLockElement === container;
@@ -3422,6 +3552,13 @@ export const ShadowNinjaGame: React.FC = () => {
         // RIGHT CLICK: SMART CONTEXTUAL KUNAI GRAPPLE-STRIKE / KAGINAWA ZIP / WIRE-ZIP
         e.preventDefault();
         requestSafePointerLock();
+        if (physics.isMounted) {
+          const hp = physics.position.clone();
+          const hy = physics.facingAngle;
+          physics.dismountHorse(false);
+          warhorseMount.dismountAt(hp, hy);
+          setIsMountedHud(false);
+        }
 
         const lookDir = new THREE.Vector3(
           -Math.sin(camAngleRef.current.yaw),
@@ -3589,7 +3726,7 @@ export const ShadowNinjaGame: React.FC = () => {
       wasPointerLocked = isLocked;
       setIsPointerLocked(isLocked);
       if (!isLocked) {
-        inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, shadowSwing: false, crouch: false, isInCombat: false, isAttacking: false };
+        inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, walk: false, shadowSwing: false, crouch: false, isInCombat: false, isAttacking: false };
       }
     };
 
@@ -3600,7 +3737,7 @@ export const ShadowNinjaGame: React.FC = () => {
     };
 
     const onBlur = () => {
-      inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, shadowSwing: false, crouch: false, isInCombat: false, isAttacking: false };
+      inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, walk: false, shadowSwing: false, crouch: false, isInCombat: false, isAttacking: false };
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -3968,17 +4105,23 @@ export const ShadowNinjaGame: React.FC = () => {
       }
 
       const nearestActiveEnemy = enemies.bandits.find(
-        (b) => b.state !== 'KNOCKED_OUT' && b.state !== 'DISSOLVING' && b.position.distanceTo(physics.position) < 18
+        (b) => b.state !== 'KNOCKED_OUT' && b.state !== 'DISSOLVING' && b.position.distanceTo(physics.position) < 5.5
       );
       const isCh0Combat =
         gameModeRef.current === 'mission_ch0' &&
         (ch0PhaseRef.current === 'boss_duel' || ch0PhaseRef.current === 'bullet_parry');
       const isAttacking = shadowHero.isAttacking();
-      // When no active enemies remain nearby and player is not attacking, smoothly ease into upright idle within 0.3s
-      if (!nearestActiveEnemy && !isCh0Combat && !isAttacking && combatTimerRef.current > 0.3) {
+      if (physics.isSprinting || physics.state !== 'GROUND' || physics.isDodging || activeWeaponRef.current !== null) {
+        practiceCombatUntilRef.current = 0;
+      }
+      const hasPracticeStanceHold = performance.now() < practiceCombatUntilRef.current;
+      // Hold En Garde readiness for ~2.8s after strikes/parries, then smoothly lower katana when idle
+      if (hasPracticeStanceHold && combatTimerRef.current < 0.25) {
+        combatTimerRef.current = 0.25;
+      } else if (!nearestActiveEnemy && !isCh0Combat && !isAttacking && !hasPracticeStanceHold && combatTimerRef.current > 0.3) {
         combatTimerRef.current = Math.min(combatTimerRef.current, 0.3);
       }
-      const isInCombat = !!nearestActiveEnemy || isCh0Combat || combatTimerRef.current > 0;
+      const isInCombat = !!nearestActiveEnemy || isCh0Combat || combatTimerRef.current > 0 || hasPracticeStanceHold;
 
       if (!isPausedRef.current) {
         inputRef.current.isInCombat = isInCombat;
@@ -4001,6 +4144,32 @@ export const ShadowNinjaGame: React.FC = () => {
         const pickedWorldCoins = city.updateCoins(dt, physics.position);
         if (pickedWorldCoins > 0) {
           collectWorldCoinsRef.current(pickedWorldCoins);
+        }
+        const nextInspect = city.getInspectPrompt?.(physics.position) ?? null;
+        const nextInspectId = nextInspect ? nextInspect.id : null;
+        if (nextInspectId !== inspectPromptIdRef.current) {
+          inspectPromptIdRef.current = nextInspectId;
+          setInspectPrompt(nextInspect);
+        }
+        let isNearHorse = false;
+        if (gameModeRef.current === 'free_ancient' && !physics.isMounted && nextInspectId === null) {
+          if (physics.position.distanceToSquared(warhorseMount.parkedPos) <= 20.25) {
+            isNearHorse = true;
+          } else {
+            const stables = city.getHorseStablePoints?.();
+            if (stables) {
+              for (const st of stables) {
+                if (physics.position.distanceToSquared(st.pos) <= 20.25) {
+                  isNearHorse = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        if (isNearHorse !== nearHorsePromptRef.current) {
+          nearHorsePromptRef.current = isNearHorse;
+          setNearHorsePrompt(isNearHorse);
         }
 
         // --- CHAPTER 0 PROLOGUE PROGRESSION & SUBTITLES ---
@@ -4200,23 +4369,26 @@ export const ShadowNinjaGame: React.FC = () => {
       let diff = physics.facingAngle - shadowHero.mesh.rotation.y;
       while (diff < -Math.PI) diff += Math.PI * 2;
       while (diff > Math.PI) diff -= Math.PI * 2;
-      shadowHero.mesh.rotation.y += diff * Math.min(1, dt * (isAttacking || activeWeaponRef.current?.type === 'rifle' ? 34 : 18));
+      shadowHero.mesh.rotation.y += diff * Math.min(1, dt * (isAttacking || activeWeaponRef.current?.type === 'rifle' ? 28 : 13));
 
-      // Dynamic body pitch (athletic lean into wall run, swan dive, or acrobatic tumble)
+      // Dynamic body pitch (Mocap v2 handles its own calibrated pivot lean so outer mesh never double-pitches)
       let targetPitch = 0;
-      if (physics.state === 'WALL_RUN') {
-        targetPitch = 0.35; // Athletic forward lean against the wall facade
-      } else if (physics.state === 'WALL_STICK') {
-        targetPitch = 0.15; // 4-point wall cling
-      } else if (physics.state === 'AIR') {
-        if (physics.isDiving) {
-          targetPitch = 0.68; // Swan-dive looking down towards the streets
-        } else if (physics.isAirTricking) {
-          targetPitch = Math.sin(physics.airTrickRotation) * 0.45;
-        } else if (physics.isAcrobaticLeap) {
-          targetPitch = -0.18; // Athletic forward leap launch angle
-        } else {
-          targetPitch = Math.max(-0.35, Math.min(0.35, -physics.velocity.y * 0.012));
+      const isMocapActive = shadowHero.currentHeroVersion === 'mocap_v2' && shadowHero.isMocapReady();
+      if (!isMocapActive) {
+        if (physics.state === 'WALL_RUN') {
+          targetPitch = 0.35; // Athletic forward lean against the wall facade
+        } else if (physics.state === 'WALL_STICK') {
+          targetPitch = 0.15; // 4-point wall cling
+        } else if (physics.state === 'AIR') {
+          if (physics.isDiving) {
+            targetPitch = 0.68; // Swan-dive looking down towards the streets
+          } else if (physics.isAirTricking) {
+            targetPitch = Math.sin(physics.airTrickRotation) * 0.45;
+          } else if (physics.isAcrobaticLeap) {
+            targetPitch = -0.18; // Athletic forward leap launch angle
+          } else {
+            targetPitch = Math.max(-0.35, Math.min(0.35, -physics.velocity.y * 0.012));
+          }
         }
       }
       shadowHero.mesh.rotation.x = THREE.MathUtils.damp(
@@ -4302,6 +4474,9 @@ export const ShadowNinjaGame: React.FC = () => {
       _bioCtx.grappleAnchorWorld = physics.state === 'SWINGING' && physics.activeAnchor ? physics.activeAnchor.point : null;
       _bioCtx.verticalVelocity = physics.velocity.y;
       _bioCtx.yawVelocity = yawVel;
+      _bioCtx.isWalking = physics.isWalking;
+      _bioCtx.aimPitch = camAngleRef.current.pitch;
+      _bioCtx.isDead = healthRef.current <= 0;
 
       shadowHero.update(
         dt,
@@ -4325,7 +4500,25 @@ export const ShadowNinjaGame: React.FC = () => {
         physics.isSkidTurning,
         physics.skidTurnSign,
         physics.accelForwardLean,
-        _bioCtx
+        _bioCtx,
+        physics.isMounted
+      );
+
+      warhorseMount.update(
+        dt,
+        physics.position,
+        physics.facingAngle,
+        horizSpeed,
+        physics.velocity.y,
+        physics.state === 'GROUND',
+        physics.bankAngle,
+        (isGallop) => {
+          soundEngine.playHorseHoof(isGallop);
+          if (isGallop) {
+            spawnLandingBurst(physics.position, 9, false);
+          }
+          city.notifyPedestrianThreat(physics.position, isGallop ? 15 : 8, 2.2);
+        }
       );
 
       // Animate 3D Mission Laser Beacon
@@ -4562,6 +4755,7 @@ export const ShadowNinjaGame: React.FC = () => {
             if (remaining > 0) {
               setHealth((h) => Math.max(0, h - remaining));
             }
+            shadowHero.triggerHitReaction(damage >= 18);
             combatTimerRef.current = 4.0;
           },
           city.obstacles,
@@ -4619,6 +4813,9 @@ export const ShadowNinjaGame: React.FC = () => {
       // CAMERA FOLLOW & BUILDING COLLISION AVOIDANCE
       let baseDist =
         cameraModeRef.current === 'cinematic' ? 8.5 : 6.2 + Math.min(totalSpeed * 0.08, 3.2);
+      if (physics.isMounted) {
+        baseDist += 1.6;
+      }
       if (cinematicFinisherTimerRef.current > 0) {
         baseDist = 3.8; // Tight dramatic framing for finisher
       }
@@ -4710,8 +4907,9 @@ export const ShadowNinjaGame: React.FC = () => {
 
       const diveFov = physics.isDiving ? 12 : 0;
       const launchFov = physics.isPointLaunching ? 15 : 0;
+      const gallopFov = physics.isMounted && totalSpeed > 22 ? 6 : 0;
       const slowMoZoom = slowMoTimerRef.current > 0 ? -6.5 : 0; // Cinematic impact punch-in
-      const targetFov = 62 + Math.min(totalSpeed * 0.55, 24) + diveFov + launchFov + slowMoZoom;
+      const targetFov = 62 + Math.min(totalSpeed * 0.55, 24) + diveFov + launchFov + gallopFov + slowMoZoom;
       camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 9, rawDt);
       camera.updateProjectionMatrix();
 
@@ -4752,7 +4950,7 @@ export const ShadowNinjaGame: React.FC = () => {
           const cx = w / 2;
           const cy = h / 2;
           const R = cx - 14;
-          const maxRadarRange = 145;
+          const maxRadarRange = gameModeRef.current === 'free_ancient' ? 165 : 145;
           const scale = (R - 4) / maxRadarRange;
 
           ctx.clearRect(0, 0, w, h);
@@ -4944,6 +5142,22 @@ export const ShadowNinjaGame: React.FC = () => {
             }
           }
 
+          // Parked Warhorse marker on Ancient East radar when dismounted
+          if (gameModeRef.current === 'free_ancient' && !physics.isMounted && warhorseMount.visible) {
+            const [hx, hy] = worldToRadar(warhorseMount.parkedPos.x, warhorseMount.parkedPos.z);
+            ctx.fillStyle = '#f59e0b';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(hx, hy - 5);
+            ctx.lineTo(hx + 4.5, hy);
+            ctx.lineTo(hx, hy + 5);
+            ctx.lineTo(hx - 4.5, hy);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+
           // Center Player Chevron (pointing forward/up)
           ctx.fillStyle = '#f8fafc';
           ctx.strokeStyle = '#dc2626';
@@ -5028,6 +5242,8 @@ export const ShadowNinjaGame: React.FC = () => {
         missionCompleteTimeoutRef.current = null;
       }
       globalSky.dispose();
+      warhorseMount.dispose();
+      shadowHero.dispose();
       envRT?.dispose();
       pmremGen?.dispose();
       city?.dispose?.();
@@ -5073,6 +5289,9 @@ export const ShadowNinjaGame: React.FC = () => {
             const b = pickSafeRoofBuilding(cityRef.current!.buildings) || cityRef.current!.buildings[0];
             return new THREE.Vector3(b.center.x, b.roofY, b.center.z);
           })();
+      physicsRef.current.dismountHorse(false);
+      setIsMountedHud(false);
+      warhorseMountRef.current?.dismountAt(new THREE.Vector3(6.5, 0, -10.5), -0.45);
       physicsRef.current.position.copy(sp);
       physicsRef.current.prevPosition.copy(sp);
       physicsRef.current.velocity.set(0, 0, 0);
@@ -5189,6 +5408,46 @@ export const ShadowNinjaGame: React.FC = () => {
         <div className="absolute top-[56%] left-1/2 -translate-x-1/2 z-20 pointer-events-none">
           <div className="bg-[#070b16]/92 backdrop-blur-xl border border-emerald-400/60 text-emerald-300 font-bold text-xs tracking-wider px-3.5 py-1.5 shinobi-bevel-sm shadow-2xl flex items-center gap-2">
             <span>{t.stealthTakedownPrompt}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Secret Inspection Context Prompt ([G]) */}
+      {screenMode === 'playing' && !stealthPromptVisible && inspectPrompt && (
+        <div className="absolute top-[60%] left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+          <div className="bg-[#070b16]/94 border border-emerald-400/70 text-emerald-200 font-bold text-xs tracking-wider px-4 py-1.5 shinobi-bevel-sm shadow-xl flex items-center gap-2">
+            <span>
+              {t.inspectPromptPrefix}{' '}
+              {(t as unknown as Record<string, string>)[inspectPrompt.titleKey] ?? inspectPrompt.id}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Armored Warhorse Mount Prompt ([H]) */}
+      {screenMode === 'playing' &&
+        gameMode === 'free_ancient' &&
+        !stealthPromptVisible &&
+        !inspectPrompt &&
+        nearHorsePrompt &&
+        !isMountedHud && (
+          <div className="absolute top-[60%] left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+            <div className="bg-[#070b16]/94 border border-amber-400/70 text-amber-200 font-bold text-xs tracking-wider px-4 py-1.5 shinobi-bevel-sm shadow-xl flex items-center gap-2">
+              <span>{t.horseMountPrompt}</span>
+            </div>
+          </div>
+        )}
+
+      {/* Secret Inspection Lore Banner */}
+      {screenMode === 'playing' && inspectLore && (
+        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-md w-[90%]">
+          <div className="bg-[#070b16]/95 border border-emerald-400/65 px-4 py-2.5 shinobi-bevel shadow-2xl">
+            <div className="text-emerald-300 font-shinobi font-bold text-xs tracking-wider uppercase">
+              {(t as unknown as Record<string, string>)[inspectLore.titleKey] ?? inspectLore.id}
+            </div>
+            <div className="text-slate-200 text-xs mt-1 leading-relaxed">
+              {(t as unknown as Record<string, string>)[inspectLore.descKey] ?? ''}
+            </div>
           </div>
         </div>
       )}
@@ -5525,16 +5784,34 @@ export const ShadowNinjaGame: React.FC = () => {
         </div>
       )}
 
-      {/* BOTTOM-RIGHT: 5-SLOT CIRCULAR WEAPON SELECTOR */}
+      {/* BOTTOM-RIGHT: MOUNTED WARHORSE SPEEDOMETER + 5-SLOT WEAPON SELECTOR */}
       {screenMode === 'playing' && !missionComplete && (
-        <div className="absolute bottom-4 right-4 z-20 pointer-events-auto">
-          <WeaponWheelHud
-            t={t}
-            bag={bag}
-            activeWeapon={activeWeapon}
-            partialWeapons={partialWeapons}
-            onSelectSlot={(slot) => selectWeaponSlotRef.current(slot)}
-          />
+        <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2.5 pointer-events-none">
+          {isMountedHud && (
+            <div className="bg-[#070b16]/94 border border-amber-400/55 shinobi-bevel-sm px-3.5 py-2 shadow-xl flex flex-col items-end">
+              <div className="flex items-baseline gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-widest text-amber-300 font-bold">
+                  {t.horseMountedLabel}
+                </span>
+                <span className="font-mono font-bold text-xl text-white tabular-nums leading-none">
+                  {speedKmh}
+                </span>
+                <span className="text-[10px] font-mono text-slate-400 uppercase">km/h</span>
+              </div>
+              <span className="text-[10px] text-slate-300 mt-1 whitespace-nowrap">
+                {t.horseControlsHint}
+              </span>
+            </div>
+          )}
+          <div className="pointer-events-auto">
+            <WeaponWheelHud
+              t={t}
+              bag={bag}
+              activeWeapon={activeWeapon}
+              partialWeapons={partialWeapons}
+              onSelectSlot={(slot) => selectWeaponSlotRef.current(slot)}
+            />
+          </div>
         </div>
       )}
 
@@ -5581,6 +5858,8 @@ export const ShadowNinjaGame: React.FC = () => {
         unlockedSuits={unlockedSuits}
         currentOutfit={currentOutfit}
         onSelectOutfit={handleSelectOutfit}
+        currentHeroVersion={heroVersion}
+        onSelectHeroVersion={handleSelectHeroVersion}
         coins={coins}
         level={playerLevel}
         highScore={Math.max(highScore, ninjaScore)}

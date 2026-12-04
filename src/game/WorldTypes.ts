@@ -36,6 +36,31 @@ export interface WorldCollisionResult {
   } | null;
 }
 
+export type InspectSoundKind =
+  | 'rift'
+  | 'gong'
+  | 'mechanism'
+  | 'wood_creak'
+  | 'scroll'
+  | 'harbor_bell'
+  | 'anvil_forge'
+  | 'well_echo'
+  | 'kakehi'
+  | 'dummy_strike'
+  | 'bath_steam'
+  | 'noodle_sizzle'
+  | 'biwa_pluck'
+  | 'horse_neigh'
+  | 'viaduct_wind';
+
+export interface WorldInspectPrompt {
+  id: string;
+  conceptId: number;
+  titleKey: string;
+  descKey: string;
+  soundKind: InspectSoundKind;
+}
+
 export interface PlayableWorld {
   cityGroup: THREE.Group;
   buildings: BuildingData[];
@@ -77,6 +102,12 @@ export interface PlayableWorld {
   respawnCoins(): void;
 
   notifyPedestrianThreat(pos: THREE.Vector3, radius?: number, duration?: number): void;
+
+  getInspectPrompt?(playerPos: THREE.Vector3): WorldInspectPrompt | null;
+
+  triggerInspect?(playerPos: THREE.Vector3): WorldInspectPrompt | null;
+
+  getHorseStablePoints?(): { pos: THREE.Vector3; yaw: number }[];
 
   getSpawnPoint?(): THREE.Vector3;
 

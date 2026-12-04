@@ -5,7 +5,7 @@
  * and backward-compatible SafeSave v2 adapters for window.PGF.
  */
 import type { Language } from './localization';
-import type { OutfitMode, SuitType } from './NinjaModel';
+import type { HeroVersion, OutfitMode, SuitType } from './NinjaModel';
 import type { TimeOfDay, GraphicsQuality } from './GameMenu';
 import type {
   AnySaveSyncPayload,
@@ -37,6 +37,8 @@ export const SAVE_V2_PRE_V3_BACKUP_KEY = `${SAVE_V2_KEY}-pre-v3-backup`;
 
 export const MAX_SAVE_BYTES = 150 * 1024;
 
+export const HERO_VERSION_STORAGE_KEY = 'ninja_hero_version';
+
 export const LEGACY_NINJA_KEYS: readonly string[] = [
   'ninja_lang',
   'ninja_suit',
@@ -46,6 +48,7 @@ export const LEGACY_NINJA_KEYS: readonly string[] = [
   'ninja_invert_x',
   'ninja_invert_y',
   'ninja_cam_smooth',
+  HERO_VERSION_STORAGE_KEY,
 ];
 
 const VALID_SUITS: readonly SuitType[] = ['shadow', 'ronin', 'ghost', 'oni', 'neon'];
@@ -323,6 +326,13 @@ function sanitizeGameMode(raw: unknown, fallback: GameModeId = 'mission_ch0'): G
   return fallback;
 }
 
+function sanitizeHeroVersion(raw: unknown, fallback: HeroVersion = 'mocap_v2'): HeroVersion {
+  if (raw === 'classic_v1' || raw === 'mocap_v2') {
+    return raw;
+  }
+  return fallback;
+}
+
 export function createDefaultSaveStateV3(): ShadowNinjaSaveStateV3 {
   const legacySuit = safeGetStorage('ninja_suit') as SuitType | null;
   const selectedCostume: SuitType =
@@ -380,6 +390,7 @@ export function createDefaultSaveStateV3(): ShadowNinjaSaveStateV3 {
       musicMuted: false,
       timeOfDay: 'sunset',
       graphicsQuality,
+      heroVersion: sanitizeHeroVersion(safeGetStorage(HERO_VERSION_STORAGE_KEY), 'mocap_v2'),
       cameraSettings: {
         invertX: safeGetStorage('ninja_invert_x') === 'true',
         invertY: safeGetStorage('ninja_invert_y') === 'true',
@@ -460,6 +471,7 @@ export function sanitizeSaveStateV3(
       typeof rawSettings.musicMuted === 'boolean' ? rawSettings.musicMuted : def.settings.musicMuted,
     timeOfDay,
     graphicsQuality,
+    heroVersion: sanitizeHeroVersion(rawSettings.heroVersion, def.settings.heroVersion ?? 'mocap_v2'),
     cameraSettings: {
       invertX:
         typeof rawCam.invertX === 'boolean' ? rawCam.invertX : def.settings.cameraSettings.invertX,
@@ -804,6 +816,10 @@ export function migrateShadowNinjaSaveV2ToV3(oldSave: unknown): ShadowNinjaSaveS
       graphicsQuality:
         ((rawSettings?.graphicsQuality ?? unwrapped.graphicsQuality) as GraphicsQuality) ||
         def.settings.graphicsQuality,
+      heroVersion: sanitizeHeroVersion(
+        rawSettings?.heroVersion ?? unwrapped.heroVersion,
+        def.settings.heroVersion ?? 'mocap_v2'
+      ),
       cameraSettings: isPlainRecord(rawSettings?.cameraSettings)
         ? (rawSettings.cameraSettings as unknown as SaveSettingsV3['cameraSettings'])
         : isPlainRecord(unwrapped.cameraSettings)
@@ -1116,6 +1132,10 @@ export function mergeShadowNinjaSyncPatch(
       graphicsQuality:
         ((patchSettings?.graphicsQuality ?? unwrapped.graphicsQuality) as GraphicsQuality) ||
         current.settings.graphicsQuality,
+      heroVersion: sanitizeHeroVersion(
+        patchSettings?.heroVersion ?? unwrapped.heroVersion,
+        current.settings.heroVersion ?? 'mocap_v2'
+      ),
       cameraSettings: {
         ...current.settings.cameraSettings,
         ...(patchCam
@@ -1202,6 +1222,7 @@ export function toSaveStateV2Compat(v3: ShadowNinjaSaveStateV3): ShadowNinjaSave
     musicMuted: s.settings.musicMuted,
     timeOfDay: s.settings.timeOfDay,
     graphicsQuality: s.settings.graphicsQuality,
+    heroVersion: s.settings.heroVersion ?? 'mocap_v2',
     cameraSettings: s.settings.cameraSettings,
     savedAt: Date.parse(s.lastUpdated) || Date.now(),
   };

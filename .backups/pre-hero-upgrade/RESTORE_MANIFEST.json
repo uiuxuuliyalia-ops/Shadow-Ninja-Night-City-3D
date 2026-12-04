@@ -1,0 +1,16 @@
+{
+  "checkpointName": "pre-hero-upgrade",
+  "createdAt": "2026-12-03T20:38:12.839Z",
+  "note": "Snapshot captured right after Stage VIII Ancient East Night Metropolis before 65-bone Ninja 2.0 hero upgrade",
+  "items": [
+    "src",
+    "public",
+    "docs",
+    "index.html",
+    "package.json",
+    "tsconfig.json",
+    "vite.config.ts",
+    "metadata.json",
+    "STORY_AND_CAMPAIGN.md"
+  ]
+}

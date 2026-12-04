@@ -1,8 +1,20 @@
 import * as THREE from 'three';
 import type { BuildingData, CityBlockMapData, RoadSpec, SteamVent, TrafficVehicle } from './CityGenerator';
-import type { PlayableWorld, WorldCollisionResult } from './WorldTypes';
+import type { PlayableWorld, WorldCollisionResult, WorldInspectPrompt } from './WorldTypes';
 import { createAncientEastMaterials, type AncientEastMaterialSet } from './AncientEastMaterials';
 import { AncientEastLivingDetails } from './AncientEastLivingDetails';
+import { AncientEastPhase5Builder } from './AncientEastPhase5Builder';
+import { AncientEastPhase6Builder } from './AncientEastPhase6Builder';
+import { AncientEastPhase7TownBuilder } from './AncientEastPhase7TownBuilder';
+import { AncientEastPhase7CrowdBuilder } from './AncientEastPhase7CrowdBuilder';
+import {
+  AncientEastPhase8MetropolisBuilder,
+  METROPOLIS_AVENUE_X,
+  METROPOLIS_AVENUE_Z,
+  METROPOLIS_CANAL_BRIDGE_XS,
+  WARHORSE_STABLE_POINTS,
+} from './AncientEastPhase8MetropolisBuilder';
+import { AncientEastPhase8TrafficBuilder } from './AncientEastPhase8TrafficBuilder';
 import {
   applyWorldBoxUvs,
   createFortressGateLeafGeo,
@@ -15,6 +27,7 @@ interface BobbingBoat {
   group: THREE.Group;
   baseY: number;
   phase: number;
+  amp?: number;
 }
 
 interface SwayingCloth {
@@ -73,7 +86,7 @@ export class AncientEastWorld implements PlayableWorld {
   public roadLinesX: RoadSpec[] = [];
   public roadLinesZ: RoadSpec[] = [];
   public cityBlocks: CityBlockMapData[] = [];
-  public citySize = 260;
+  public citySize = 360;
 
   private mats: AncientEastMaterialSet;
   private localMatsToDispose: THREE.Material[] = [];
@@ -87,6 +100,12 @@ export class AncientEastWorld implements PlayableWorld {
   private chiLight: THREE.PointLight | null = null;
   private chiCrystalMesh: THREE.Mesh | null = null;
   private livingDetails!: AncientEastLivingDetails;
+  private phase5!: AncientEastPhase5Builder;
+  private phase6!: AncientEastPhase6Builder;
+  private phase7Town!: AncientEastPhase7TownBuilder;
+  private phase7Crowd!: AncientEastPhase7CrowdBuilder;
+  private phase8Metropolis!: AncientEastPhase8MetropolisBuilder;
+  private phase8Traffic!: AncientEastPhase8TrafficBuilder;
 
   private petalPoints!: THREE.Points;
   private petalBasePositions!: Float32Array;
@@ -153,6 +172,54 @@ export class AncientEastWorld implements PlayableWorld {
       this.buildEasternRoof.bind(this)
     );
     this.cityGroup.add(this.livingDetails.group);
+    this.phase5 = new AncientEastPhase5Builder(
+      this.mats,
+      this.buildings,
+      this.obstacles,
+      this.addBuildingBox.bind(this),
+      this.buildEasternRoof.bind(this),
+      this.buildKomainuLion.bind(this),
+      this.buildChest.bind(this),
+      this.buildStoneToroLantern.bind(this)
+    );
+    this.cityGroup.add(this.phase5.group);
+    this.phase6 = new AncientEastPhase6Builder(
+      this.mats,
+      this.buildings,
+      this.obstacles,
+      this.addBuildingBox.bind(this),
+      this.buildEasternRoof.bind(this),
+      this.buildChest.bind(this),
+      this.buildStoneToroLantern.bind(this)
+    );
+    this.cityGroup.add(this.phase6.group);
+    this.phase7Town = new AncientEastPhase7TownBuilder(
+      this.mats,
+      this.buildings,
+      this.obstacles,
+      this.addBuildingBox.bind(this),
+      this.buildEasternRoof.bind(this),
+      this.buildChest.bind(this),
+      this.buildStoneToroLantern.bind(this)
+    );
+    this.cityGroup.add(this.phase7Town.group);
+    this.phase7Crowd = new AncientEastPhase7CrowdBuilder(this.mats);
+    this.cityGroup.add(this.phase7Crowd.group);
+    this.phase8Metropolis = new AncientEastPhase8MetropolisBuilder(
+      this.mats,
+      this.buildings,
+      this.obstacles,
+      this.addBuildingBox.bind(this),
+      this.buildEasternRoof.bind(this),
+      this.buildChest.bind(this)
+    );
+    this.cityGroup.add(this.phase8Metropolis.group);
+    this.phase8Traffic = new AncientEastPhase8TrafficBuilder(
+      this.mats,
+      this.getTrafficRoadSurfaceY.bind(this)
+    );
+    this.cityGroup.add(this.phase8Traffic.group);
+    this.vehicles.push(...this.phase8Traffic.vehicles);
     this.buildWildlifeAndAtmosphericVFX();
     this.flushInstancedDetails();
     this.buildSakuraPetalsAndParticles();
@@ -256,13 +323,13 @@ export class AncientEastWorld implements PlayableWorld {
   // 1. COURTYARD COBBLESTONE, AXIAL AVENUE, ZEN GARDEN, CANAL & MOUNTAINS
   // ---------------------------------------------------------------------------
   private buildTerrainWalkwaysAndRiver() {
-    const northGround = new THREE.Mesh(new THREE.BoxGeometry(280, 2, 152), this.mats.groundCobble);
-    northGround.position.set(0, -1, -56);
+    const northGround = new THREE.Mesh(new THREE.BoxGeometry(390, 2, 230), this.mats.groundCobble);
+    northGround.position.set(0, -1, -95);
     northGround.receiveShadow = true;
     this.cityGroup.add(northGround);
 
-    const southGround = new THREE.Mesh(new THREE.BoxGeometry(280, 2, 100), this.mats.groundCobble);
-    southGround.position.set(0, -1, 92);
+    const southGround = new THREE.Mesh(new THREE.BoxGeometry(390, 2, 166), this.mats.groundCobble);
+    southGround.position.set(0, -1, 125);
     southGround.receiveShadow = true;
     this.cityGroup.add(southGround);
 
@@ -363,8 +430,8 @@ export class AncientEastWorld implements PlayableWorld {
 
     // Stone Retaining Canal Embankments
     for (const [bx, bw] of [
-      [-68, 126],
-      [68, 126],
+      [-104, 184],
+      [104, 184],
     ]) {
       const northBank = new THREE.Mesh(new THREE.BoxGeometry(bw, 2.8, 2.2), this.mats.ishigaki);
       northBank.position.set(bx, -0.95, 19.6);
@@ -408,23 +475,31 @@ export class AncientEastWorld implements PlayableWorld {
 
     // Moonlit Jade River Canal (subdivided PlaneGeometry so GLSL vertex waves flow cleanly)
     const riverBed = new THREE.Mesh(
-      new THREE.PlaneGeometry(300, 34),
+      new THREE.PlaneGeometry(396, 34),
       new THREE.MeshStandardMaterial({ color: 0x041219, roughness: 0.95 })
     );
     riverBed.rotation.x = -Math.PI / 2;
     riverBed.position.set(0, -2.15, 31);
     this.cityGroup.add(riverBed);
 
-    const riverSurface = new THREE.Mesh(new THREE.PlaneGeometry(300, 24.5, 80, 12), this.mats.water);
+    const riverSurface = new THREE.Mesh(new THREE.PlaneGeometry(396, 24.5, 96, 12), this.mats.water);
     riverSurface.rotation.x = -Math.PI / 2;
     riverSurface.position.set(0, -0.45, 31);
     riverSurface.receiveShadow = true;
     this.cityGroup.add(riverSurface);
 
-    // Riverbank Mossy Boulders & Coastal Reeds
+    // Riverbank Mossy Boulders & Coastal Reeds (clear of central & outer avenue bridges)
     const rockColors = [0x334155, 0x475569, 0x2b3648, 0x3b483d];
-    for (let x = -115; x <= 115; x += 7.5) {
-      if (Math.abs(x) < 13) continue;
+    for (let x = -175; x <= 175; x += 7.5) {
+      if (
+        Math.abs(x) < 13 ||
+        Math.abs(x + 86) < 9 ||
+        Math.abs(x - 88) < 9 ||
+        Math.abs(x + 132) < 8 ||
+        Math.abs(x - 134) < 8
+      ) {
+        continue;
+      }
       for (const zBank of [20.2, 41.8]) {
         if ((Math.abs(Math.round(x)) + Math.round(zBank)) % 2 === 0) {
           const sc = 0.65 + Math.abs(Math.sin(x * 0.7)) * 0.75;
@@ -440,24 +515,24 @@ export class AncientEastWorld implements PlayableWorld {
       }
     }
 
-    // Layered Mist-Wrapped Mountain Ridge Silhouettes
+    // Layered Mist-Wrapped Mountain Ridge Silhouettes behind outer metropolis horizon
     const farPeakMat = new THREE.MeshStandardMaterial({ color: 0x0e1524, roughness: 0.96, metalness: 0.03 });
     const midFoothillMat = new THREE.MeshStandardMaterial({ color: 0x16222c, roughness: 0.95, metalness: 0.02 });
     this.localMatsToDispose.push(farPeakMat, midFoothillMat);
 
-    const peakCount = 28;
+    const peakCount = 32;
     for (let i = 0; i < peakCount; i++) {
       const ang = (i / peakCount) * Math.PI * 2;
-      const dist = 140 + (i % 3) * 14;
-      const h = 38 + (i % 5) * 14;
-      const r = 24 + (i % 4) * 6;
+      const dist = 205 + (i % 3) * 16;
+      const h = 44 + (i % 5) * 16;
+      const r = 28 + (i % 4) * 7;
       const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), farPeakMat);
       peak.position.set(Math.cos(ang) * dist, h / 2 - 2.2, Math.sin(ang) * dist);
       peak.rotation.y = ang * 0.7;
       this.cityGroup.add(peak);
 
-      const hill = new THREE.Mesh(new THREE.ConeGeometry(r * 0.72, h * 0.48, 6), midFoothillMat);
-      hill.position.set(Math.cos(ang + 0.08) * (dist - 16), h * 0.22 - 1.5, Math.sin(ang + 0.08) * (dist - 16));
+      const hill = new THREE.Mesh(new THREE.ConeGeometry(r * 0.74, h * 0.48, 6), midFoothillMat);
+      hill.position.set(Math.cos(ang + 0.08) * (dist - 18), h * 0.22 - 1.5, Math.sin(ang + 0.08) * (dist - 18));
       hill.rotation.y = ang;
       this.cityGroup.add(hill);
     }
@@ -832,6 +907,7 @@ export class AncientEastWorld implements PlayableWorld {
         isTavern?: boolean;
         isManor?: boolean;
         hasPigeonLoft?: boolean;
+        isOpenVeranda?: boolean;
       } = {}
     ) => {
       const g = new THREE.Group();
@@ -847,10 +923,11 @@ export class AncientEastWorld implements PlayableWorld {
 
       const wallMat = opts.isTavern ? this.mats.cedar : this.mats.plaster;
       const isOpenTavern = Boolean(opts.isTavern && x === -28);
+      const isOpenHall = isOpenTavern || Boolean(opts.isOpenVeranda);
 
-      if (isOpenTavern) {
-        const groundH = h * 0.48;
-        const upperH = h * 0.52;
+      if (isOpenHall) {
+        const groundH = h * 0.44;
+        const upperH = h * 0.56;
         const upperWalls = new THREE.Mesh(new THREE.BoxGeometry(w - 0.5, upperH, d - 0.5), wallMat);
         upperWalls.position.y = 0.95 + groundH + upperH / 2;
         upperWalls.castShadow = true;
@@ -884,7 +961,7 @@ export class AncientEastWorld implements PlayableWorld {
       }
 
       // Shoji lattice windows + carved Ranma transom strips + hinged Amado shutters
-      if (isOpenTavern) {
+      if (isOpenHall) {
         for (const sx of [-(w / 2 - 0.24), w / 2 - 0.24]) {
           const sideLowerWin = new THREE.Mesh(new THREE.BoxGeometry(0.16, h * 0.34, d * 0.56), this.mats.shoji);
           sideLowerWin.position.set(sx, 0.95 + h * 0.24, 0);
@@ -936,11 +1013,11 @@ export class AncientEastWorld implements PlayableWorld {
         g.add(pPost);
       }
 
-      if (isOpenTavern) {
-        const lintel = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.24, 0.28), this.mats.cedar);
+      if (isOpenHall) {
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(w - 3.6, 0.24, 0.28), this.mats.cedar);
         lintel.position.set(0, 3.9, d / 2 - 0.24);
         g.add(lintel);
-        for (const sx of [-3.95, 3.95]) {
+        for (const sx of [-w * 0.31, w * 0.31]) {
           const openShoji = new THREE.Mesh(new THREE.BoxGeometry(1.55, 2.8, 0.14), this.mats.shoji);
           openShoji.position.set(sx, 2.35, d / 2 - 0.24);
           g.add(openShoji);
@@ -1054,7 +1131,7 @@ export class AncientEastWorld implements PlayableWorld {
           cap.position.set(side * (w / 2 + 3.2), 2.95, 0);
           g.add(wallSide, cap);
         }
-        g.add(this.buildChest(-w * 0.25, 0.95, d / 2 + 1.1, 0.2, 'iron'));
+        g.add(this.buildChest(-w * 0.36, 0.95, d / 2 - 1.25, 0.35, 'iron'));
       }
 
       g.position.set(x, 0, z);
@@ -1063,13 +1140,18 @@ export class AncientEastWorld implements PlayableWorld {
 
       const bw = Math.abs(Math.cos(rotY)) > 0.7 ? w : d;
       const bd = Math.abs(Math.cos(rotY)) > 0.7 ? d : w;
-      this.addBuildingBox(x, 0, z, bw, h + 2.3, bd, h + 2.3);
+      if (opts.isOpenVeranda) {
+        // Upper story solid collider from y=5.2..roofY so player can walk inside open ground veranda
+        this.addBuildingBox(x, 5.2, z, bw, h - 2.9, bd, h + 2.3);
+      } else {
+        this.addBuildingBox(x, 0, z, bw, h + 2.3, bd, h + 2.3);
+      }
     };
 
-    buildHouse(-28, -22, 13, 8.5, 10, 0, { hasBalcony: true, isTavern: true });
+    buildHouse(-28, -22, 13, 8.5, 10, 0, { hasBalcony: true, isTavern: true, isOpenVeranda: true });
     buildHouse(28, -24, 11, 7.2, 10, 0, { hasPigeonLoft: true });
     buildHouse(-32, 4, 10, 6.8, 12, Math.PI / 2);
-    buildHouse(34, -2, 14, 10.5, 12, 0, { hasBalcony: true, isManor: true });
+    buildHouse(34, -2, 14, 10.5, 12, 0, { hasBalcony: true, isManor: true, isOpenVeranda: true });
     buildHouse(-34, 62, 12, 7.5, 10, 0, { isTavern: true });
     buildHouse(30, 66, 11, 8.0, 10, 0, { hasBalcony: true });
 
@@ -1157,7 +1239,8 @@ export class AncientEastWorld implements PlayableWorld {
     );
     forge.position.set(-18, 0, -4);
     this.cityGroup.add(forge);
-    this.addBuildingBox(-18, 0, -4, 6.8, 5.4, 5.6, 5.4);
+    // Upper canopy box at y = 3.8..5.4 so player walks freely inside Shinobi Forge around hearth & anvil
+    this.addBuildingBox(-18, 3.8, -4, 7.6, 1.6, 6.4, 5.4);
 
     // 4. FORTRESS WALLS, GATE ARCH, HANGING PRISON CAGE & WATCHTOWER
     for (const wx of [-48, -24, 24, 48]) {
@@ -1680,7 +1763,7 @@ export class AncientEastWorld implements PlayableWorld {
       g.position.set(x, -0.35, z);
       g.rotation.y = rotY;
       this.cityGroup.add(g);
-      this.boats.push({ group: g, baseY: -0.35, phase: x * 0.2 });
+      this.boats.push({ group: g, baseY: -0.35, phase: x * 0.2, amp: 0.045 });
     };
 
     buildJunk(-26, 31, 0.12);
@@ -2714,34 +2797,22 @@ export class AncientEastWorld implements PlayableWorld {
   }
 
   private buildMinimapLayout() {
-    this.cityBlocks = [
-      {
-        xIdx: 0,
-        zIdx: 0,
-        minX: -65,
-        maxX: 65,
-        minZ: -80,
-        maxZ: 20,
-        cx: 0,
-        cz: -30,
-        w: 130,
-        d: 100,
-        kind: 'plaza',
-      },
-      {
-        xIdx: 0,
-        zIdx: 1,
-        minX: -65,
-        maxX: 65,
-        minZ: 42,
-        maxZ: 88,
-        cx: 0,
-        cz: 65,
-        w: 130,
-        d: 46,
-        kind: 'market',
-      },
-    ];
+    this.roadLinesX = METROPOLIS_AVENUE_X;
+    this.roadLinesZ = METROPOLIS_AVENUE_Z;
+    this.cityBlocks = this.phase8Metropolis.cityBlocks;
+  }
+
+  private getTrafficRoadSurfaceY(x: number, z: number): number {
+    // Upper-deck viaduct traffic spans z = -116 and z = 118
+    const viaductY = this.phase8Metropolis.getViaductSurfaceY(x, z);
+    if (viaductY !== null && viaductY > 1.2 && Math.abs(x) <= 78) {
+      return viaductY;
+    }
+    const outerBridgeY = this.phase8Metropolis.getCanalBridgeSurfaceY(x, z);
+    if (outerBridgeY !== null) {
+      return outerBridgeY;
+    }
+    return 0;
   }
 
   public getSpawnPoint(): THREE.Vector3 {
@@ -2827,7 +2898,12 @@ export class AncientEastWorld implements PlayableWorld {
   }
 
   private getPierWalkY(x: number, z: number): number | null {
+    // West Harbor Pier
     if (x >= -23.25 && x <= -12.75 && z >= 32.75 && z <= 44.25) {
+      return 0.525;
+    }
+    // East Smugglers' Pier (Phase 5)
+    if (x >= 11.5 && x <= 19.5 && z >= 33.5 && z <= 43.2) {
       return 0.525;
     }
     return null;
@@ -2848,15 +2924,33 @@ export class AncientEastWorld implements PlayableWorld {
     };
 
     const bridgeArchY = this.getBridgeArchSurfaceY(result.pos.z);
-    const bridgeY = bridgeArchY !== null && Math.abs(result.pos.x) <= 3.72 ? bridgeArchY : null;
+    const centralBridgeY = bridgeArchY !== null && Math.abs(result.pos.x) <= 3.72 ? bridgeArchY : null;
+    const outerBridgeY = this.phase8Metropolis.getCanalBridgeSurfaceY(result.pos.x, result.pos.z);
+    const bridgeY = centralBridgeY ?? outerBridgeY;
+    const viaductY = this.phase8Metropolis.getViaductSurfaceY(result.pos.x, result.pos.z);
     const pierY = this.getPierWalkY(result.pos.x, result.pos.z);
+    const sidewalkY = this.phase8Metropolis.getSidewalkFloorY(result.pos.x, result.pos.z);
 
     const inRiverGap = result.pos.z > 20.5 && result.pos.z < 41.5;
-    const floorLevel = inRiverGap ? -0.55 : 0;
+    const floorLevel = inRiverGap ? -0.55 : sidewalkY;
 
     const isRisingJump = result.pos.y > prevPos.y + 0.025;
 
-    if (bridgeY !== null && prevPos.y >= bridgeY - 1.35 && result.pos.y <= bridgeY + 0.18 && (!isRisingJump || result.pos.y < bridgeY)) {
+    if (
+      viaductY !== null &&
+      prevPos.y >= viaductY - 1.45 &&
+      result.pos.y <= viaductY + 0.28 &&
+      (!isRisingJump || result.pos.y < viaductY)
+    ) {
+      result.pos.y = viaductY;
+      result.isGrounded = true;
+      result.roofY = viaductY;
+    } else if (
+      bridgeY !== null &&
+      prevPos.y >= bridgeY - 1.35 &&
+      result.pos.y <= bridgeY + 0.24 &&
+      (!isRisingJump || result.pos.y < bridgeY)
+    ) {
       result.pos.y = bridgeY;
       result.isGrounded = true;
       result.roofY = bridgeY;
@@ -2869,7 +2963,7 @@ export class AncientEastWorld implements PlayableWorld {
       result.isGrounded = true;
     }
 
-    // Bridge Stone Parapet Curbs (keep sprinting players safely on the deck; jumpable above +0.78m)
+    // Central Moon Bridge Parapet Curbs (keep sprinting players safely on deck; jumpable above +0.82m)
     if (bridgeArchY !== null && result.pos.z >= 14.0 && result.pos.z <= 48.0) {
       const curbTop = bridgeArchY + 0.82;
       if (result.pos.y >= bridgeArchY - 0.35 && result.pos.y < curbTop) {
@@ -2883,6 +2977,18 @@ export class AncientEastWorld implements PlayableWorld {
           const sgn = prevPos.x >= 0 ? 1 : -1;
           result.pos.x = sgn * outerMinX;
           result.wallNormal = new THREE.Vector3(sgn, 0, 0);
+        }
+      }
+    }
+
+    // Outer Avenue Canal Bridges Parapet Curbs ([-132, -86, 88, 134])
+    if (outerBridgeY !== null && result.pos.z >= 14.5 && result.pos.z <= 47.5 && result.pos.y < outerBridgeY + 0.85) {
+      for (const bx of METROPOLIS_CANAL_BRIDGE_XS) {
+        const halfW = Math.abs(bx) < 100 ? 6.45 : 5.65;
+        if (Math.abs(prevPos.x - bx) <= halfW && Math.abs(result.pos.x - bx) > halfW - radius - 0.35) {
+          const sgn = result.pos.x - bx >= 0 ? 1 : -1;
+          result.pos.x = bx + sgn * (halfW - radius - 0.35);
+          result.wallNormal = new THREE.Vector3(-sgn, 0, 0);
         }
       }
     }
@@ -2962,7 +3068,12 @@ export class AncientEastWorld implements PlayableWorld {
   }
 
   public sampleSurfaceHeight(worldX: number, worldZ: number, refY: number): number {
-    const bridgeY = this.getBridgeWalkY(worldX, worldZ);
+    const viaductY = this.phase8Metropolis.getViaductSurfaceY(worldX, worldZ);
+    if (viaductY !== null && Math.abs(viaductY - refY) <= 1.35) {
+      return viaductY;
+    }
+    const bridgeY =
+      this.getBridgeWalkY(worldX, worldZ) ?? this.phase8Metropolis.getCanalBridgeSurfaceY(worldX, worldZ);
     if (bridgeY !== null && Math.abs(bridgeY - refY) <= 1.25) {
       return bridgeY;
     }
@@ -2981,17 +3092,24 @@ export class AncientEastWorld implements PlayableWorld {
         return b.roofY;
       }
     }
-    return refY < 0.8 ? 0 : refY;
+    return refY < 0.8 ? this.phase8Metropolis.getSidewalkFloorY(worldX, worldZ) : refY;
   }
 
-  public update(dt: number, _playerPos: THREE.Vector3, _playerSpeed: number, _nightFactor: number) {
+  public update(dt: number, playerPos: THREE.Vector3, playerSpeed: number, _nightFactor: number) {
     const t = performance.now() * 0.001;
     this.mats.updateShaders(t);
     this.livingDetails.update(dt, t);
+    this.phase5.update(dt, t, playerPos, playerSpeed);
+    this.phase6.update(dt, t, playerPos, playerSpeed);
+    this.phase7Town.update(dt, t);
+    this.phase7Crowd.update(dt, t, playerPos, playerSpeed, this.phase7Town.performerPulseTimer > 0);
+    this.phase8Metropolis.update(dt, t);
+    this.phase8Traffic.update(dt, t, playerPos);
 
     for (const b of this.boats) {
-      b.group.position.y = b.baseY + Math.sin(t * 1.4 + b.phase) * 0.16;
-      b.group.rotation.z = Math.sin(t * 1.1 + b.phase) * 0.032;
+      const amp = b.amp ?? 0.16;
+      b.group.position.y = b.baseY + Math.sin(t * 1.4 + b.phase) * amp;
+      b.group.rotation.z = Math.sin(t * 1.1 + b.phase) * (amp < 0.08 ? 0.012 : 0.032);
     }
 
     for (const sw of this.swayingCloths) {
@@ -3121,8 +3239,33 @@ export class AncientEastWorld implements PlayableWorld {
     for (const c of this.coins) c.collected = false;
   }
 
-  public notifyPedestrianThreat(_pos: THREE.Vector3, _radius?: number, _duration?: number) {
-    // Serene 755 AD mountain valley exploration
+  public notifyPedestrianThreat(pos: THREE.Vector3, radius = 14, duration = 3.6) {
+    this.phase7Crowd.notifyThreat(pos, radius, duration);
+  }
+
+  public getHorseStablePoints(): { pos: THREE.Vector3; yaw: number }[] {
+    return WARHORSE_STABLE_POINTS.map((p) => ({
+      pos: new THREE.Vector3(p.x, 0, p.z),
+      yaw: p.yaw,
+    }));
+  }
+
+  public getInspectPrompt(playerPos: THREE.Vector3): WorldInspectPrompt | null {
+    return (
+      this.phase8Metropolis.getInspectPrompt(playerPos) ??
+      this.phase7Town.getInspectPrompt(playerPos) ??
+      this.phase6.getInspectPrompt(playerPos) ??
+      this.phase5.getInspectPrompt(playerPos)
+    );
+  }
+
+  public triggerInspect(playerPos: THREE.Vector3): WorldInspectPrompt | null {
+    return (
+      this.phase8Metropolis.triggerInspect(playerPos) ??
+      this.phase7Town.triggerInspect(playerPos) ??
+      this.phase6.triggerInspect(playerPos) ??
+      this.phase5.triggerInspect(playerPos)
+    );
   }
 
   public dispose() {
@@ -3131,6 +3274,12 @@ export class AncientEastWorld implements PlayableWorld {
     this.fortressGateLeafGeo.dispose();
     this.localGeosToDispose.forEach((g) => g.dispose());
     this.livingDetails.dispose();
+    this.phase5.dispose();
+    this.phase6.dispose();
+    this.phase7Town.dispose();
+    this.phase7Crowd.dispose();
+    this.phase8Metropolis.dispose();
+    this.phase8Traffic.dispose();
     this.mats.dispose();
     this.localMatsToDispose.forEach((m) => m.dispose());
     this.cityGroup.traverse((obj) => {

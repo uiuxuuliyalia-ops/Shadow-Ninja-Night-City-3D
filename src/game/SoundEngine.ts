@@ -23,6 +23,10 @@ class SoundEngine {
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
   private windOsc: AudioBufferSourceNode | null = null;
+  private ancientRiftOsc: OscillatorNode | null = null;
+  private ancientRiftGain: GainNode | null = null;
+  private ancientWaterSrc: AudioBufferSourceNode | null = null;
+  private ancientWaterGain: GainNode | null = null;
 
   constructor() {
     // Initialized lazily on first user interaction
@@ -107,6 +111,10 @@ class SoundEngine {
     if (muted && this.windGain && this.ctx) {
       this.windGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
     }
+    if (muted && this.ctx) {
+      if (this.ancientRiftGain) this.ancientRiftGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+      if (this.ancientWaterGain) this.ancientWaterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+    }
     this.syncMusicBusGain(0.05);
   }
 
@@ -142,6 +150,8 @@ class SoundEngine {
     if (!this.ctx) return;
     if (hidden) {
       this.syncMusicBusGain(0.03);
+      if (this.ancientRiftGain) this.ancientRiftGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.04);
+      if (this.ancientWaterGain) this.ancientWaterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.04);
     } else {
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
@@ -1741,6 +1751,593 @@ class SoundEngine {
     gain.connect(this.masterGain);
     osc.start(t);
     osc.stop(t + 0.42);
+  }
+
+  private ensureAncientAmbience() {
+    if (!this.ctx || !this.masterGain || this.ancientRiftGain) return;
+    try {
+      const t = this.ctx.currentTime;
+      // 1. Chrono-Rift / Chi resonant low harmonic drone
+      const riftOsc = this.ctx.createOscillator();
+      riftOsc.type = 'triangle';
+      riftOsc.frequency.setValueAtTime(98, t);
+      const riftFilter = this.ctx.createBiquadFilter();
+      riftFilter.type = 'lowpass';
+      riftFilter.frequency.setValueAtTime(210, t);
+      const riftGain = this.ctx.createGain();
+      riftGain.gain.setValueAtTime(0.0001, t);
+      riftOsc.connect(riftFilter);
+      riftFilter.connect(riftGain);
+      riftGain.connect(this.masterGain);
+      riftOsc.start(t);
+      this.ancientRiftOsc = riftOsc;
+      this.ancientRiftGain = riftGain;
+
+      // 2. Canal & Waterwheel soft water lap
+      if (this.noiseBuffer) {
+        const wSrc = this.ctx.createBufferSource();
+        wSrc.buffer = this.noiseBuffer;
+        wSrc.loop = true;
+        const wFilter = this.ctx.createBiquadFilter();
+        wFilter.type = 'bandpass';
+        wFilter.frequency.setValueAtTime(540, t);
+        wFilter.Q.setValueAtTime(1.15, t);
+        const wGain = this.ctx.createGain();
+        wGain.gain.setValueAtTime(0.0001, t);
+        wSrc.connect(wFilter);
+        wFilter.connect(wGain);
+        wGain.connect(this.masterGain);
+        wSrc.start(t);
+        this.ancientWaterSrc = wSrc;
+        this.ancientWaterGain = wGain;
+      }
+    } catch {
+      // Ignore autoplay errors until unlocked
+    }
+  }
+
+  public updateAncientAmbience(
+    active: boolean,
+    riftStrength: number,
+    templeStrength: number,
+    waterStrength: number
+  ) {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    if (!active || this.isMuted || this.tabHidden) {
+      if (this.ancientRiftGain) this.ancientRiftGain.gain.setTargetAtTime(0.0001, t, 0.14);
+      if (this.ancientWaterGain) this.ancientWaterGain.gain.setTargetAtTime(0.0001, t, 0.14);
+      return;
+    }
+    if (!this.ancientRiftGain) {
+      this.ensureAncientAmbience();
+    }
+    if (this.ancientRiftGain) {
+      const targetRift = Math.max(0.0001, riftStrength * 0.048 + templeStrength * 0.012);
+      this.ancientRiftGain.gain.setTargetAtTime(targetRift, t, 0.18);
+    }
+    if (this.ancientWaterGain) {
+      const targetWater = Math.max(0.0001, waterStrength * 0.032);
+      this.ancientWaterGain.gain.setTargetAtTime(targetWater, t, 0.18);
+    }
+  }
+
+  public playAncientWindChime(intensity = 0.7) {
+    if (this.isMuted || this.tabHidden || !this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const notes = [1567.98, 2093.0];
+    notes.forEach((freq, i) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq + (Math.random() - 0.5) * 14, t + i * 0.09);
+      gain.gain.setValueAtTime(0.045 * intensity, t + i * 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.0004, t + i * 0.09 + 1.05);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t + i * 0.09);
+      osc.stop(t + i * 0.09 + 1.1);
+    });
+  }
+
+  public playAncientInspect(
+    kind:
+      | 'rift'
+      | 'gong'
+      | 'mechanism'
+      | 'wood_creak'
+      | 'scroll'
+      | 'harbor_bell'
+      | 'anvil_forge'
+      | 'well_echo'
+      | 'kakehi'
+      | 'dummy_strike'
+      | 'bath_steam'
+      | 'noodle_sizzle'
+      | 'biwa_pluck'
+      | 'horse_neigh'
+      | 'viaduct_wind'
+  ) {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    if (kind === 'gong') {
+      this.playGong();
+      return;
+    }
+
+    if (kind === 'anvil_forge') {
+      // Twin ringing forge hammer clangs followed by pressurized quench steam hiss
+      [0, 0.22].forEach((offset, strikeIdx) => {
+        [980, 1490, 2260].forEach((freq, hIdx) => {
+          const osc = this.ctx!.createOscillator();
+          const gain = this.ctx!.createGain();
+          osc.type = hIdx === 0 ? 'triangle' : 'sine';
+          const pitchShift = strikeIdx === 0 ? 1.0 : 1.06;
+          osc.frequency.setValueAtTime(freq * pitchShift, t + offset);
+          gain.gain.setValueAtTime(0.16 / (hIdx + 1), t + offset);
+          gain.gain.exponentialRampToValueAtTime(0.0008, t + offset + (hIdx === 0 ? 0.55 : 0.38));
+          osc.connect(gain);
+          gain.connect(this.masterGain!);
+          osc.start(t + offset);
+          osc.stop(t + offset + 0.6);
+        });
+      });
+      if (this.noiseBuffer) {
+        const hiss = this.ctx.createBufferSource();
+        hiss.buffer = this.noiseBuffer;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(3600, t + 0.34);
+        filt.frequency.exponentialRampToValueAtTime(1100, t + 0.85);
+        filt.Q.setValueAtTime(1.4, t + 0.34);
+        const hGain = this.ctx.createGain();
+        hGain.gain.setValueAtTime(0.001, t + 0.32);
+        hGain.gain.linearRampToValueAtTime(0.22, t + 0.38);
+        hGain.gain.exponentialRampToValueAtTime(0.001, t + 0.92);
+        hiss.connect(filt);
+        filt.connect(hGain);
+        hGain.connect(this.masterGain);
+        hiss.start(t + 0.32);
+        hiss.stop(t + 0.95);
+      }
+      return;
+    }
+
+    if (kind === 'well_echo') {
+      // Subterranean stone shaft chord + delayed reverberant crystal chimes
+      [0, 0.24, 0.5].forEach((offset, echoIdx) => {
+        const volScale = echoIdx === 0 ? 1.0 : echoIdx === 1 ? 0.55 : 0.28;
+        [146.83, 293.66, 440.0].forEach((freq) => {
+          const osc = this.ctx!.createOscillator();
+          const gain = this.ctx!.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t + offset);
+          gain.gain.setValueAtTime(0.14 * volScale, t + offset);
+          gain.gain.exponentialRampToValueAtTime(0.0008, t + offset + 0.72);
+          osc.connect(gain);
+          gain.connect(this.masterGain!);
+          osc.start(t + offset);
+          osc.stop(t + offset + 0.75);
+        });
+      });
+      return;
+    }
+
+    if (kind === 'kakehi') {
+      // Hollow bamboo shishi-odoshi knock on stone + soft water droplet
+      const tube = this.ctx.createOscillator();
+      const tubeGain = this.ctx.createGain();
+      tube.type = 'triangle';
+      tube.frequency.setValueAtTime(640, t + 0.04);
+      tube.frequency.exponentialRampToValueAtTime(340, t + 0.14);
+      tubeGain.gain.setValueAtTime(0.28, t + 0.04);
+      tubeGain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+      tube.connect(tubeGain);
+      tubeGain.connect(this.masterGain);
+      tube.start(t + 0.04);
+      tube.stop(t + 0.22);
+
+      const drop = this.ctx.createOscillator();
+      const dropGain = this.ctx.createGain();
+      drop.type = 'sine';
+      drop.frequency.setValueAtTime(760, t + 0.22);
+      drop.frequency.exponentialRampToValueAtTime(1180, t + 0.3);
+      dropGain.gain.setValueAtTime(0.12, t + 0.22);
+      dropGain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+      drop.connect(dropGain);
+      dropGain.connect(this.masterGain);
+      drop.start(t + 0.22);
+      drop.stop(t + 0.36);
+      return;
+    }
+
+    if (kind === 'dummy_strike') {
+      // Three brisk wooden martial strikes on Wing Chun training dummy
+      [0, 0.11, 0.23].forEach((offset, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+        osc.type = 'triangle';
+        const base = idx === 2 ? 310 : 250 + idx * 35;
+        osc.frequency.setValueAtTime(base, t + offset);
+        osc.frequency.exponentialRampToValueAtTime(115, t + offset + 0.08);
+        gain.gain.setValueAtTime(0.25, t + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.1);
+        osc.connect(gain);
+        gain.connect(this.masterGain!);
+        osc.start(t + offset);
+        osc.stop(t + offset + 0.11);
+      });
+      return;
+    }
+
+    if (kind === 'rift') {
+      [392.0, 587.33, 783.99, 1174.66].forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t + idx * 0.05);
+        gain.gain.setValueAtTime(0.18, t + idx * 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + idx * 0.05 + 0.85);
+        osc.connect(gain);
+        gain.connect(this.masterGain!);
+        osc.start(t + idx * 0.05);
+        osc.stop(t + idx * 0.05 + 0.9);
+      });
+      return;
+    }
+
+    if (kind === 'wood_creak') {
+      // Uguisubari nightingale floor plank chirp
+      [0, 0.085].forEach((offset, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+        osc.type = 'triangle';
+        const f0 = idx === 0 ? 1280 : 1480;
+        const f1 = idx === 0 ? 1860 : 2120;
+        osc.frequency.setValueAtTime(f0, t + offset);
+        osc.frequency.exponentialRampToValueAtTime(f1, t + offset + 0.055);
+        osc.frequency.exponentialRampToValueAtTime(f0 * 0.92, t + offset + 0.11);
+        gain.gain.setValueAtTime(0.14, t + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.12);
+        osc.connect(gain);
+        gain.connect(this.masterGain!);
+        osc.start(t + offset);
+        osc.stop(t + offset + 0.13);
+      });
+      return;
+    }
+
+    if (kind === 'mechanism') {
+      [320, 480].forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(freq, t + idx * 0.07);
+        gain.gain.setValueAtTime(0.11, t + idx * 0.07);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.07 + 0.12);
+        osc.connect(gain);
+        gain.connect(this.masterGain!);
+        osc.start(t + idx * 0.07);
+        osc.stop(t + idx * 0.07 + 0.14);
+      });
+      return;
+    }
+
+    if (kind === 'harbor_bell') {
+      [523.25, 783.99].forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t + idx * 0.04);
+        gain.gain.setValueAtTime(0.18, t + idx * 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + idx * 0.04 + 0.95);
+        osc.connect(gain);
+        gain.connect(this.masterGain!);
+        osc.start(t + idx * 0.04);
+        osc.stop(t + idx * 0.04 + 1.0);
+      });
+      return;
+    }
+
+    if (kind === 'bath_steam') {
+      if (this.noiseBuffer) {
+        const steam = this.ctx.createBufferSource();
+        steam.buffer = this.noiseBuffer;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(1400, t);
+        filt.frequency.exponentialRampToValueAtTime(650, t + 0.7);
+        filt.Q.setValueAtTime(1.1, t);
+        const sGain = this.ctx.createGain();
+        sGain.gain.setValueAtTime(0.001, t);
+        sGain.gain.linearRampToValueAtTime(0.16, t + 0.12);
+        sGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.75);
+        steam.connect(filt);
+        filt.connect(sGain);
+        sGain.connect(this.masterGain);
+        steam.start(t);
+        steam.stop(t + 0.78);
+      }
+      // Wooden bath bucket knock + soft water drop
+      const bucket = this.ctx.createOscillator();
+      const bGain = this.ctx.createGain();
+      bucket.type = 'triangle';
+      bucket.frequency.setValueAtTime(320, t + 0.05);
+      bucket.frequency.exponentialRampToValueAtTime(185, t + 0.15);
+      bGain.gain.setValueAtTime(0.18, t + 0.05);
+      bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      bucket.connect(bGain);
+      bGain.connect(this.masterGain);
+      bucket.start(t + 0.05);
+      bucket.stop(t + 0.2);
+      return;
+    }
+
+    if (kind === 'noodle_sizzle') {
+      if (this.noiseBuffer) {
+        const sizzle = this.ctx.createBufferSource();
+        sizzle.buffer = this.noiseBuffer;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'highpass';
+        filt.frequency.setValueAtTime(2800, t);
+        const sGain = this.ctx.createGain();
+        sGain.gain.setValueAtTime(0.12, t);
+        sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
+        sizzle.connect(filt);
+        filt.connect(sGain);
+        sGain.connect(this.masterGain);
+        sizzle.start(t);
+        sizzle.stop(t + 0.55);
+      }
+      // Ceramic ramen bowl clink
+      [1480, 2240].forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t + 0.06 + idx * 0.07);
+        gain.gain.setValueAtTime(0.12, t + 0.06 + idx * 0.07);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.28 + idx * 0.07);
+        osc.connect(gain);
+        gain.connect(this.masterGain!);
+        osc.start(t + 0.06 + idx * 0.07);
+        osc.stop(t + 0.31 + idx * 0.07);
+      });
+      return;
+    }
+
+    if (kind === 'biwa_pluck') {
+      // Expressive pentatonic biwa lute strum arpeggio
+      [293.66, 392.0, 440.0, 587.33].forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const over = this.ctx!.createOscillator();
+        const filt = this.ctx!.createBiquadFilter();
+        const gain = this.ctx!.createGain();
+        const start = t + idx * 0.065;
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, start);
+        over.type = 'triangle';
+        over.frequency.setValueAtTime(freq * 2, start);
+        filt.type = 'lowpass';
+        filt.frequency.setValueAtTime(2400, start);
+        filt.frequency.exponentialRampToValueAtTime(520, start + 0.45);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.14, start + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.55);
+        osc.connect(filt);
+        over.connect(filt);
+        filt.connect(gain);
+        gain.connect(this.masterGain!);
+        osc.start(start);
+        over.start(start);
+        osc.stop(start + 0.58);
+        over.stop(start + 0.58);
+      });
+      return;
+    }
+
+    if (kind === 'horse_neigh') {
+      // Expressive harmonic equine whinny + warm bronze stirrup ring
+      const osc1 = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const lfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
+      const gain = this.ctx.createGain();
+
+      osc1.type = 'sawtooth';
+      osc2.type = 'triangle';
+      osc1.frequency.setValueAtTime(420, t);
+      osc1.frequency.exponentialRampToValueAtTime(760, t + 0.12);
+      osc1.frequency.exponentialRampToValueAtTime(340, t + 0.52);
+
+      osc2.frequency.setValueAtTime(630, t);
+      osc2.frequency.exponentialRampToValueAtTime(1020, t + 0.12);
+      osc2.frequency.exponentialRampToValueAtTime(480, t + 0.52);
+
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(22, t);
+      lfoGain.gain.setValueAtTime(28, t);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc1.frequency);
+
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1150, t);
+      filt.Q.setValueAtTime(2.2, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.16, t + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.56);
+
+      osc1.connect(filt);
+      osc2.connect(filt);
+      filt.connect(gain);
+      gain.connect(this.masterGain);
+
+      osc1.start(t);
+      osc2.start(t);
+      lfo.start(t);
+      osc1.stop(t + 0.58);
+      osc2.stop(t + 0.58);
+      lfo.stop(t + 0.58);
+      return;
+    }
+
+    if (kind === 'viaduct_wind') {
+      // High stone viaduct night gust + temple wind-chime harmonic
+      if (this.noiseBuffer) {
+        const gust = this.ctx.createBufferSource();
+        gust.buffer = this.noiseBuffer;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(420, t);
+        filt.frequency.exponentialRampToValueAtTime(1100, t + 0.45);
+        filt.frequency.exponentialRampToValueAtTime(380, t + 1.05);
+        filt.Q.setValueAtTime(1.6, t);
+        const gGain = this.ctx.createGain();
+        gGain.gain.setValueAtTime(0.001, t);
+        gGain.gain.linearRampToValueAtTime(0.16, t + 0.28);
+        gGain.gain.exponentialRampToValueAtTime(0.0008, t + 1.1);
+        gust.connect(filt);
+        filt.connect(gGain);
+        gGain.connect(this.masterGain);
+        gust.start(t);
+        gust.stop(t + 1.15);
+      }
+      [659.25, 987.77].forEach((freq, idx) => {
+        const chime = this.ctx!.createOscillator();
+        const cGain = this.ctx!.createGain();
+        chime.type = 'sine';
+        chime.frequency.setValueAtTime(freq, t + 0.1 + idx * 0.08);
+        cGain.gain.setValueAtTime(0.11, t + 0.1 + idx * 0.08);
+        cGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.95);
+        chime.connect(cGain);
+        cGain.connect(this.masterGain!);
+        chime.start(t + 0.1 + idx * 0.08);
+        chime.stop(t + 1.0);
+      });
+      return;
+    }
+
+    // Default 'scroll': parchment shimmer + jade chime
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(2400, t);
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.12, t);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      n.connect(filt);
+      filt.connect(nGain);
+      nGain.connect(this.masterGain);
+      n.start(t);
+      n.stop(t + 0.18);
+    }
+    const bell = this.ctx.createOscillator();
+    const bGain = this.ctx.createGain();
+    bell.type = 'sine';
+    bell.frequency.setValueAtTime(880, t + 0.04);
+    bGain.gain.setValueAtTime(0.16, t + 0.04);
+    bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    bell.connect(bGain);
+    bGain.connect(this.masterGain);
+    bell.start(t + 0.04);
+    bell.stop(t + 0.48);
+  }
+
+  public playBambooRustle() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1950, t);
+      filt.Q.setValueAtTime(1.8, t);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.08, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      src.connect(filt);
+      filt.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(t);
+      src.stop(t + 0.26);
+    }
+    const clack = this.ctx.createOscillator();
+    const cGain = this.ctx.createGain();
+    clack.type = 'triangle';
+    clack.frequency.setValueAtTime(480, t);
+    clack.frequency.exponentialRampToValueAtTime(220, t + 0.06);
+    cGain.gain.setValueAtTime(0.09, t);
+    cGain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+    clack.connect(cGain);
+    cGain.connect(this.masterGain);
+    clack.start(t);
+    clack.stop(t + 0.08);
+  }
+
+  public playHorseHoof(isGallop = false) {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // Dual stone-slate clip-clop transient
+    const offsets = isGallop ? [0, 0.048] : [0];
+    offsets.forEach((off, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const filt = this.ctx!.createBiquadFilter();
+      const gain = this.ctx!.createGain();
+      osc.type = 'triangle';
+      const baseFreq = (idx === 0 ? 290 : 340) + Math.random() * 45;
+      osc.frequency.setValueAtTime(baseFreq, t + off);
+      osc.frequency.exponentialRampToValueAtTime(95, t + off + 0.055);
+
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(750 + idx * 140, t + off);
+      filt.Q.setValueAtTime(2.0, t + off);
+
+      const vol = isGallop ? 0.14 : 0.095;
+      gain.gain.setValueAtTime(vol, t + off);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + off + 0.065);
+
+      osc.connect(filt);
+      filt.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t + off);
+      osc.stop(t + off + 0.075);
+    });
+  }
+
+  public playHorseMount(mounting = true) {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // Saddle leather creak + bronze bridle chime
+    const creak = this.ctx.createOscillator();
+    const cGain = this.ctx.createGain();
+    creak.type = 'triangle';
+    creak.frequency.setValueAtTime(mounting ? 140 : 190, t);
+    creak.frequency.exponentialRampToValueAtTime(mounting ? 230 : 110, t + 0.14);
+    cGain.gain.setValueAtTime(0.18, t);
+    cGain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    creak.connect(cGain);
+    cGain.connect(this.masterGain);
+    creak.start(t);
+    creak.stop(t + 0.18);
+
+    if (mounting) {
+      this.playAncientInspect('horse_neigh');
+    }
   }
 }
 

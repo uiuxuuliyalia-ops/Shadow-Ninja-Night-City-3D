@@ -10,7 +10,7 @@ import {
   translations,
   Translations,
 } from './localization';
-import { OutfitMode, SuitType } from './NinjaModel';
+import { HeroVersion, OutfitMode, SuitType } from './NinjaModel';
 import type { MusicTheme } from './SoundEngine';
 import type { GameMode } from './WorldTypes';
 
@@ -42,6 +42,7 @@ import {
   Swords,
   Building2,
   Landmark,
+  History,
 } from 'lucide-react';
 import { PlayGameFreeLogo } from '../components/PlayGameFreeLogo';
 import { ShinobiCrest } from '../components/ShinobiCrest';
@@ -58,6 +59,8 @@ interface GameMenuProps {
   unlockedSuits: SuitType[];
   currentOutfit: OutfitMode;
   onSelectOutfit: (outfit: OutfitMode) => void;
+  currentHeroVersion: HeroVersion;
+  onSelectHeroVersion: (version: HeroVersion) => void;
   coins: number;
   level: number;
   highScore: number;
@@ -103,6 +106,8 @@ export const GameMenu: React.FC<GameMenuProps> = ({
   unlockedSuits,
   currentOutfit,
   onSelectOutfit,
+  currentHeroVersion,
+  onSelectHeroVersion,
   coins,
   level,
   highScore,
@@ -261,36 +266,56 @@ export const GameMenu: React.FC<GameMenuProps> = ({
                 <span data-pgf="record">{t.record}</span>: <strong>{highScore.toLocaleString()}</strong>
               </span>
             </div>
-            {!confirmingReset ? (
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setConfirmingReset(true)}
-                className="text-[10px] text-slate-400 hover:text-rose-400 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() =>
+                  onSelectHeroVersion(currentHeroVersion === 'mocap_v2' ? 'classic_v1' : 'mocap_v2')
+                }
+                className={`px-2 py-0.5 shinobi-bevel-sm border text-[10px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  currentHeroVersion === 'classic_v1'
+                    ? 'bg-amber-500/25 border-amber-400 text-amber-200 hover:bg-amber-500/35'
+                    : 'bg-white/5 border-white/15 text-slate-300 hover:border-amber-400/50 hover:text-amber-200'
+                }`}
+                title={t.heroVersionClassicDesc}
               >
-                <Trash2 className="w-3 h-3" />
-                {t.resetProgress}
+                <History className="w-3 h-3 shrink-0" />
+                <span>
+                  {currentHeroVersion === 'mocap_v2' ? t.restoreClassicBtn : t.restorePointUpgradeBtn}
+                </span>
               </button>
-            ) : (
-              <div className="flex items-center gap-1.5">
+
+              {!confirmingReset ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    onResetProgress();
-                    setConfirmingReset(false);
-                  }}
-                  className="px-2 py-0.5 shinobi-bevel-sm bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                  onClick={() => setConfirmingReset(true)}
+                  className="text-[10px] text-slate-400 hover:text-rose-400 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {t.confirmReset}
+                  <Trash2 className="w-3 h-3" />
+                  {t.resetProgress}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmingReset(false)}
-                  className="px-2 py-0.5 shinobi-bevel-sm bg-white/10 hover:bg-white/20 text-slate-300 text-[10px] whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {t.cancel}
-                </button>
-              </div>
-            )}
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onResetProgress();
+                      setConfirmingReset(false);
+                    }}
+                    className="px-2 py-0.5 shinobi-bevel-sm bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {t.confirmReset}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingReset(false)}
+                    className="px-2 py-0.5 shinobi-bevel-sm bg-white/10 hover:bg-white/20 text-slate-300 text-[10px] whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {t.cancel}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* GAME MODE & ERA SWITCHER STRIP */}
@@ -393,6 +418,71 @@ export const GameMenu: React.FC<GameMenuProps> = ({
             {/* TAB 1: SUITS & OUTFIT SILHOUETTE */}
             {activeTab === 'suits' && (
               <div className="space-y-3">
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-amber-300/85 mb-2 flex items-center gap-1.5">
+                    <History className="w-3 h-3 text-amber-400" />
+                    <span>{t.heroVersionTitle}</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {([
+                      {
+                        id: 'mocap_v2' as HeroVersion,
+                        label: t.heroVersionV2Label,
+                        desc: t.heroVersionV2Desc,
+                        badge: '65 BONES · 27 CLIPS',
+                        activeCls: 'bg-cyan-950/45 border-cyan-400 shadow-md shadow-cyan-950/50',
+                        titleCls: 'text-cyan-300',
+                        pillCls: 'bg-cyan-400 text-slate-950',
+                      },
+                      {
+                        id: 'classic_v1' as HeroVersion,
+                        label: t.heroVersionClassicLabel,
+                        desc: t.heroVersionClassicDesc,
+                        badge: 'RESTORE POINT',
+                        activeCls: 'bg-amber-950/45 border-amber-400 shadow-md shadow-amber-950/50',
+                        titleCls: 'text-amber-300',
+                        pillCls: 'bg-amber-400 text-slate-950',
+                      },
+                    ]).map((ver) => {
+                      const active = currentHeroVersion === ver.id;
+                      return (
+                        <button
+                          key={ver.id}
+                          type="button"
+                          onClick={() => onSelectHeroVersion(ver.id)}
+                          className={`text-left p-2.5 shinobi-bevel-sm border transition-all cursor-pointer flex flex-col justify-between ${
+                            active
+                              ? ver.activeCls
+                              : 'bg-[#0b1121] border-white/10 hover:border-amber-400/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`font-shinobi font-bold text-xs whitespace-nowrap shrink-0 ${
+                                active ? ver.titleCls : 'text-slate-200'
+                              }`}
+                            >
+                              {ver.label}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 text-[9px] font-mono font-bold whitespace-nowrap shrink-0 shinobi-bevel-sm ${
+                                active ? ver.pillCls : 'bg-white/5 text-slate-400'
+                              }`}
+                            >
+                              {active
+                                ? ver.id === 'classic_v1'
+                                  ? t.restorePointActive
+                                  : t.equipped
+                                : ver.badge}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-300 mt-1 leading-snug">{ver.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div>
                   <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-300/80 mb-2">
                     {t.outfitModeTitle}

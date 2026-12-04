@@ -300,6 +300,85 @@ export interface Translations {
   outfitLatexDesc: string;
   outfitHoodieLabel: string;
   outfitHoodieDesc: string;
+  // Ancient East Stage V Secret Inspection
+  inspectPromptPrefix: string;
+  inspectChronoRiftTitle: string;
+  inspectChronoRiftDesc: string;
+  inspectChiScrollsTitle: string;
+  inspectChiScrollsDesc: string;
+  inspectPagodaCofferTitle: string;
+  inspectPagodaCofferDesc: string;
+  inspectShoroBellTitle: string;
+  inspectShoroBellDesc: string;
+  inspectWarTableTitle: string;
+  inspectWarTableDesc: string;
+  inspectSluiceLeverTitle: string;
+  inspectSluiceLeverDesc: string;
+  inspectFishMarketTitle: string;
+  inspectFishMarketDesc: string;
+  inspectSmugglersHatchTitle: string;
+  inspectSmugglersHatchDesc: string;
+  inspectAlarmBellTitle: string;
+  inspectAlarmBellDesc: string;
+  inspectPigeonLoftTitle: string;
+  inspectPigeonLoftDesc: string;
+  inspectNightingaleTitle: string;
+  inspectNightingaleDesc: string;
+  inspectFloorboardStashTitle: string;
+  inspectFloorboardStashDesc: string;
+  inspectHimitsuBakoTitle: string;
+  inspectHimitsuBakoDesc: string;
+  inspectRotatingWallTitle: string;
+  inspectRotatingWallDesc: string;
+  // Ancient East Stage VI Live World & Interiors
+  inspectTavernCellarTitle: string;
+  inspectTavernCellarDesc: string;
+  inspectArtisanCraftTitle: string;
+  inspectArtisanCraftDesc: string;
+  inspectWestJunkBellTitle: string;
+  inspectWestJunkBellDesc: string;
+  inspectEastJunkHoldTitle: string;
+  inspectEastJunkHoldDesc: string;
+  inspectForgeAnvilTitle: string;
+  inspectForgeAnvilDesc: string;
+  inspectDojoDummyTitle: string;
+  inspectDojoDummyDesc: string;
+  inspectWellCryptTitle: string;
+  inspectWellCryptDesc: string;
+  inspectWaterfallTeaTitle: string;
+  inspectWaterfallTeaDesc: string;
+  inspectMountainShrineTitle: string;
+  inspectMountainShrineDesc: string;
+  // Ancient East Stage VII Urban Quarters & Living Crowd
+  inspectSentoBathTitle: string;
+  inspectSentoBathDesc: string;
+  inspectNoodleShopTitle: string;
+  inspectNoodleShopDesc: string;
+  inspectRoofAtticTitle: string;
+  inspectRoofAtticDesc: string;
+  inspectPerformerPlazaTitle: string;
+  inspectPerformerPlazaDesc: string;
+  // Ancient East Stage VIII Night Metropolis & Rideable Warhorse
+  inspectWarhorseStableTitle: string;
+  inspectWarhorseStableDesc: string;
+  inspectAvenueGateTitle: string;
+  inspectAvenueGateDesc: string;
+  inspectStoneViaductTitle: string;
+  inspectStoneViaductDesc: string;
+  horseMountPrompt: string;
+  horseMountedLabel: string;
+  horseControlsHint: string;
+  horseMountedBanner: string;
+  horseDismountedBanner: string;
+  // Hero Version & Restore Point Rollback
+  heroVersionTitle: string;
+  heroVersionV2Label: string;
+  heroVersionV2Desc: string;
+  heroVersionClassicLabel: string;
+  heroVersionClassicDesc: string;
+  restoreClassicBtn: string;
+  restorePointUpgradeBtn: string;
+  restorePointActive: string;
 }
 
 export const translations: Record<Language, Translations> = {
@@ -346,8 +425,8 @@ export const translations: Record<Language, Translations> = {
     timeDayDesc: 'Яркое полуденное солнце, лазурное небо и четкие отражения в небоскребах.',
     timeNight: 'Полуночный неон',
     timeNightDesc: 'Ночной киберпанк-мегаполис со светящимися окнами и шпилями.',
-    ctrlMovement: 'W, A, S, D',
-    ctrlMovementDesc: 'Перемещение бойца Ордена Теней в направлении обзора камеры',
+    ctrlMovement: 'W, A, S, D (+ Alt шаг)',
+    ctrlMovementDesc: 'Свободный бег по городу; удерживайте Alt для спокойного шага',
     ctrlJump: 'Пробел (Space)',
     ctrlJumpDesc: 'Прыжок / Катапультирование с крюка-кошки / Отскок от стены',
     ctrlSwing: 'Клавиша E',
@@ -359,7 +438,7 @@ export const translations: Record<Language, Translations> = {
     ctrlShadowTraversalSnare: 'ПКМ (Правая кнопка)',
     ctrlShadowTraversalSnareDesc: 'Гарпунный рывок к зданию / Опутывающая стальная бола',
     ctrlSprint: 'Клавиша Shift',
-    ctrlSprintDesc: 'Сверхбыстрый спринт по крышам и вертикальный бег по стенам',
+    ctrlSprintDesc: 'Быстрый ровный спринт и вертикальный бег по стенам',
     ctrlZip: 'Клавиша Q',
     ctrlZipDesc: 'Сюрикены (веерный бросок в сальто назад в воздухе / низкий хлыстовой бросок на земле)',
     ctrlCamera: 'Клавиша B',
@@ -583,6 +662,80 @@ export const translations: Record<Language, Translations> = {
     outfitLatexDesc: 'Кевлар-латекс, нагрудные пластины, ремень с кобурами и респиратор',
     outfitHoodieLabel: 'Худи + Кожаная Куртка',
     outfitHoodieDesc: 'Балахон с капюшоном, расстёгнутая куртка на молнии, карго и берцы',
+    inspectPromptPrefix: '[G] Осмотреть:',
+    inspectChronoRiftTitle: 'Пьедестал Хроно-Разлома (#105)',
+    inspectChronoRiftDesc: 'Кольца астролябии вибрируют от энергии Ци — мост между 755 годом и Городом Теней.',
+    inspectChiScrollsTitle: 'Алтарь Свитков и Офуда (#59–#74)',
+    inspectChiScrollsDesc: 'Четыре свитка стихий, нефритовые талисманы зодиака и чётки Кудзи-ин Ордена.',
+    inspectPagodaCofferTitle: 'Ларец Мастера Свитков (#93)',
+    inspectPagodaCofferDesc: 'Алый лакированный тайник за северной террасой Пагоды с печатью Дракона.',
+    inspectShoroBellTitle: 'Колокол Сёро и фурин (#39)',
+    inspectShoroBellDesc: 'Тяжёлый бронзовый звон разносится над долиной, приглушая шаги на черепице.',
+    inspectWarTableTitle: 'Стол Стратега (#104)',
+    inspectWarTableDesc: 'Карта речного квартала с фишками кланов — маршруты ночных дозоров на ладони.',
+    inspectSluiceLeverTitle: 'Рычаг Шлюза Канала (#102)',
+    inspectSluiceLeverDesc: 'Дубовый ворот шлюза позволяет сбросить воду в подвалы контрабандистов.',
+    inspectFishMarketTitle: 'Рыбный Причал и Вешала (#37)',
+    inspectFishMarketDesc: 'Улов сампанов, гирлянды сушёной рыбы и сети, скрывающие береговые лазы.',
+    inspectSmugglersHatchTitle: 'Люк Контрабандистов и Фейерверки (#98)',
+    inspectSmugglersHatchDesc: 'Подпольный спуск под причалом, отмеченный тайным знаком, и ящики пороховых ракет.',
+    inspectAlarmBellTitle: 'Набатный Колокол Стены (#39)',
+    inspectAlarmBellDesc: 'Дозорная точка крепостной галереи — верёвку можно перерезать ещё до тревоги.',
+    inspectPigeonLoftTitle: 'Голубятня Разведчиков (#18)',
+    inspectPigeonLoftDesc: 'Крылатые связные Ордена доставляют шифрованные донесения между крышами.',
+    inspectNightingaleTitle: 'Поющий пол «Угуисубари» (#14)',
+    inspectNightingaleDesc: 'Скобы под кедровыми досками свистят при каждом шаге — ловушка на непрошеных гостей.',
+    inspectFloorboardStashTitle: 'Тайник под Половицей (#101)',
+    inspectFloorboardStashDesc: 'Потайная доска со знаком Взгляда Ци хранит шифрованные дневники и золотые кобаны.',
+    inspectHimitsuBakoTitle: 'Шкатулка «Химицу-Бако» (#94)',
+    inspectHimitsuBakoDesc: 'Инкрустированная головоломка со сдвижными планками: щелчок замка открывает секрет.',
+    inspectRotatingWallTitle: 'Поворотная стена Дон-дэн-гаэси (#13)',
+    inspectRotatingWallDesc: 'Расписная ширма на скрытой вертикальной оси для мгновенного ухода из зала усадьбы.',
+    inspectTavernCellarTitle: 'Винный подпол «Пьяного Журавля» (#2)',
+    inspectTavernCellarDesc: 'Тайный люк за стойкой хозяина ведёт в погреб связных Ордена Теней со свитками маршрутов.',
+    inspectArtisanCraftTitle: 'Мастерская красильщика и масок (#27)',
+    inspectArtisanCraftDesc: 'Чаны с индиго, ритуальные маски но и снадобья для незаметной смены облика в квартале.',
+    inspectWestJunkBellTitle: 'Корабельная рында Западной джонки (#22)',
+    inspectWestJunkBellDesc: 'Тяжёлый латунный колокол на корме. Его мерный звон над каналом подаёт сигнал лодкам.',
+    inspectEastJunkHoldTitle: 'Трюм Восточной джонки и судовой ларь (#92)',
+    inspectEastJunkHoldDesc: 'Контрабандные снадобья и морские карты разгрузки, спрятанные под палубной решёткой.',
+    inspectForgeAnvilTitle: 'Наковальня и арсенал синоби (#16)',
+    inspectForgeAnvilDesc: 'Раскалённый горн и стойка клинков: от парных катан и саи до 6-лучевых сюрикенов.',
+    inspectDojoDummyTitle: 'Манекен Вин-Чун в Додзё (#103)',
+    inspectDojoDummyDesc: 'Тренировочная стойка из выдержанного кедра для отработки молниеносных серий и отбивов.',
+    inspectWellCryptTitle: 'Крипта Секретного колодца (#28)',
+    inspectWellCryptDesc: 'Древний каменный спуск, окутанный нефритовым туманом Ци — вход в подземелья под городом.',
+    inspectWaterfallTeaTitle: 'Чайная у водопада и какэхи (#102)',
+    inspectWaterfallTeaDesc: 'Горная беседка со свитком отшельника и бамбуковым источником сиси-одоси под шелест каскада.',
+    inspectMountainShrineTitle: 'Святилище Дзидзо и утёсный тайник (#92)',
+    inspectMountainShrineDesc: 'Хранители горной тропы оберегают спрятанный за валуном окованный ларь отшельника.',
+    inspectSentoBathTitle: 'Городская купальня «Сэнто» (#2)',
+    inspectSentoBathDesc: 'Проходимый зал с горячей каменной купелью, клубами пара и тайной нишей эликсиров.',
+    inspectNoodleShopTitle: 'Ночная лапшичная у Восточного переулка (#26)',
+    inspectNoodleShopDesc: 'Пышущий паром медный котёл рамэн и стойка, где сплетничают носильщики и ронины.',
+    inspectRoofAtticTitle: 'Тайный чердак под черепицей (#101)',
+    inspectRoofAtticDesc: 'Скрытый наблюдательный пункт разведчиков Ордена над переулком и тропами крыш.',
+    inspectPerformerPlazaTitle: 'Площадь уличных артистов и бивы (#103)',
+    inspectPerformerPlazaDesc: 'Жонглёры и музыканты собирают толпу горожан — идеальное прикрытие для тени.',
+    inspectWarhorseStableTitle: 'Конюшня ночных гонцов и боевой конь (#19)',
+    inspectWarhorseStableDesc: 'Окованный золотом самурайский жеребец с походным фонарём. Нажмите [H], чтобы оседлать и мчать по проспектам.',
+    inspectAvenueGateTitle: 'Большие врата южного проспекта (#6)',
+    inspectAvenueGateDesc: 'Монументальная багровая арка, освещающая мокрую брусчатку ночной столицы эпохи Тан.',
+    inspectStoneViaductTitle: 'Верхний каменный виадук (#8)',
+    inspectStoneViaductDesc: 'Многопролётная каменная эстакада над кварталами с экипажами, панорамой гор и сундуком на парапете.',
+    horseMountPrompt: '[H] Оседлать боевого коня',
+    horseMountedLabel: 'БОЕВОЙ КОНЬ',
+    horseControlsHint: 'Shift Галоп · Space Прыжок · H Спешиться',
+    horseMountedBanner: '🐎 ВЕРХОМ НА БОЕВОМ КОНЕ! [SHIFT] ГАЛОП · [SPACE] БАРЬЕР',
+    horseDismountedBanner: '🥷 СПЕШИВАНИЕ — ПАРКУР И КАГИНАВА АКТИВНЫ',
+    heroVersionTitle: 'МОДЕЛЬ ГЕРОЯ И ТОЧКА ВОССТАНОВЛЕНИЯ',
+    heroVersionV2Label: 'Синоби 2.0 (65 костей)',
+    heroVersionV2Desc: 'Детализированный скелет с 27 мокап-анимациями, наплечниками, маской и динамичным шарфом',
+    heroVersionClassicLabel: 'Откат: Классический Ниндзя',
+    heroVersionClassicDesc: 'Точка восстановления (бэкап): оригинальный процедурный ИК-персонаж до обновления',
+    restoreClassicBtn: 'Откат к бэкапу',
+    restorePointUpgradeBtn: 'Вернуть Синоби 2.0',
+    restorePointActive: 'БЭКАП АКТИВЕН',
   },
   en: {
     gameTitle: 'SHADOW NINJA: SHADOW CITY',
@@ -627,8 +780,8 @@ export const translations: Record<Language, Translations> = {
     timeDayDesc: 'Crisp bright day with vivid blue skies and glass reflections.',
     timeNight: 'Midnight Neon',
     timeNightDesc: 'Atmospheric cyberpunk night with glowing skyscraper beacons and neon signs.',
-    ctrlMovement: 'W, A, S, D',
-    ctrlMovementDesc: 'Move ninja in camera facing direction',
+    ctrlMovement: 'W, A, S, D (+ Alt Walk)',
+    ctrlMovementDesc: 'Move / athletic jog on streets; hold Alt for calm walk',
     ctrlJump: 'Spacebar',
     ctrlJumpDesc: 'Jump / Slingshot Grapple Launch / Wall Eject',
     ctrlSwing: 'E Key',
@@ -640,7 +793,7 @@ export const translations: Record<Language, Translations> = {
     ctrlShadowTraversalSnare: 'Right Mouse Button (RMB)',
     ctrlShadowTraversalSnareDesc: 'Grapple Point-Zip to walls / Weighted wire bola snare',
     ctrlSprint: 'Shift Key',
-    ctrlSprintDesc: 'Super-sprint across rooftops and vertical wall-run parkour',
+    ctrlSprintDesc: 'Balanced high-speed sprint and vertical wall-run parkour',
     ctrlZip: 'Q Key',
     ctrlZipDesc: 'Shurikens (Airborne backflip spread throw / Low slanted whip throw)',
     ctrlCamera: 'B Key',
@@ -864,6 +1017,80 @@ export const translations: Record<Language, Translations> = {
     outfitLatexDesc: 'Contoured kevlar-latex, armor plates, thigh holsters & respirator mask',
     outfitHoodieLabel: 'Street Hoodie & Jacket',
     outfitHoodieDesc: 'Pointed assassin hood, open leather jacket with dynamic tails, cargo pants & boots',
+    inspectPromptPrefix: '[G] Inspect:',
+    inspectChronoRiftTitle: 'Chrono-Rift Pedestal (#105)',
+    inspectChronoRiftDesc: 'Spinning astrolabe rings hum with emerald Chi — bridging 755 AD and Shadow City.',
+    inspectChiScrollsTitle: 'Scrolls & Ofuda Sanctum (#59–#74)',
+    inspectChiScrollsDesc: 'Four elemental scrolls, jade Zodiac talismans, and ebony Kuji-in beads of the Order.',
+    inspectPagodaCofferTitle: 'Master Scroll Coffer (#93)',
+    inspectPagodaCofferDesc: 'A crimson-lacquered secret coffer tucked behind the northern Pagoda terrace.',
+    inspectShoroBellTitle: 'Shōrō Bell & Furin Chimes (#39)',
+    inspectShoroBellDesc: 'Deep bronze resonance drifts over the valley, masking silent steps on wet tiles.',
+    inspectWarTableTitle: 'Strategist War Table (#104)',
+    inspectWarTableDesc: 'River-quarter tactical map marked with clan stones and patrol corridors.',
+    inspectSluiceLeverTitle: 'Canal Sluice Lever (#102)',
+    inspectSluiceLeverDesc: 'An oak-and-chain gate mechanism that floods or drains the smugglers’ undercroft.',
+    inspectFishMarketTitle: 'South Pier Fish Market (#37)',
+    inspectFishMarketDesc: 'Fresh sampan catch, hanging dried-fish racks, and woven nets shielding alley routes.',
+    inspectSmugglersHatchTitle: 'Smugglers’ Hatch & Fireworks (#98)',
+    inspectSmugglersHatchDesc: 'A recessed timber trapdoor marked with a Chi glyph beside black-powder rocket crates.',
+    inspectAlarmBellTitle: 'Fortress Wall Alarm Bell (#39)',
+    inspectAlarmBellDesc: 'Sentry bell along the timber defender gallery — ready to be silenced before a raid.',
+    inspectPigeonLoftTitle: 'Rooftop Scout Pigeon Loft (#18)',
+    inspectPigeonLoftDesc: 'Encrypted bamboo message tubes carried high above the tiled eaves.',
+    inspectNightingaleTitle: 'Uguisubari Nightingale Floor (#14)',
+    inspectNightingaleDesc: 'Concealed iron clamps beneath cedar planks chirp cleanly under unwary footsteps.',
+    inspectFloorboardStashTitle: 'Floorboard Secret Stash (#101)',
+    inspectFloorboardStashDesc: 'A loose board bearing the Shadow Eye sigil conceals ledgers and gold koban.',
+    inspectHimitsuBakoTitle: 'Himitsu-Bako Puzzle Box (#94)',
+    inspectHimitsuBakoDesc: 'Inlaid sliding-panel coffer — a crisp tumbler click unlocks its hidden compartment.',
+    inspectRotatingWallTitle: 'Don-den-gaeshi Rotating Wall (#13)',
+    inspectRotatingWallDesc: 'A painted mural panel balanced on a hidden pivot for vanishing through manor walls.',
+    inspectTavernCellarTitle: 'Drunken Crane Cellar Hatch (#2)',
+    inspectTavernCellarDesc: 'Concealed beneath the tavern backroom behind sake jars lies a Shadow Order courier vault.',
+    inspectArtisanCraftTitle: 'Dyer & Maskmaker Veranda (#27)',
+    inspectArtisanCraftDesc: 'Indigo dye vats, festival masks, and vials used for seamless quarter disguises.',
+    inspectWestJunkBellTitle: 'West Junk Brass Bell (#22)',
+    inspectWestJunkBellDesc: 'A heavy stern bell casting resonant chimes across the misty harbor canal.',
+    inspectEastJunkHoldTitle: 'East Junk Cargo Hold Stash (#92)',
+    inspectEastJunkHoldDesc: 'Smuggled iron-bound coffers and sea charts tucked beneath the slatted deck hatch.',
+    inspectForgeAnvilTitle: 'Shinobi Forge Anvil & Rack (#16)',
+    inspectForgeAnvilDesc: 'Strike molten steel beside twin katanas, sai daggers, kusarigama, and dragon stars.',
+    inspectDojoDummyTitle: 'Wing Chun Dojo Dummy (#103)',
+    inspectDojoDummyDesc: 'Seasoned cedar training post calibrated for rapid deflection drills and palm strikes.',
+    inspectWellCryptTitle: 'Secret Well Crypt Descent (#28)',
+    inspectWellCryptDesc: 'Carved rune steles and emerald Chi mist guard the ancient subterranean passage.',
+    inspectWaterfallTeaTitle: 'Waterfall Tea Pavilion & Kakehi (#102)',
+    inspectWaterfallTeaDesc: 'A cliffside cedar teahouse beside a tipping bamboo shishi-odoshi fountain.',
+    inspectMountainShrineTitle: 'Jizo Mountain Shrine & Cliff Coffer (#92)',
+    inspectMountainShrineDesc: 'Three mossy stone wayfarer guardians watch over a rare chest hidden beyond the rocks.',
+    inspectSentoBathTitle: 'Sentō Timber Bathhouse (#2)',
+    inspectSentoBathDesc: 'Steaming cedar soaking hall with open changing screens and a concealed elixir niche.',
+    inspectNoodleShopTitle: 'East Alley Night Noodle Stall (#26)',
+    inspectNoodleShopDesc: 'Simmering ramen cauldron and lantern-lit counter favored by late-night porters and ronin.',
+    inspectRoofAtticTitle: 'Secret Rooftop Attic Stash (#101)',
+    inspectRoofAtticDesc: 'Hidden Shadow Order lookout tucked beneath the curved tiles above the alley catwalks.',
+    inspectPerformerPlazaTitle: 'Market Juggler & Biwa Plaza (#103)',
+    inspectPerformerPlazaDesc: 'Street performers draw crowds along the square — perfect social stealth for passing unseen.',
+    inspectWarhorseStableTitle: 'Courier Stables & Armored Warhorse (#19)',
+    inspectWarhorseStableDesc: 'Barded night-courier steed with glowing saddlebow lantern. Press [H] anytime to ride the avenues.',
+    inspectAvenueGateTitle: 'Grand South Avenue Gate Arch (#6)',
+    inspectAvenueGateDesc: 'Twin crimson pillars crowning the lantern-lit boulevard, mirrored in the rain-slicked slate.',
+    inspectStoneViaductTitle: 'Elevated Stone Viaduct Overlook (#8)',
+    inspectStoneViaductDesc: 'Upper-deck stone overpass sweeping above illuminated roofs, night traffic, and distant mountains.',
+    horseMountPrompt: '[H] Mount Warhorse',
+    horseMountedLabel: 'WARHORSE',
+    horseControlsHint: 'Shift Gallop · Space Hurdle · H Dismount',
+    horseMountedBanner: '🐎 WARHORSE MOUNTED! [SHIFT] GALLOP · [SPACE] HURDLE',
+    horseDismountedBanner: '🥷 DISMOUNTED — PARKOUR & KAGINAWA READY',
+    heroVersionTitle: 'HERO RIG & RESTORE POINT',
+    heroVersionV2Label: 'Shinobi 2.0 (65 Bones)',
+    heroVersionV2Desc: 'High-detail skeletal rig with 27 motion-captured clips, shinobi armor plates & dynamic scarf',
+    heroVersionClassicLabel: 'Rollback: Classic Ninja',
+    heroVersionClassicDesc: 'Restore point backup: original pre-upgrade procedural IK shinobi rig',
+    restoreClassicBtn: 'Rollback Backup',
+    restorePointUpgradeBtn: 'Restore Shinobi 2.0',
+    restorePointActive: 'BACKUP ACTIVE',
   },
   zh: {
     gameTitle: '暗影忍者：暗影之城',
@@ -908,8 +1135,8 @@ export const translations: Record<Language, Translations> = {
     timeDayDesc: '阳光明媚的白昼，蔚蓝天空与摩天楼玻璃反射。',
     timeNight: '午夜霓虹',
     timeNightDesc: '赛博朋克大都市之夜，璀璨灯火与闪烁霓虹。',
-    ctrlMovement: 'W, A, S, D',
-    ctrlMovementDesc: '朝摄像机视角方向移动忍者',
+    ctrlMovement: 'W, A, S, D (+ Alt 漫步)',
+    ctrlMovementDesc: '朝摄像机方向慢跑或移动；按住 Alt 键平稳漫步',
     ctrlJump: '空格键 (Space)',
     ctrlJumpDesc: '跳跃 / 飞钩弹射弹起 / 蹬墙跳',
     ctrlSwing: 'E 键',
@@ -921,7 +1148,7 @@ export const translations: Record<Language, Translations> = {
     ctrlShadowTraversalSnare: '鼠标右键 (RMB)',
     ctrlShadowTraversalSnareDesc: '飞钩突进到建筑 / 苦无抓钩突袭',
     ctrlSprint: 'Shift 键',
-    ctrlSprintDesc: '屋顶极速冲刺与垂直爬墙飞奔',
+    ctrlSprintDesc: '高速平衡冲刺与垂直爬墙飞奔',
     ctrlZip: 'Q 键',
     ctrlZipDesc: '手里剑（空中后空翻扇形散射 / 地面低姿甩射）',
     ctrlCamera: 'B 键',
@@ -1145,5 +1372,79 @@ export const translations: Record<Language, Translations> = {
     outfitLatexDesc: '凯夫拉乳胶护甲、胸甲、腿部枪套与战术呼吸面罩',
     outfitHoodieLabel: '街头连帽衫 + 皮夹克',
     outfitHoodieDesc: '尖顶兜帽、敞开动态衣摆皮夹克、工装裤与系带战斗靴',
+    inspectPromptPrefix: '[G] 查看：',
+    inspectChronoRiftTitle: '时空裂隙石坛 (#105)',
+    inspectChronoRiftDesc: '铜制星盘环随气脉旋转共振，连接公元755年与暗影之城。',
+    inspectChiScrollsTitle: '秘卷与御札祭坛 (#59–#74)',
+    inspectChiScrollsDesc: '四系元素卷轴、十二生肖玉符与暗影教团九字真言念珠。',
+    inspectPagodaCofferTitle: '大师秘卷漆箱 (#93)',
+    inspectPagodaCofferDesc: '藏于龙门宝塔北侧台基后的朱漆密箱，封有龙纹印记。',
+    inspectShoroBellTitle: '钟楼梵钟与风铃 (#39)',
+    inspectShoroBellDesc: '厚重的青铜钟声回荡山谷，恰好掩盖屋瓦上的潜行脚步。',
+    inspectWarTableTitle: '军师沙盘桌 (#104)',
+    inspectWarTableDesc: '绘有河畔街区与各氏族棋子的战术舆图，标明夜巡路线。',
+    inspectSluiceLeverTitle: '运河水闸拉杆 (#102)',
+    inspectSluiceLeverDesc: '木铁绞盘闸门机关，可控制水路淹没或排空走私暗道。',
+    inspectFishMarketTitle: '南岸鱼市与鱼干架 (#37)',
+    inspectFishMarketDesc: '舢板鲜鱼摊位、成排风干海鱼与渔网，天然掩护河岸通道。',
+    inspectSmugglersHatchTitle: '走私暗门与烟花箱 (#98)',
+    inspectSmugglersHatchDesc: '刻有气脉暗记的木质活板门，旁侧堆放火药烟花木箱。',
+    inspectAlarmBellTitle: '城墙警钟架 (#39)',
+    inspectAlarmBellDesc: '守卫木栈道上的青铜警钟，潜入前可先切断钟绳。',
+    inspectPigeonLoftTitle: '屋顶斥候信鸽棚 (#18)',
+    inspectPigeonLoftDesc: '穿梭于屋檐之上的加密竹筒信使与哨兵传书站。',
+    inspectNightingaleTitle: '莺啼地板 (#14)',
+    inspectNightingaleDesc: '雪松木板下的金属暗扣会在踏过时发出清脆鸟鸣般的报警声。',
+    inspectFloorboardStashTitle: '地板下暗格密藏 (#101)',
+    inspectFloorboardStashDesc: '刻有气之眼徽记的活动木板，内藏密记手札与小判金币。',
+    inspectHimitsuBakoTitle: '机关木盒“秘密箱” (#94)',
+    inspectHimitsuBakoDesc: '镶嵌滑块机关木盒，轻推暗榫即可开启夹层。',
+    inspectRotatingWallTitle: '翻转密门 (#13)',
+    inspectRotatingWallDesc: '设于中轴上的彩绘屏风暗墙，可瞬间穿过宅邸内室。',
+    inspectTavernCellarTitle: '醉鹤茶肆地窖暗门 (#2)',
+    inspectTavernCellarDesc: '藏于柜台后室酒坛旁的铁扣活板门，通往暗影教团地下密道。',
+    inspectArtisanCraftTitle: '染坊与面具匠廊檐 (#27)',
+    inspectArtisanCraftDesc: '靛蓝染缸、节庆木面具与药瓶，是街区易容潜行的重要据点。',
+    inspectWestJunkBellTitle: '西侧商船船尾铜铃 (#22)',
+    inspectWestJunkBellDesc: '悬于船尾木架的黄铜号钟，敲响时钟声回荡在雾气弥漫的运河之上。',
+    inspectEastJunkHoldTitle: '东侧帆船底舱密藏 (#92)',
+    inspectEastJunkHoldDesc: '甲板格栅之下藏有走私铁箱、火药桶与秘密海图。',
+    inspectForgeAnvilTitle: '暗影铁匠铺铁砧与兵刃架 (#16)',
+    inspectForgeAnvilDesc: '敲击铁砧溅起炽热火星与淬火蒸汽，一旁陈列双刀、铁尺与锁镰。',
+    inspectDojoDummyTitle: '道场咏春木人桩 (#103)',
+    inspectDojoDummyDesc: '精制雪松木人桩与竹竿阵，用于锤炼格挡与连击身法。',
+    inspectWellCryptTitle: '秘井地下石窟入口 (#28)',
+    inspectWellCryptDesc: '镌刻符文的石碑与碧翠气雾守卫着通往古城地底的阶梯。',
+    inspectWaterfallTeaTitle: '观瀑茶亭与惊鹿竹筒 (#102)',
+    inspectWaterfallTeaDesc: '悬崖边的原木茶室伴随有节奏敲石的竹制惊鹿水泉，可远眺飞瀑。',
+    inspectMountainShrineTitle: '山道地藏神龛与悬崖密箱 (#92)',
+    inspectMountainShrineDesc: '三尊系红围兜的苔石地藏守望着巨石后隐藏的铁箍宝箱。',
+    inspectSentoBathTitle: '原木澡堂“钱汤” (#2)',
+    inspectSentoBathDesc: '热气缭绕的柏木浴池与敞开式更衣廊檐，内藏补给暗格。',
+    inspectNoodleShopTitle: '东巷深夜拉面摊 (#26)',
+    inspectNoodleShopDesc: '铜锅沸腾的夜宵面馆，灯笼照亮苦力与浪人聚谈的木凳长柜。',
+    inspectRoofAtticTitle: '瓦檐秘密阁楼藏室 (#101)',
+    inspectRoofAtticDesc: '藏在曲瓦屋顶下的暗影教团哨站，俯瞰整条灯笼巷与屋顶跑酷通道。',
+    inspectPerformerPlazaTitle: '街头艺人杂耍与琵琶广场 (#103)',
+    inspectPerformerPlazaDesc: '集市上的杂耍艺人与琵琶乐师吸引民众驻足，是混入人群潜行的绝佳掩护。',
+    inspectWarhorseStableTitle: '夜行驿站与披甲战马 (#19)',
+    inspectWarhorseStableDesc: '身披金纹铁甲、马鞍悬灯的快马驿站。随时按 [H] 上马纵横湿润的古都大道。',
+    inspectAvenueGateTitle: '南大道朱红凯旋牌坊 (#6)',
+    inspectAvenueGateDesc: '高耸的朱漆双柱城门拱卫干道，倒映在雨后泛光的青石板长街上。',
+    inspectStoneViaductTitle: '双层石砌高架天桥 (#8)',
+    inspectStoneViaductDesc: '横跨夜城上空的石拱高架长桥，俯瞰灯火街市、车马行人与远处山峦。',
+    horseMountPrompt: '[H] 骑乘战马',
+    horseMountedLabel: '披甲战马',
+    horseControlsHint: 'Shift 疾驰 · Space 跃障 · H 下马',
+    horseMountedBanner: '🐎 已上马！[SHIFT] 夜行疾驰 · [SPACE] 跃马跨障',
+    horseDismountedBanner: '🥷 已下马 — 轻功跑酷与钩绳已就绪',
+    heroVersionTitle: '主角模型与还原点',
+    heroVersionV2Label: '忍者 2.0（65 骨骼）',
+    heroVersionV2Desc: '高精度骨骼模型，搭载27组动捕动作、绑定忍甲与动态围巾',
+    heroVersionClassicLabel: '回滚：经典忍者',
+    heroVersionClassicDesc: '还原点备份：升级前的原版程序化逆向动力学忍者模型',
+    restoreClassicBtn: '回滚至备份',
+    restorePointUpgradeBtn: '切换至 2.0',
+    restorePointActive: '备份已启用',
   },
 };

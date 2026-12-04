@@ -1,5 +1,5 @@
 import type { Language } from '../game/localization';
-import type { OutfitMode, SuitType } from '../game/NinjaModel';
+import type { HeroVersion, OutfitMode, SuitType } from '../game/NinjaModel';
 import type { TimeOfDay, GraphicsQuality } from '../game/GameMenu';
 
 export type SkillKey = 'vitality' | 'katanaMastery' | 'shinobiAgility' | 'gearCapacity';
@@ -63,6 +63,7 @@ export interface SaveSettingsV3 {
   musicMuted: boolean;
   timeOfDay: TimeOfDay;
   graphicsQuality: GraphicsQuality;
+  heroVersion?: HeroVersion;
   cameraSettings: CameraSettingsState;
   [key: string]: unknown;
 }
@@ -97,6 +98,7 @@ export interface ShadowNinjaSaveState {
   musicMuted: boolean;
   timeOfDay: TimeOfDay;
   graphicsQuality: GraphicsQuality;
+  heroVersion?: HeroVersion;
   cameraSettings: CameraSettingsState;
   savedAt: number;
 }
