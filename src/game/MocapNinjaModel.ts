@@ -20,6 +20,7 @@ import {
   evaluateKenjutsuIdlePose,
   evaluateKenjutsuRipostePose,
   evaluateKenjutsuStrikePose,
+  solveGlTFDirectJointArm,
   solveGlTFUpperLimbIK,
   type BoneCharRotator,
   type KenjutsuPoseFrame,
@@ -654,6 +655,7 @@ export class MocapNinjaRig {
   private wasKatanaReady = false;
   private riposteWindowTimer = 0;
   private isCurrentStrikeRiposte = false;
+  private wasPivotSpinning = false;
   private kenjutsuPose: KenjutsuPoseFrame = createEmptyKenjutsuPose();
 
   private bladeBaseNode = new THREE.Object3D();
@@ -734,11 +736,7 @@ export class MocapNinjaRig {
   private readonly _axisY = new THREE.Vector3(0, 1, 0);
   private readonly _axisZ = new THREE.Vector3(0, 0, 1);
   private readonly _negAxisX = new THREE.Vector3(-1, 0, 0);
-  private _kChestOrigin = new THREE.Vector3();
-  private _kRightTarget = new THREE.Vector3();
-  private _kLeftGuardTarget = new THREE.Vector3();
   private _kLeftTsukaPos = new THREE.Vector3();
-  private _kLeftTarget = new THREE.Vector3();
   private _kCurBase = new THREE.Vector3();
   private _kCurTip = new THREE.Vector3();
   private _kCurMid = new THREE.Vector3();
@@ -1905,7 +1903,7 @@ export class MocapNinjaRig {
   public triggerComboSeriesStrike(series: number, strike: number, duration?: number) {
     this.comboSeries = series % 3;
     this.comboStep = strike % 5;
-    const dur = duration ?? (this.comboStep === 4 ? 0.92 : 0.80);
+    const dur = duration ?? (this.comboStep === 4 ? 0.86 : 0.72);
     this.comboTimer = dur;
     this.comboDuration = dur;
     this.finisherTimer = 0;
@@ -1922,9 +1920,17 @@ export class MocapNinjaRig {
       this.riposteWindowTimer = 0;
     }
     if (this.comboSeries === 0) {
-      // Set natural En Garde readiness stance after strike completes
-      this.kenjutsuStance = this.comboStep === 2 ? 'jodan' : 'chudan';
+      // Transition naturally into high Jodan / Hasso readiness after signature strikes
+      this.kenjutsuStance =
+        this.comboStep === 0 || this.comboStep === 2
+          ? 'jodan'
+          : this.comboStep === 1 || this.comboStep === 3
+            ? 'hasso'
+            : 'chudan';
       this.kenjutsuStanceTimer = 3.2;
+      if (this.activeTrophyWeapon === null) {
+        this.kenjutsuBlendWeight = Math.max(this.kenjutsuBlendWeight, 0.78);
+      }
     }
   }
 
@@ -1935,6 +1941,9 @@ export class MocapNinjaRig {
     this.kenjutsuHolsterTimer = 0;
     this.interactTimer = 0;
     this.combatRecoveryTimer = 0;
+    if (this.activeTrophyWeapon === null) {
+      this.kenjutsuBlendWeight = Math.max(this.kenjutsuBlendWeight, 0.78);
+    }
   }
 
   public triggerKatanaParry(withRiposte = true) {
@@ -1944,6 +1953,9 @@ export class MocapNinjaRig {
     this.combatRecoveryTimer = 0;
     this.kenjutsuStance = 'hasso';
     this.kenjutsuStanceTimer = 2.6;
+    if (this.activeTrophyWeapon === null) {
+      this.kenjutsuBlendWeight = Math.max(this.kenjutsuBlendWeight, 0.78);
+    }
     if (withRiposte) {
       const dur = 0.82;
       this.comboSeries = 0;
@@ -2011,8 +2023,12 @@ export class MocapNinjaRig {
     this.comboTimer = 0;
     this.katanaTimer = duration;
     this.combatRecoveryTimer = 0;
+    this.kenjutsuHolsterTimer = 0;
     this.lastStrikeStep = step % 5;
     this.lastStrikeSign = step % 2 === 0 ? 1 : -1;
+    if (this.activeTrophyWeapon === null) {
+      this.kenjutsuBlendWeight = Math.max(this.kenjutsuBlendWeight, 0.78);
+    }
   }
 
   public triggerRifleShot() {
@@ -2082,12 +2098,13 @@ export class MocapNinjaRig {
    */
   private applyBoneCharRotation(bone: THREE.Object3D | null, charAxis: THREE.Vector3, angle: number) {
     if (!bone || Math.abs(angle) < 1e-4) return;
+    bone.quaternion.normalize();
     bone.getWorldQuaternion(this._boneWQuat);
-    this._bonePivotQuat.copy(this._pivotWorldQuatInv).multiply(this._boneWQuat);
+    this._bonePivotQuat.copy(this._pivotWorldQuatInv).multiply(this._boneWQuat).normalize();
     this._bonePivotQuatInv.copy(this._bonePivotQuat).invert();
     this._localAxis.copy(charAxis).applyQuaternion(this._bonePivotQuatInv).normalize();
     this._addQuat.setFromAxisAngle(this._localAxis, angle);
-    bone.quaternion.multiply(this._addQuat);
+    bone.quaternion.multiply(this._addQuat).normalize();
   }
 
   /**
@@ -2096,11 +2113,12 @@ export class MocapNinjaRig {
    */
   private applyBoneCharQuat(bone: THREE.Object3D | null, charQuat: THREE.Quaternion) {
     if (!bone) return;
+    bone.quaternion.normalize();
     bone.getWorldQuaternion(this._boneWQuat);
-    this._bonePivotQuat.copy(this._pivotWorldQuatInv).multiply(this._boneWQuat);
+    this._bonePivotQuat.copy(this._pivotWorldQuatInv).multiply(this._boneWQuat).normalize();
     this._bonePivotQuatInv.copy(this._bonePivotQuat).invert();
-    this._addQuat.copy(this._bonePivotQuatInv).multiply(charQuat).multiply(this._bonePivotQuat);
-    bone.quaternion.multiply(this._addQuat);
+    this._addQuat.copy(this._bonePivotQuatInv).multiply(charQuat).multiply(this._bonePivotQuat).normalize();
+    bone.quaternion.multiply(this._addQuat).normalize();
   }
 
   /**
@@ -2236,7 +2254,22 @@ export class MocapNinjaRig {
       !usingRifle &&
       !(this.comboTimer > 0 && this.comboSeries === 1);
 
-    // 1. Clean Single-Clip State Machine (Neon-Moto-Rider-Template fidelity: Walk_Loop on WASD, Sprint_Loop on Shift)
+    const baseKatanaLocomotionClip = !groundedNow
+      ? 'Jump_Loop'
+      : speed < 0.28
+        ? 'Idle_Loop'
+        : isSprinting
+          ? 'Sprint_Loop'
+          : 'Walk_Loop';
+    const baseKatanaLocomotionRate = !groundedNow
+      ? 1.0
+      : speed < 0.28
+        ? 1.0
+        : isSprinting
+          ? THREE.MathUtils.clamp(speed / 9.8, 0.94, 1.22)
+          : THREE.MathUtils.clamp(speed / 3.4, 0.88, 1.24);
+
+    // 1. Clean Single-Clip State Machine (Preserve Walk_Loop / Sprint_Loop legs even during upper-body combat)
     if (isDead) {
       this.playClip('Death01', false, 1.0, 0.14);
     } else if (isMounted) {
@@ -2250,12 +2283,18 @@ export class MocapNinjaRig {
     } else if (this.dodgeTimer > 0 || isLandingRolling) {
       this.playClip('Roll', false, 1.55, 0.08);
     } else if (this.finisherTimer > 0 || this.airJuggleTimer > 0) {
-      this.playClip(isKatanaFencingClip ? 'Idle_Loop' : 'Sword_Attack', !isKatanaFencingClip ? false : true, isKatanaFencingClip ? 1.0 : 1.65, 0.07);
+      if (isKatanaFencingClip) {
+        if (groundedNow && isSprinting) isSprintClip = true;
+        this.playClip(baseKatanaLocomotionClip, true, baseKatanaLocomotionRate, 0.07);
+      } else {
+        this.playClip('Sword_Attack', false, 1.65, 0.07);
+      }
     } else if (this.comboTimer > 0) {
       if (this.comboSeries === 1 || this.activeTrophyWeapon === 'knuckle') {
         this.playClip(this.comboStep % 2 === 0 ? 'Punch_Jab' : 'Punch_Cross', false, 1.48, 0.07);
       } else if (isKatanaFencingClip) {
-        this.playClip('Idle_Loop', true, 1.0, 0.07);
+        if (groundedNow && isSprinting) isSprintClip = true;
+        this.playClip(baseKatanaLocomotionClip, true, baseKatanaLocomotionRate, 0.07);
       } else {
         this.playClip('Sword_Attack', false, 1.38 + (this.comboStep === 4 ? 0.30 : 0), 0.07);
       }
@@ -2266,7 +2305,12 @@ export class MocapNinjaRig {
     } else if (this.hitTimer > 0) {
       this.playClip(this.hitIsHead ? 'Hit_Head' : 'Hit_Chest', false, 1.15, 0.06);
     } else if (isParrying) {
-      this.playClip(isKatanaFencingClip ? 'Idle_Loop' : 'Sword_Idle', true, 1.0, 0.10);
+      if (isKatanaFencingClip) {
+        if (groundedNow && isSprinting) isSprintClip = true;
+        this.playClip(baseKatanaLocomotionClip, true, baseKatanaLocomotionRate, 0.10);
+      } else {
+        this.playClip('Sword_Idle', true, 1.0, 0.10);
+      }
     } else if (isWallRunning) {
       isSprintClip = true;
       this.playClip('Sprint_Loop', true, 1.12, 0.14);
@@ -2348,8 +2392,7 @@ export class MocapNinjaRig {
       this.activeTrophyWeapon === null &&
       !isUnarmedStrike &&
       !usingRifle &&
-      !isSprinting &&
-      (isParrying || (isInCombat && (state === 'GROUND' || state === 'WALL_RUN') && speed < 1.85));
+      (isParrying || (isInCombat && (groundedNow || isWallRunning || state === 'AIR')));
 
     const isKatanaReadyNow =
       !postureExcluded && !isMounted && !isSwinging && !isWallRunning && (isKatanaStrike || isKenjutsuGuardActive);
@@ -2364,8 +2407,6 @@ export class MocapNinjaRig {
         !isMounted &&
         !isSwinging &&
         !isWallRunning &&
-        !isSprinting &&
-        groundedNow &&
         this.activeTrophyWeapon === null &&
         !isUnarmedStrike
       ) {
@@ -2378,11 +2419,8 @@ export class MocapNinjaRig {
       isMounted ||
       isSwinging ||
       isWallRunning ||
-      isSprinting ||
-      !groundedNow ||
       this.activeTrophyWeapon !== null ||
-      isUnarmedStrike ||
-      speed > 1.85
+      isUnarmedStrike
     ) {
       this.kenjutsuHolsterTimer = 0;
     } else if (this.kenjutsuHolsterTimer > 0) {
@@ -2392,10 +2430,13 @@ export class MocapNinjaRig {
     const isHolstering = this.kenjutsuHolsterTimer > 0;
     const useKenjutsuFencing = isKatanaReadyNow || isHolstering;
 
+    if (isKatanaStrike || isParrying) {
+      this.kenjutsuBlendWeight = Math.max(this.kenjutsuBlendWeight, 0.78);
+    }
     this.kenjutsuBlendWeight = damp(
       this.kenjutsuBlendWeight,
       useKenjutsuFencing ? 1 : 0,
-      isKatanaStrike || isParrying ? 36 : isHolstering ? 16 : 14
+      isKatanaStrike || isParrying ? 56 : isHolstering ? 16 : 16
     );
 
     if (this.modelScene) {
@@ -2406,7 +2447,7 @@ export class MocapNinjaRig {
       const wPosture = this.postureStabilizeWeight;
       const kW = this.kenjutsuBlendWeight;
 
-      // Evaluate target Kenjutsu pose (Gohon Kamae stance, 4-beat strike, Parry-Riposte, OR smooth lowering to hip)
+      // Evaluate target Kenjutsu pose (Gohon Kamae stance, 5-strike high-arc cascade, Parry-Riposte, OR smooth lowering to hip)
       if (useKenjutsuFencing || kW > 0.005) {
         if (isKatanaStrike) {
           const isFin = this.finisherTimer > 0;
@@ -2417,7 +2458,15 @@ export class MocapNinjaRig {
           if (this.isCurrentStrikeRiposte && !isFin && !isJuggle) {
             evaluateKenjutsuRipostePose(tStrike, this.kenjutsuPose);
           } else {
-            const strikeIdx = isFin ? 4 : this.lastStrikeStep;
+            const strikeIdx = isFin
+              ? 4
+              : isJuggle
+                ? this.lastStrikeStep === 0
+                  ? 4
+                  : this.lastStrikeStep === 1
+                    ? 2
+                    : 1
+                : this.lastStrikeStep;
             evaluateKenjutsuStrikePose(strikeIdx, tStrike, this.kenjutsuPose);
           }
         } else if (isHolstering) {
@@ -2428,14 +2477,18 @@ export class MocapNinjaRig {
         }
       }
 
-      // A) Lower Kinetic Chain (Kenjutsu hip/spine yaw & fumikomi/hanmi footwork OR non-katana strike torso/arms)
+      // A) Lower Kinetic Chain: when walking/running (speed >= 0.45), leave legs/knees 100% intact!
       if (kW > 0.005 && !isMounted && !isDead) {
         const kp = this.kenjutsuPose;
-        this.applyBoneCharRotation(this.bonePelvis, this._axisY, kp.hipYaw * kW);
-        this.applyBoneCharRotation(this.boneSpine2, this._axisY, kp.spineYaw * 0.55 * kW);
-        this.applyBoneCharRotation(this.boneSpine3, this._axisY, kp.spineYaw * 0.45 * kW);
+        const isStationaryGrounded = groundedNow && this.airJuggleTimer <= 0 && speed < 0.45;
+        if (isStationaryGrounded) {
+          this.applyBoneCharRotation(this.bonePelvis, this._axisY, kp.hipYaw * kW);
+        }
+        const upperHipCarry = isStationaryGrounded ? 0 : kp.hipYaw * 0.55;
+        this.applyBoneCharRotation(this.boneSpine2, this._axisY, (kp.spineYaw * 0.55 + upperHipCarry * 0.55) * kW);
+        this.applyBoneCharRotation(this.boneSpine3, this._axisY, (kp.spineYaw * 0.45 + upperHipCarry * 0.45) * kW);
 
-        if (groundedNow && this.airJuggleTimer <= 0) {
+        if (isStationaryGrounded) {
           const leadIsLeft = kp.stanceSide < 0;
           const thighLead = leadIsLeft ? this.boneThighL : this.boneThighR;
           const calfLead = leadIsLeft ? this.boneCalfL : this.boneCalfR;
@@ -2633,32 +2686,24 @@ export class MocapNinjaRig {
         alignSkullStep(this.boneHead, wPosture);
       }
 
-      // E) Stage 3: Anatomical Kenjutsu Shoulder Clavicle Coupling, Two-Bone Arm IK,
-      //    Blade Hasuji Alignment, and 1H/2H Left-Hand Tsuka Pommel Coupling (AFTER spine/head lock)
+      // E) Stage 3: Pre-Backup-Style Direct Joint-Angle Arm Solver, Blade Hasuji Alignment,
+      //    and Seamless 1H-Counterweight / 2H-Tsuka-Pommel Left-Hand Coupling (AFTER spine/head lock)
       if (kW > 0.005 && this.boneSpine3 && !isMounted && !isDead) {
         const kp = this.kenjutsuPose;
-        this.applyBoneCharRotation(this.boneClavicleR, this._axisZ, -kp.rClavicleLift * kW);
-        this.applyBoneCharRotation(this.boneClavicleR, this._axisY, kp.rClavicleFwd * kW);
-        this.applyBoneCharRotation(this.boneClavicleL, this._axisZ, kp.lClavicleLift * kW);
-        this.applyBoneCharRotation(this.boneClavicleL, this._axisY, -kp.lClavicleFwd * kW);
 
-        this.modelPivot.updateMatrixWorld(true);
-        this.boneSpine3.getWorldPosition(this._kChestOrigin);
-        this.modelPivot.worldToLocal(this._kChestOrigin);
-
-        this._kRightTarget.copy(this._kChestOrigin).add(kp.rWristOffset);
-        solveGlTFUpperLimbIK(
+        // 1. Dominant Right Arm: Direct clavicle + upperarm (armSwingX/SweepY/AbductZ) + explicit elbow flexion
+        solveGlTFDirectJointArm(
           this._kRotator,
+          true,
+          this.boneClavicleR,
           this.boneUpperArmR,
           this.boneLowerArmR,
           this.boneHandR,
-          this._kRightTarget,
-          kp.rElbowPole,
-          0.14,
-          2.22,
+          kp.rArm,
           kW
         );
 
+        // 2. Closed-loop katana blade & cutting edge alignment (hasuji)
         this.modelPivot.updateMatrixWorld(true);
         this.bladeBaseNode.getWorldPosition(this._kCurBase);
         this.bladeTipNode.getWorldPosition(this._kCurTip);
@@ -2681,23 +2726,36 @@ export class MocapNinjaRig {
           kW
         );
 
-        this.modelPivot.updateMatrixWorld(true);
-        this.leftGripAnchorNode.getWorldPosition(this._kLeftTsukaPos);
-        this.modelPivot.worldToLocal(this._kLeftTsukaPos);
-        this._kLeftGuardTarget.copy(this._kChestOrigin).add(kp.lGuardWristOffset);
-        this._kLeftTarget.lerpVectors(this._kLeftGuardTarget, this._kLeftTsukaPos, kp.twoHandWeight);
-
-        solveGlTFUpperLimbIK(
+        // 3. Left Arm: Always apply counterweight direct joint angles first (kills Walk/Sprint arm swing),
+        //    then smoothly couple left wrist onto the kashira pommel via twoHandWeight (0..1)
+        solveGlTFDirectJointArm(
           this._kRotator,
+          false,
+          this.boneClavicleL,
           this.boneUpperArmL,
           this.boneLowerArmL,
           this.boneHandL,
-          this._kLeftTarget,
-          kp.lElbowPole,
-          0.14,
-          2.22,
+          kp.lArm,
           kW
         );
+
+        if (kp.twoHandWeight > 0.01) {
+          this.modelPivot.updateMatrixWorld(true);
+          this.leftGripAnchorNode.getWorldPosition(this._kLeftTsukaPos);
+          this.modelPivot.worldToLocal(this._kLeftTsukaPos);
+
+          solveGlTFUpperLimbIK(
+            this._kRotator,
+            this.boneUpperArmL,
+            this.boneLowerArmL,
+            this.boneHandL,
+            this._kLeftTsukaPos,
+            kp.lElbowPole,
+            0.16,
+            2.15,
+            kW * kp.twoHandWeight
+          );
+        }
       }
 
       // Sync world matrices for weapons, wrist grapple emitters & cape/scarf sockets
@@ -2730,17 +2788,34 @@ export class MocapNinjaRig {
       tgtPitchX = 0.34;
     } else if (safeAirTricking) {
       tgtPitchX = Math.sin(this.animTime * 9.0) * 0.42;
-    } else if (this.comboTimer > 0 && this.comboSeries === 0 && this.comboStep === 4) {
-      const t = 1 - this.comboTimer / Math.max(0.01, this.comboDuration);
-      if (t > 0.22 && t < 0.8) {
-        tgtSpinY = THREE.MathUtils.smoothstep((t - 0.22) / 0.58, 0, 1) * Math.PI * 2;
+    } else if (
+      (this.comboTimer > 0 && this.comboSeries === 0 && this.comboStep === 4) ||
+      (this.airJuggleTimer > 0 && this.lastStrikeStep === 0)
+    ) {
+      const spinDur = this.airJuggleTimer > 0 ? 0.32 : Math.max(0.01, this.comboDuration);
+      const spinRem = this.airJuggleTimer > 0 ? this.airJuggleTimer : this.comboTimer;
+      const t = 1 - spinRem / spinDur;
+      if (t >= 0.18 && t <= 0.78) {
+        tgtSpinY = THREE.MathUtils.smoothstep((t - 0.18) / 0.60, 0, 1) * Math.PI * 2;
+      } else if (t > 0.78) {
+        tgtSpinY = Math.PI * 2;
       }
     }
 
     this.modelPivot.position.y = damp(this.modelPivot.position.y, tgtPosY, 20);
     this.modelPivot.rotation.x = damp(this.modelPivot.rotation.x, tgtPitchX, 16);
     this.modelPivot.rotation.z = damp(this.modelPivot.rotation.z, tgtRollZ, 16);
-    this.modelPivot.rotation.y = tgtSpinY !== 0 ? tgtSpinY : damp(this.modelPivot.rotation.y, 0, 18);
+    if (tgtSpinY !== 0) {
+      this.modelPivot.rotation.y = tgtSpinY;
+      this.wasPivotSpinning = true;
+    } else {
+      if (this.wasPivotSpinning) {
+        this.modelPivot.rotation.y =
+          THREE.MathUtils.euclideanModulo(this.modelPivot.rotation.y + Math.PI, Math.PI * 2) - Math.PI;
+        this.wasPivotSpinning = false;
+      }
+      this.modelPivot.rotation.y = damp(this.modelPivot.rotation.y, 0, 18);
+    }
 
     // 4. Secondary Spring Scarf, Jacket Tails, Natural Eye Blinking & Brow Expression
     const windSpeed = Math.max(3, speed * 0.15);
@@ -2805,15 +2880,15 @@ export class MocapNinjaRig {
       this.finisherTimer > 0 ||
       isParrying;
     const isUnarmed = this.comboTimer > 0 && this.comboSeries === 1;
-    this.syncWeaponsAndTrail(dt, isSwingingBlade, isUnarmed, isInCombat, state);
+    const holdKatanaReady = isKatanaReadyNow || isHolstering;
+    this.syncWeaponsAndTrail(dt, isSwingingBlade, isUnarmed, holdKatanaReady);
   }
 
   private syncWeaponsAndTrail(
     dt: number,
     isSwingingBlade: boolean,
     isUnarmed: boolean,
-    isInCombat: boolean,
-    state: string
+    holdKatanaReady: boolean
   ) {
     const w = this.activeTrophyWeapon;
     this.batHandGroup.visible = false;
@@ -2833,11 +2908,7 @@ export class MocapNinjaRig {
         this.leftKnuckleGroup.visible = true;
       }
     } else {
-      const holdKatana =
-        !isUnarmed &&
-        (isSwingingBlade ||
-          this.kenjutsuHolsterTimer > 0 ||
-          (isInCombat && (state === 'GROUND' || state === 'WALL_RUN')));
+      const holdKatana = !isUnarmed && (isSwingingBlade || holdKatanaReady);
       this.katanaHandGroup.visible = holdKatana;
       this.scabbardHilt.visible = !holdKatana;
     }

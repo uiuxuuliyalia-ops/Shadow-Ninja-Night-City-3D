@@ -142,13 +142,16 @@ export class NinjaCharacter {
   }
 
   public isInComboTransitionWindow(): boolean {
+    if (this.comboStep === 4 && this.comboSeries === 0) {
+      return this.comboTimer <= Math.max(0.14, this.comboDuration * 0.16);
+    }
     return this.comboTimer <= Math.max(0.24, this.comboDuration * 0.34);
   }
 
   public triggerComboSeriesStrike(series: number, strike: number, duration?: number) {
     this.comboSeries = series % 3;
     this.comboStep = strike % 5;
-    const dur = duration ?? (this.comboStep === 4 ? 0.92 : 0.80);
+    const dur = duration ?? (this.comboStep === 4 ? 0.86 : 0.72);
     this.comboTimer = dur;
     this.comboDuration = dur;
     this.meleeTimer = 0;

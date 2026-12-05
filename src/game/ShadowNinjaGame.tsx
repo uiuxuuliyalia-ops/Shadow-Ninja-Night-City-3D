@@ -316,8 +316,22 @@ export const ShadowNinjaGame: React.FC = () => {
   const isMenuOpenRef = useRef(false);
   const isShopOpenRef = useRef(false);
   const isDailyOpenRef = useRef(false);
+  const adModalOpenRef = useRef(false);
+  const checkoutPackOpenRef = useRef(false);
+  const missionCompleteRef = useRef(false);
   const hasAutoOpenedDailyRef = useRef(false);
   const isPausedRef = useRef(true);
+  const recomputePausedRef = () => {
+    isPausedRef.current =
+      screenModeRef.current !== 'playing' ||
+      isMenuOpenRef.current ||
+      isShopOpenRef.current ||
+      isDailyOpenRef.current ||
+      adModalOpenRef.current ||
+      checkoutPackOpenRef.current ||
+      missionCompleteRef.current ||
+      ch0FinaleOpenRef.current;
+  };
   const currentSuitRef = useRef<SuitType>(initialSave.selectedCostume ?? 'shadow');
   const currentOutfitRef = useRef<OutfitMode>(initialSave.activeOutfit);
   const heroVersionRef = useRef<HeroVersion>(initialSave.settings.heroVersion ?? 'mocap_v2');
@@ -720,16 +734,11 @@ export const ShadowNinjaGame: React.FC = () => {
     isMenuOpenRef.current = isMenuOpen;
     isShopOpenRef.current = isShopOpen;
     isDailyOpenRef.current = isDailyOpen;
+    adModalOpenRef.current = adModalState.open;
+    checkoutPackOpenRef.current = checkoutPack !== null;
+    missionCompleteRef.current = missionComplete;
     ch0FinaleOpenRef.current = ch0FinaleOpen;
-    isPausedRef.current =
-      screenMode !== 'playing' ||
-      isMenuOpen ||
-      isShopOpen ||
-      isDailyOpen ||
-      adModalState.open ||
-      checkoutPack !== null ||
-      missionComplete ||
-      ch0FinaleOpen;
+    recomputePausedRef();
   }, [screenMode, isMenuOpen, isShopOpen, isDailyOpen, adModalState.open, checkoutPack, missionComplete, ch0FinaleOpen]);
 
   // Auto-open Daily Login Rewards once at startup when entering the Title Menu (Shark Empire style)
@@ -904,6 +913,9 @@ export const ShadowNinjaGame: React.FC = () => {
       document.exitPointerLock?.();
     }
     setShopInitialTab(tab);
+    isMenuOpenRef.current = false;
+    isShopOpenRef.current = true;
+    recomputePausedRef();
     setIsMenuOpen(false);
     setIsShopOpen(true);
   }, []);
@@ -1390,6 +1402,9 @@ export const ShadowNinjaGame: React.FC = () => {
     if (document.pointerLockElement) {
       document.exitPointerLock?.();
     }
+    isMenuOpenRef.current = false;
+    isDailyOpenRef.current = true;
+    recomputePausedRef();
     setIsMenuOpen(false);
     setIsDailyOpen(true);
   }, []);
@@ -1397,8 +1412,19 @@ export const ShadowNinjaGame: React.FC = () => {
   const handleStartFromTitle = useCallback(() => {
     const hasProg = missionsCompleted > 0 || highScore > 0 || ninjaScore > 0;
     soundEngine.unlockAndStartMusic();
-    setScreenMode('playing');
     screenModeRef.current = 'playing';
+    isMenuOpenRef.current = false;
+    isShopOpenRef.current = false;
+    isDailyOpenRef.current = false;
+    ch0FinaleOpenRef.current = false;
+    missionCompleteRef.current = false;
+    recomputePausedRef();
+    setIsMenuOpen(false);
+    setIsShopOpen(false);
+    setIsDailyOpen(false);
+    setCh0FinaleOpen(false);
+    setMissionComplete(false);
+    setScreenMode('playing');
     window.PGF?.started?.(hasProg ? 'continue' : 'play');
     soundEngine.playCoinPickup();
   }, [missionsCompleted, highScore, ninjaScore]);
@@ -1625,8 +1651,11 @@ export const ShadowNinjaGame: React.FC = () => {
   const handleExitPortal = useCallback(() => {
     saveShadowNinjaSave(saveSnapshotRef.current);
     window.PGF?.exitToPortal?.();
-    setCh0FinaleOpen(false);
     ch0FinaleOpenRef.current = false;
+    isMenuOpenRef.current = false;
+    screenModeRef.current = 'title';
+    recomputePausedRef();
+    setCh0FinaleOpen(false);
     setIsMenuOpen(false);
     setScreenMode('title');
   }, []);
@@ -2510,6 +2539,7 @@ export const ShadowNinjaGame: React.FC = () => {
       beaconGroup.visible = false;
       setCurrentMission(null);
       setBanditsRemaining(0);
+      missionCompleteRef.current = false;
       setMissionComplete(false);
 
       ch0LastSubId = '';
@@ -2521,8 +2551,9 @@ export const ShadowNinjaGame: React.FC = () => {
       setCh0SubCue(null);
       setCh0PromptText(null);
       setCh0BulletTimeActive(false);
-      setCh0FinaleOpen(false);
       ch0FinaleOpenRef.current = false;
+      setCh0FinaleOpen(false);
+      recomputePausedRef();
 
       if (mode === 'mission_ch0') {
         const ch0 = new Chapter0SpireScene(maxAniso);
@@ -2628,11 +2659,19 @@ export const ShadowNinjaGame: React.FC = () => {
         playerArmor: 0,
       });
       if (skipToPlaying) {
-        setScreenMode('playing');
         screenModeRef.current = 'playing';
-        setIsMenuOpen(false);
-        setCh0FinaleOpen(false);
+        isMenuOpenRef.current = false;
+        isShopOpenRef.current = false;
+        isDailyOpenRef.current = false;
         ch0FinaleOpenRef.current = false;
+        missionCompleteRef.current = false;
+        recomputePausedRef();
+        setScreenMode('playing');
+        setIsMenuOpen(false);
+        setIsShopOpen(false);
+        setIsDailyOpen(false);
+        setCh0FinaleOpen(false);
+        setMissionComplete(false);
       }
     };
 
@@ -2738,20 +2777,29 @@ export const ShadowNinjaGame: React.FC = () => {
           document.exitPointerLock?.();
         }
         if (isDailyOpenRef.current) {
+          isDailyOpenRef.current = false;
+          recomputePausedRef();
           setIsDailyOpen(false);
           return;
         }
         if (isShopOpenRef.current) {
+          isShopOpenRef.current = false;
+          recomputePausedRef();
           setIsShopOpen(false);
           return;
         }
         if (screenModeRef.current !== 'playing') {
-          if (isMenuOpenRef.current) setIsMenuOpen(false);
+          if (isMenuOpenRef.current) {
+            isMenuOpenRef.current = false;
+            recomputePausedRef();
+            setIsMenuOpen(false);
+          }
           return;
         }
         setIsMenuOpen((v) => {
           const next = !v;
           isMenuOpenRef.current = next;
+          recomputePausedRef();
           return next;
         });
         return;
@@ -2759,6 +2807,8 @@ export const ShadowNinjaGame: React.FC = () => {
       if (e.code === 'KeyI' && screenModeRef.current === 'playing' && !isMenuOpenRef.current && !isDailyOpenRef.current) {
         e.preventDefault();
         if (isShopOpenRef.current) {
+          isShopOpenRef.current = false;
+          recomputePausedRef();
           setIsShopOpen(false);
         } else {
           openShopModal('bag');
@@ -3347,24 +3397,24 @@ export const ShadowNinjaGame: React.FC = () => {
 
       const strikeAngle = physics.facingAngle;
       const forward = new THREE.Vector3(Math.sin(strikeAngle), 0, Math.cos(strikeAngle)).normalize();
-      let stepImpulse = 2.6;
+      const isMovingNow = Math.abs(inputRef.current.forward) > 0.1 || Math.abs(inputRef.current.strafe) > 0.1;
+      let stepImpulse = isMovingNow ? 0.6 : 0.9;
 
       if (autoTarget && autoTarget.distance > 1.6) {
         const gap = Math.min(autoTarget.distance - 1.45, 3.6);
         stepImpulse = Math.max(stepImpulse, Math.min(13.5, gap * 3.8));
+      } else if (currentStrike === 3 && !isMovingNow) {
+        stepImpulse = 2.2;
       }
 
-      if (currentStrike === 0) stepImpulse = Math.max(stepImpulse, 2.6);
-      else if (currentStrike === 1) stepImpulse = Math.max(stepImpulse, 3.0);
-      else if (currentStrike === 2) stepImpulse = Math.max(stepImpulse, 2.8);
-      else if (currentStrike === 3) stepImpulse = Math.max(stepImpulse, 4.2);
-      else if (currentStrike === 4) stepImpulse = Math.max(stepImpulse, 3.2);
-
-      if (physics.state === 'GROUND') {
+      if (
+        physics.state === 'GROUND' ||
+        (!physics.isDiving && !physics.isAirJuggling && !physics.isAcrobaticLeap && Math.abs(physics.velocity.y) <= 5.5)
+      ) {
         physics.velocity.addScaledVector(forward, stepImpulse);
       }
 
-      const strikeDur = currentStrike === 4 ? 0.92 : 0.80;
+      const strikeDur = currentStrike === 4 ? 0.86 : 0.72;
       shadowHero.triggerComboSeriesStrike(currentSeries, currentStrike, strikeDur);
 
       pendingStrikeImpactRef.current = {
@@ -3372,7 +3422,7 @@ export const ShadowNinjaGame: React.FC = () => {
         strike: currentStrike,
         forward,
         forwardImpulse: stepImpulse * 0.2,
-        impactAtProgress: 0.44,
+        impactAtProgress: currentStrike === 4 ? 0.48 : 0.42,
         weapon: equipped?.type ?? null,
       };
 
@@ -3436,21 +3486,50 @@ export const ShadowNinjaGame: React.FC = () => {
     };
 
     // --- MOUSE CLICK: ATTACK 1 (LMB) & SMART CONTEXTUAL RMB ---
-    const onMouseDown = (e: MouseEvent) => {
+    let lastMouseEventAt = -Infinity;
+    let lastMouseEventButton = -1;
+
+    const handleViewportMouseDown = (e: MouseEvent | PointerEvent) => {
       if (isPausedRef.current) return;
-      if (e.target !== renderer.domElement && e.target !== container) return;
+      if ('pointerType' in e && e.pointerType === 'touch') return;
+      const target = e.target as Element | null;
+      if (
+        target &&
+        target.closest('button, a, input, select, textarea, [data-hud-interactive]')
+      ) {
+        return;
+      }
+      const insideViewport =
+        target === renderer.domElement ||
+        target === container ||
+        (target !== null && container.contains(target));
+      if (!insideViewport) return;
+
+      const nowEv = performance.now();
+      if (e.button === lastMouseEventButton && nowEv - lastMouseEventAt < 45) {
+        return;
+      }
+      lastMouseEventAt = nowEv;
+      lastMouseEventButton = e.button;
+
       if (e.button === 0) {
         // LEFT CLICK: CHAPTER 0 CUTSCENE SKIP / BULLET TIME PARRY / 5-HIT KATANA COMBO
-        requestSafePointerLock();
+        soundEngine.unlockAndStartMusic();
         if (gameModeRef.current === 'mission_ch0' && ch0SceneRef.current) {
           const ch0 = ch0SceneRef.current;
           if (ch0PhaseRef.current === 'intro_cutscene') {
             triggerFallGrapplePhase(ch0);
+            shadowHero.triggerComboSeriesStrike(0, 0, 0.72);
+            combatTimerRef.current = 4.0;
+            practiceCombatUntilRef.current = performance.now() + 2800;
+            requestSafePointerLock();
             return;
           }
           if (ch0PhaseRef.current === 'bullet_parry') {
             const parried = ch0.tryParryProjectiles(physics.position);
-            shadowHero.triggerKatanaStance(ch0ParriedCount % 3);
+            shadowHero.triggerKatanaParry(true);
+            combatTimerRef.current = 4.0;
+            practiceCombatUntilRef.current = performance.now() + 2800;
             if (parried > 0) {
               ch0ParriedCount += parried;
               soundEngine.playBladeBuffPickup();
@@ -3460,12 +3539,18 @@ export const ShadowNinjaGame: React.FC = () => {
             if (ch0ParriedCount >= 2) {
               enterBossDuelPhase();
             }
+            requestSafePointerLock();
             return;
           }
         }
-        const isAir = physics.state === 'AIR' || physics.isDiving || physics.isAirJuggling;
+        const isTrueAir =
+          physics.isDiving ||
+          physics.isAirJuggling ||
+          physics.isAcrobaticLeap ||
+          physics.state === 'SWINGING' ||
+          (physics.state === 'AIR' && (physics.velocity.y > 4.0 || physics.velocity.y < -5.5));
 
-        if (isAir) {
+        if (isTrueAir) {
           const aimAngle = Math.atan2(
             -Math.sin(camAngleRef.current.yaw),
             -Math.cos(camAngleRef.current.yaw)
@@ -3534,23 +3619,29 @@ export const ShadowNinjaGame: React.FC = () => {
 
           registerHit(hitCount, defeatedCount);
           combatTimerRef.current = 4.0;
+          practiceCombatUntilRef.current = performance.now() + 2800;
+          requestSafePointerLock();
         } else {
-          // Ground Stealth Takedown first if sneaking up silently, else Katana Combo with 180ms buffer
+          // Ground Stealth Takedown first if sneaking up silently, else Katana Combo with seamless transition buffer
           if (stealthTargetRef.current && !shadowHero.isAttacking()) {
             executeStealthTakedown(stealthTargetRef.current);
+            requestSafePointerLock();
             return;
           }
           if (shadowHero.comboTimer > 0 && !shadowHero.isInComboTransitionWindow()) {
-            // Buffer input during windup/strike to seamlessly chain at the 180ms end-of-arc window
-            attackBufferUntilRef.current = performance.now() + 550;
+            // Buffer input during windup/strike to seamlessly chain at the end-of-arc window
+            attackBufferUntilRef.current = performance.now() + 900;
+            requestSafePointerLock();
             return;
           }
           attackBufferUntilRef.current = 0;
           executeGroundKatanaStrike();
+          requestSafePointerLock();
         }
       } else if (e.button === 2) {
         // RIGHT CLICK: SMART CONTEXTUAL KUNAI GRAPPLE-STRIKE / KAGINAWA ZIP / WIRE-ZIP
         e.preventDefault();
+        soundEngine.unlockAndStartMusic();
         requestSafePointerLock();
         if (physics.isMounted) {
           const hp = physics.position.clone();
@@ -3710,6 +3801,13 @@ export const ShadowNinjaGame: React.FC = () => {
       mouseDragRef.current.lastY = e.clientY;
     };
 
+    const onPointerDown = (e: PointerEvent) => {
+      handleViewportMouseDown(e);
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      handleViewportMouseDown(e);
+    };
+
     const onMouseUp = () => {
       mouseDragRef.current.isDragging = false;
     };
@@ -3726,7 +3824,7 @@ export const ShadowNinjaGame: React.FC = () => {
       wasPointerLocked = isLocked;
       setIsPointerLocked(isLocked);
       if (!isLocked) {
-        inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, walk: false, shadowSwing: false, crouch: false, isInCombat: false, isAttacking: false };
+        mouseDragRef.current.isDragging = false;
       }
     };
 
@@ -3737,6 +3835,7 @@ export const ShadowNinjaGame: React.FC = () => {
     };
 
     const onBlur = () => {
+      mouseDragRef.current.isDragging = false;
       inputRef.current = { forward: 0, strafe: 0, jump: false, sprint: false, walk: false, shadowSwing: false, crouch: false, isInCombat: false, isAttacking: false };
     };
 
@@ -3753,6 +3852,7 @@ export const ShadowNinjaGame: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('mousemove', onMouseMove);
+    container.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('contextmenu', onContextMenu);
@@ -4029,8 +4129,17 @@ export const ShadowNinjaGame: React.FC = () => {
         combatTimerRef.current -= dt;
       }
 
-      // Cancel un-released strike if player dodges or leaves ground
-      if (pendingStrikeImpactRef.current && (physics.isDodging || physics.state !== 'GROUND')) {
+      // Cancel un-released strike only on dodge or non-combat traversal (never on 1-frame floor seams or sprinting)
+      const abortMeleeTraversal =
+        physics.isDodging ||
+        physics.isMounted ||
+        physics.state === 'SWINGING' ||
+        physics.state === 'ZIP_TO_WALL' ||
+        physics.state === 'WALL_STICK' ||
+        physics.state === 'VAULTING' ||
+        physics.isDiving;
+
+      if (pendingStrikeImpactRef.current && abortMeleeTraversal) {
         pendingStrikeImpactRef.current = null;
         attackBufferUntilRef.current = 0;
       }
@@ -4094,9 +4203,9 @@ export const ShadowNinjaGame: React.FC = () => {
         registerHit(hitCount + (ch0MeleeHit ? 1 : 0), defeatedCount);
       }
 
-      // Execute buffered combo strike seamlessly inside the 180ms end-of-arc window
+      // Execute buffered combo strike seamlessly inside the end-of-arc transition window
       if (attackBufferUntilRef.current > 0) {
-        if (performance.now() > attackBufferUntilRef.current || physics.state !== 'GROUND' || physics.isDodging) {
+        if (performance.now() > attackBufferUntilRef.current || abortMeleeTraversal) {
           attackBufferUntilRef.current = 0;
         } else if (shadowHero.isInComboTransitionWindow() && !pendingStrikeImpactRef.current) {
           attackBufferUntilRef.current = 0;
@@ -4111,8 +4220,10 @@ export const ShadowNinjaGame: React.FC = () => {
         gameModeRef.current === 'mission_ch0' &&
         (ch0PhaseRef.current === 'boss_duel' || ch0PhaseRef.current === 'bullet_parry');
       const isAttacking = shadowHero.isAttacking();
-      if (physics.isSprinting || physics.state !== 'GROUND' || physics.isDodging || activeWeaponRef.current !== null) {
+      if (abortMeleeTraversal || activeWeaponRef.current !== null) {
         practiceCombatUntilRef.current = 0;
+      } else if (isAttacking) {
+        practiceCombatUntilRef.current = Math.max(practiceCombatUntilRef.current, performance.now() + 2800);
       }
       const hasPracticeStanceHold = performance.now() < practiceCombatUntilRef.current;
       // Hold En Garde readiness for ~2.8s after strikes/parries, then smoothly lower katana when idle
@@ -4121,7 +4232,7 @@ export const ShadowNinjaGame: React.FC = () => {
       } else if (!nearestActiveEnemy && !isCh0Combat && !isAttacking && !hasPracticeStanceHold && combatTimerRef.current > 0.3) {
         combatTimerRef.current = Math.min(combatTimerRef.current, 0.3);
       }
-      const isInCombat = !!nearestActiveEnemy || isCh0Combat || combatTimerRef.current > 0 || hasPracticeStanceHold;
+      const isInCombat = !!nearestActiveEnemy || isCh0Combat || combatTimerRef.current > 0 || hasPracticeStanceHold || isAttacking;
 
       if (!isPausedRef.current) {
         inputRef.current.isInCombat = isInCombat;
@@ -5227,6 +5338,7 @@ export const ShadowNinjaGame: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mousemove', onMouseMove);
+      container.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('contextmenu', onContextMenu);
@@ -5263,6 +5375,8 @@ export const ShadowNinjaGame: React.FC = () => {
       window.clearTimeout(missionCompleteTimeoutRef.current);
       missionCompleteTimeoutRef.current = null;
     }
+    missionCompleteRef.current = false;
+    recomputePausedRef();
     setMissionComplete(false);
     setHealth(maxHealthRef.current);
     playerArmorRef.current = 0;
@@ -5311,6 +5425,8 @@ export const ShadowNinjaGame: React.FC = () => {
       setPlayerArmor(0);
       setShadowTraversalGear(gearCapsRef.current.maxShadowTraversalGear);
       shadowTraversalGearRef.current = gearCapsRef.current.maxShadowTraversalGear;
+      isMenuOpenRef.current = false;
+      recomputePausedRef();
       setIsMenuOpen(false);
     }
   };
@@ -5725,7 +5841,7 @@ export const ShadowNinjaGame: React.FC = () => {
 
       {/* BOTTOM-LEFT: TACTICAL CIRCULAR STREET MINIMAP & SATELLITE TRIGGERS */}
       {screenMode === 'playing' && (
-        <div className="absolute bottom-4 left-4 z-20 pointer-events-auto">
+        <div data-hud-interactive="true" className="absolute bottom-4 left-4 z-20 pointer-events-auto">
           <div className="relative w-36 h-36">
             <canvas
               ref={radarCanvasRef}
@@ -5756,7 +5872,11 @@ export const ShadowNinjaGame: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setIsMenuOpen(true)}
+              onClick={() => {
+                isMenuOpenRef.current = true;
+                recomputePausedRef();
+                setIsMenuOpen(true);
+              }}
               className="absolute top-12 -right-5 w-7 h-7 rounded-full bg-[#090d14]/92 border border-slate-300/70 hover:border-red-500 text-white flex items-center justify-center shadow-lg transition-colors cursor-pointer"
               title="Esc"
             >
@@ -5803,7 +5923,7 @@ export const ShadowNinjaGame: React.FC = () => {
               </span>
             </div>
           )}
-          <div className="pointer-events-auto">
+          <div data-hud-interactive="true" className="pointer-events-auto">
             <WeaponWheelHud
               t={t}
               bag={bag}
@@ -5842,14 +5962,22 @@ export const ShadowNinjaGame: React.FC = () => {
           onOpenDaily={openDailyModal}
           onQuickClaimDaily2x={() => handleClaimDailyReward(2)}
           onOpenShop={() => openShopModal('armors')}
-          onOpenSettings={() => setIsMenuOpen(true)}
+          onOpenSettings={() => {
+            isMenuOpenRef.current = true;
+            recomputePausedRef();
+            setIsMenuOpen(true);
+          }}
         />
       )}
 
       {/* CYBER-SHINOBI PAUSE & CUSTOMIZATION MENU */}
       <GameMenu
         isOpen={isMenuOpen}
-        onClose={() => setIsMenuOpen(false)}
+        onClose={() => {
+          isMenuOpenRef.current = false;
+          recomputePausedRef();
+          setIsMenuOpen(false);
+        }}
         currentLang={currentLang}
         onSelectLang={handleSelectLang}
         currentGameMode={gameMode}
@@ -5899,7 +6027,11 @@ export const ShadowNinjaGame: React.FC = () => {
       {/* 30-DAY DAILY LOGIN REWARDS MODAL */}
       <DailyRewardsModal
         isOpen={isDailyOpen && !adModalState.open}
-        onClose={() => setIsDailyOpen(false)}
+        onClose={() => {
+          isDailyOpenRef.current = false;
+          recomputePausedRef();
+          setIsDailyOpen(false);
+        }}
         currentLang={currentLang}
         coins={coins}
         dailyRewards={dailyRewards}
@@ -5910,7 +6042,11 @@ export const ShadowNinjaGame: React.FC = () => {
       {/* SHINOBI SHOP MODAL */}
       <ShopModal
         isOpen={isShopOpen}
-        onClose={() => setIsShopOpen(false)}
+        onClose={() => {
+          isShopOpenRef.current = false;
+          recomputePausedRef();
+          setIsShopOpen(false);
+        }}
         currentLang={currentLang}
         coins={coins}
         level={playerLevel}
@@ -5934,7 +6070,11 @@ export const ShadowNinjaGame: React.FC = () => {
         onUnequipWeapon={handleUnequipWeapon}
         onSellBagItem={handleSellBagItem}
         onRequestTreasuryAd={() => openRewardedAd('treasury', REWARDED_AD_SHOP_COINS)}
-        onOpenCheckout={(pack) => setCheckoutPack(pack)}
+        onOpenCheckout={(pack) => {
+          checkoutPackOpenRef.current = true;
+          recomputePausedRef();
+          setCheckoutPack(pack);
+        }}
         initialTab={shopInitialTab}
       />
 
@@ -5950,7 +6090,11 @@ export const ShadowNinjaGame: React.FC = () => {
       <CheckoutModal
         pack={checkoutPack}
         currentLang={currentLang}
-        onClose={() => setCheckoutPack(null)}
+        onClose={() => {
+          checkoutPackOpenRef.current = false;
+          recomputePausedRef();
+          setCheckoutPack(null);
+        }}
         onConfirm={handleConfirmCheckout}
       />
 

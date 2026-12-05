@@ -559,14 +559,14 @@ export class ShadowPhysics {
         }
 
         if (input.isAttacking) {
-          // Subtle fencing footwork without overriding sword lunge momentum or orientation
+          // Maintain natural walking/running stride while swinging katana overhead
           if (moveDir.lengthSq() > 0.01) {
-            const footworkVel = moveDir.clone().multiplyScalar(maxSpeed * 0.35);
-            this.velocity.x = THREE.MathUtils.damp(this.velocity.x, footworkVel.x, 4.5, delta);
-            this.velocity.z = THREE.MathUtils.damp(this.velocity.z, footworkVel.z, 4.5, delta);
+            const footworkVel = moveDir.clone().multiplyScalar(maxSpeed * 0.78);
+            this.velocity.x = THREE.MathUtils.damp(this.velocity.x, footworkVel.x, 6.5, delta);
+            this.velocity.z = THREE.MathUtils.damp(this.velocity.z, footworkVel.z, 6.5, delta);
           } else {
-            this.velocity.x = THREE.MathUtils.damp(this.velocity.x, 0, this.groundFriction * 0.85, delta);
-            this.velocity.z = THREE.MathUtils.damp(this.velocity.z, 0, this.groundFriction * 0.85, delta);
+            this.velocity.x = THREE.MathUtils.damp(this.velocity.x, 0, this.groundFriction * 0.95, delta);
+            this.velocity.z = THREE.MathUtils.damp(this.velocity.z, 0, this.groundFriction * 0.95, delta);
           }
         } else if (moveDir.lengthSq() > 0.01) {
           const targetVel = moveDir.clone().multiplyScalar(maxSpeed);
