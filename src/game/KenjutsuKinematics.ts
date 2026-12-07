@@ -1,12 +1,12 @@
 /**
- * KenjutsuKinematics: Direct Pre-Backup-Style Anatomical Joint-Angle Choreography
+ * KenjutsuKinematics: Closed-Loop Two-Bone IK & Katana Hasuji Choreography
  * for the 65-bone glTF Ninja Rig:
- *  - Drives shoulder clavicle elevation/protraction, upperarm spherical angles
- *    (armSwingX / armSweepY / armAbductZ), and explicit anatomical elbow flexion
- *    (elbowBendRad 0.14..1.85 rad) directly in character space—completely immune
- *    to Walk_Loop/Sprint_Loop arm swing interference and unreachable IK distance locks.
- *  - Restores high overhead arm raises, post-strike upward inertial follow-through arcs,
- *    180° torso reverse cuts, and 360° full-body cyclone spins.
+ *  - Drives the dominant right arm via clavicle lift/protraction, chest-relative
+ *    wrist targets (rWristOffset), and anatomical elbow poles (rElbowPole) solved
+ *    by solveGlTFUpperLimbIK — keeping high overhead raises, visible elbow flexion
+ *    during windups, crisp extension along the slash, and immunity to clip arm swing.
+ *  - Pairs with closed-loop blade hasuji orientation (alignGlTFBladeToHasuji)
+ *    and seamless 1H-counterweight / 2H-kashira-pommel coupling for the left arm.
  */
 
 import * as THREE from 'three';
@@ -32,8 +32,11 @@ export interface KenjutsuPoseFrame {
   lungeAmount: number;
   frontFootStomp: number;
 
-  // Dominant Right Arm direct joint angles + blade cutting orientation (hasuji)
-  rArm: ArmJointAngles;
+  // Dominant Right Arm Two-Bone IK targets (chest-relative in modelPivot space) + blade hasuji
+  rClavicleLift: number;
+  rClavicleFwd: number;
+  rWristOffset: THREE.Vector3;
+  rElbowPole: THREE.Vector3;
   bladeTipDir: THREE.Vector3;
   bladeEdgeDir: THREE.Vector3;
 
@@ -51,16 +54,11 @@ export function createEmptyKenjutsuPose(): KenjutsuPoseFrame {
     stanceSide: 1,
     lungeAmount: 0,
     frontFootStomp: 0,
-    rArm: {
-      clavicleLift: 0.06,
-      clavicleFwd: 0.08,
-      armSwingX: -0.95,
-      armSweepY: 0.18,
-      armAbductZ: -0.10,
-      elbowBendRad: 0.95,
-      elbowRollRad: 0.12,
-    },
-    bladeTipDir: new THREE.Vector3(0.05, 0.62, 0.78).normalize(),
+    rClavicleLift: 0.08,
+    rClavicleFwd: 0.12,
+    rWristOffset: new THREE.Vector3(-0.02, 0.03, 0.36),
+    rElbowPole: new THREE.Vector3(-0.62, -0.68, -0.38),
+    bladeTipDir: new THREE.Vector3(0.06, 0.62, 0.78).normalize(),
     bladeEdgeDir: new THREE.Vector3(0.0, -0.78, 0.62).normalize(),
     twoHandWeight: 1,
     lArm: {
@@ -126,7 +124,7 @@ function lerpArm(
 }
 
 /**
- * Evaluates the 5 Gohon Kamae combat guards with natural direct joint angles.
+ * Evaluates the 5 Gohon Kamae combat guards with natural Two-Bone IK wrist targets.
  */
 export function evaluateKenjutsuIdlePose(
   stance: KenjutsuStance,
@@ -134,65 +132,76 @@ export function evaluateKenjutsuIdlePose(
   isParrying: boolean,
   out: KenjutsuPoseFrame
 ): void {
-  const breathe = Math.sin(time * 2.3);
+  const breathe = Math.sin(time * 2.4);
   const effectiveStance: KenjutsuStance = isParrying ? 'hasso' : stance;
 
-  out.pelvisBob = -0.022 + breathe * 0.005;
+  out.pelvisBob = -0.024 + breathe * 0.005;
   out.frontFootStomp = 0;
+  out.twoHandWeight = 0.0;
 
   switch (effectiveStance) {
     case 'chudan': {
-      out.hipYaw = -0.18;
-      out.spineYaw = -0.10;
+      out.hipYaw = -0.20;
+      out.spineYaw = -0.14;
       out.stanceSide = 1;
       out.lungeAmount = 0.28;
-      setArm(out.rArm, 0.08, 0.10, -1.02 + breathe * 0.03, 0.22, -0.08, 0.92, 0.15);
-      out.bladeTipDir.set(0.06, 0.62, 0.78).normalize();
+      out.rClavicleLift = 0.12;
+      out.rClavicleFwd = 0.10;
+      // Elbow visibly bent ~92°, pushed outward from right ribs
+      out.rWristOffset.set(-0.11, 0.07 + breathe * 0.012, 0.31);
+      out.rElbowPole.set(-0.88, -0.44, -0.22);
+      out.bladeTipDir.set(0.08, 0.62, 0.78).normalize();
       out.bladeEdgeDir.set(0.0, -0.78, 0.62).normalize();
-      out.twoHandWeight = 1.0;
-      setArm(out.lArm, 0.06, 0.08, -0.95, -0.22, 0.10, 0.95, -0.15);
-      out.lElbowPole.set(0.56, -0.58, -0.34);
+      // Left counterbalance arm in compact shinobi chest-guard
+      setArm(out.lArm, 0.08, 0.10, -1.16, -0.34, 0.28, 1.54, -0.14);
+      out.lElbowPole.set(0.84, -0.42, -0.26);
       break;
     }
     case 'jodan': {
-      // Towering high overhead Jodan guard clearly above head
-      out.hipYaw = -0.16;
-      out.spineYaw = -0.06;
+      // High one-handed overhead Jodan guard with outward bent elbow
+      out.hipYaw = -0.18;
+      out.spineYaw = -0.08;
       out.stanceSide = -1;
-      out.lungeAmount = 0.22;
-      setArm(out.rArm, 0.42, 0.08, -2.76 + breathe * 0.03, 0.12, 0.04, 1.48, 0.08);
-      out.bladeTipDir.set(0.04, 0.74, -0.67).normalize();
-      out.bladeEdgeDir.set(0.0, 0.67, 0.74).normalize();
-      out.twoHandWeight = 1.0;
-      setArm(out.lArm, 0.38, 0.08, -2.72, -0.12, -0.04, 1.48, -0.08);
-      out.lElbowPole.set(0.68, 0.56, 0.38);
+      out.lungeAmount = 0.24;
+      out.rClavicleLift = 0.38;
+      out.rClavicleFwd = 0.06;
+      out.rWristOffset.set(-0.14, 0.35 + breathe * 0.012, 0.20);
+      out.rElbowPole.set(-0.90, -0.18, 0.40);
+      out.bladeTipDir.set(-0.04, 0.80, -0.60).normalize();
+      out.bladeEdgeDir.set(0.0, 0.60, 0.80).normalize();
+      setArm(out.lArm, 0.12, 0.12, -1.42, -0.44, 0.34, 1.66, -0.18);
+      out.lElbowPole.set(0.84, -0.30, -0.24);
       break;
     }
     case 'gedan': {
-      out.hipYaw = -0.18;
-      out.spineYaw = -0.12;
+      out.hipYaw = -0.20;
+      out.spineYaw = -0.14;
       out.stanceSide = 1;
       out.lungeAmount = 0.24;
-      setArm(out.rArm, -0.04, 0.06, -0.58 + breathe * 0.02, 0.18, -0.12, 0.42, 0.10);
-      out.bladeTipDir.set(0.08, -0.62, 0.78).normalize();
-      out.bladeEdgeDir.set(0.0, 0.78, 0.62).normalize();
-      out.twoHandWeight = 1.0;
-      setArm(out.lArm, -0.04, 0.06, -0.54, -0.18, 0.12, 0.44, -0.10);
-      out.lElbowPole.set(0.52, -0.52, -0.56);
+      out.rClavicleLift = -0.02;
+      out.rClavicleFwd = 0.08;
+      out.rWristOffset.set(-0.14, -0.16 + breathe * 0.008, 0.26);
+      out.rElbowPole.set(-0.84, -0.26, -0.48);
+      out.bladeTipDir.set(0.10, -0.58, 0.81).normalize();
+      out.bladeEdgeDir.set(0.0, 0.81, 0.58).normalize();
+      setArm(out.lArm, 0.04, 0.08, -1.06, -0.28, 0.28, 1.48, -0.12);
+      out.lElbowPole.set(0.82, -0.44, -0.32);
       break;
     }
     case 'hasso': {
-      // High Hasso / Parry guard held proudly clearly above right shoulder & head
-      out.hipYaw = -0.32;
-      out.spineYaw = -0.24;
+      // High Hasso / Parry guard held beside right shoulder, left arm raised in diagonal guard
+      out.hipYaw = -0.34;
+      out.spineYaw = -0.26;
       out.stanceSide = -1;
       out.lungeAmount = 0.28;
-      setArm(out.rArm, 0.38, 0.04, -2.38 + breathe * 0.03, -0.58, -0.36, 1.58, 0.35);
-      out.bladeTipDir.set(-0.26, 0.92, -0.28).normalize();
-      out.bladeEdgeDir.set(0.28, -0.28, 0.92).normalize();
-      out.twoHandWeight = 1.0;
-      setArm(out.lArm, 0.26, 0.14, -2.02, -0.58, 0.10, 1.42, -0.25);
-      out.lElbowPole.set(0.72, 0.26, 0.28);
+      out.rClavicleLift = 0.36;
+      out.rClavicleFwd = 0.04;
+      out.rWristOffset.set(-0.26, 0.28 + breathe * 0.010, 0.20);
+      out.rElbowPole.set(-0.88, -0.34, 0.32);
+      out.bladeTipDir.set(-0.22, 0.92, -0.32).normalize();
+      out.bladeEdgeDir.set(0.28, -0.32, 0.90).normalize();
+      setArm(out.lArm, 0.16, 0.14, -1.48, -0.52, 0.30, 1.68, -0.22);
+      out.lElbowPole.set(0.84, -0.22, -0.20);
       break;
     }
     case 'waki': {
@@ -200,12 +209,14 @@ export function evaluateKenjutsuIdlePose(
       out.spineYaw = -0.28;
       out.stanceSide = -1;
       out.lungeAmount = 0.30;
-      setArm(out.rArm, -0.04, -0.08, 0.28, -0.55, -0.32, 0.56, -0.20);
-      out.bladeTipDir.set(-0.22, -0.55, -0.80).normalize();
+      out.rClavicleLift = -0.02;
+      out.rClavicleFwd = -0.08;
+      out.rWristOffset.set(-0.34, -0.20, -0.18);
+      out.rElbowPole.set(-0.84, 0.38, -0.38);
+      out.bladeTipDir.set(-0.24, -0.54, -0.81).normalize();
       out.bladeEdgeDir.set(-0.45, -0.68, 0.58).normalize();
-      out.twoHandWeight = 0.0;
-      setArm(out.lArm, 0.04, 0.14, -1.12, -0.25, 0.16, 1.15, -0.15);
-      out.lElbowPole.set(0.68, -0.58, -0.25);
+      setArm(out.lArm, 0.08, 0.14, -1.24, -0.32, 0.26, 1.56, -0.15);
+      out.lElbowPole.set(0.84, -0.44, -0.22);
       break;
     }
   }
@@ -220,48 +231,45 @@ export function evaluateKenjutsuHolsterPose(
 ): void {
   const p = easeInOutQuad(progressRaw);
   out.stanceSide = 1;
-  out.hipYaw = THREE.MathUtils.lerp(-0.18, 0.0, p);
-  out.spineYaw = THREE.MathUtils.lerp(-0.10, 0.0, p);
+  out.hipYaw = THREE.MathUtils.lerp(-0.20, 0.0, p);
+  out.spineYaw = THREE.MathUtils.lerp(-0.14, 0.0, p);
   out.lungeAmount = THREE.MathUtils.lerp(0.28, 0.0, p);
   out.frontFootStomp = 0;
-  out.pelvisBob = THREE.MathUtils.lerp(-0.022, 0.0, p);
+  out.pelvisBob = THREE.MathUtils.lerp(-0.024, 0.0, p);
 
-  lerpArm(
-    out.rArm,
-    p,
-    0.08, -0.04,
-    0.10, -0.02,
-    -1.02, -0.16,
-    0.22, -0.05,
-    -0.08, -0.16,
-    0.92, 0.20,
-    0.15, 0.0
+  out.rClavicleLift = THREE.MathUtils.lerp(0.12, -0.04, p);
+  out.rClavicleFwd = THREE.MathUtils.lerp(0.10, 0.0, p);
+  out.rWristOffset.set(
+    THREE.MathUtils.lerp(-0.11, -0.24, p),
+    THREE.MathUtils.lerp(0.07, -0.40, p),
+    THREE.MathUtils.lerp(0.31, 0.04, p)
   );
+  out.rElbowPole.set(-0.82, -0.28, -0.50);
   out.bladeTipDir.set(
-    THREE.MathUtils.lerp(0.06, 0.14, p),
+    THREE.MathUtils.lerp(0.08, 0.14, p),
     THREE.MathUtils.lerp(0.62, -0.82, p),
     THREE.MathUtils.lerp(0.78, -0.55, p)
   ).normalize();
   out.bladeEdgeDir.set(0.0, THREE.MathUtils.lerp(-0.78, -0.55, p), THREE.MathUtils.lerp(0.62, 0.83, p)).normalize();
 
-  out.twoHandWeight = Math.max(0, 1 - THREE.MathUtils.smoothstep(p, 0.15, 0.55));
+  out.twoHandWeight = 0.0;
   lerpArm(
     out.lArm,
     p,
-    0.06, 0.0,
     0.08, 0.0,
-    -0.95, -0.14,
-    -0.22, 0.04,
-    0.10, 0.16,
-    0.95, 0.18,
-    -0.15, 0.0
+    0.10, 0.0,
+    -1.16, -0.14,
+    -0.34, 0.04,
+    0.28, 0.16,
+    1.54, 0.24,
+    -0.14, 0.0
   );
-  out.lElbowPole.set(0.55, -0.45, -0.45);
+  out.lElbowPole.set(0.75, -0.45, -0.45);
 }
 
 /**
- * Parry-to-Riposte: high defensive parry followed by a straight lunge thrust
- * and smooth upward arc into high Hasso readiness.
+ * Parry-to-Riposte: high defensive parry followed by a fast one-handed lunge thrust
+ * with left arm counter-whipping back for athletic balance.
  */
 export function evaluateKenjutsuRipostePose(
   tRaw: number,
@@ -269,109 +277,118 @@ export function evaluateKenjutsuRipostePose(
 ): void {
   const t = THREE.MathUtils.clamp(tRaw, 0, 1);
   out.stanceSide = 1;
+  out.twoHandWeight = 0.0;
 
   if (t < 0.22) {
     const p = easeInOutQuad(t / 0.22);
-    out.hipYaw = THREE.MathUtils.lerp(-0.32, -0.26, p);
-    out.spineYaw = THREE.MathUtils.lerp(-0.22, -0.16, p);
+    out.hipYaw = THREE.MathUtils.lerp(-0.34, -0.28, p);
+    out.spineYaw = THREE.MathUtils.lerp(-0.26, -0.20, p);
     out.lungeAmount = THREE.MathUtils.lerp(0.28, 0.18, p);
     out.frontFootStomp = 0;
     out.pelvisBob = -0.028;
 
-    setArm(out.rArm, 0.28, 0.06, -2.05, -0.35, -0.22, 1.42, 0.25);
-    out.bladeTipDir.set(0.18, 0.94, 0.28).normalize();
-    out.bladeEdgeDir.set(-0.25, -0.28, 0.93).normalize();
-    out.twoHandWeight = 1.0;
-    setArm(out.lArm, 0.18, 0.12, -1.78, -0.40, 0.10, 1.32, -0.20);
-    out.lElbowPole.set(0.68, -0.15, 0.24);
+    out.rClavicleLift = THREE.MathUtils.lerp(0.36, 0.28, p);
+    out.rClavicleFwd = 0.06;
+    out.rWristOffset.set(
+      THREE.MathUtils.lerp(-0.26, -0.18, p),
+      0.28,
+      0.20
+    );
+    out.rElbowPole.set(-0.88, -0.32, 0.34);
+    out.bladeTipDir.set(0.14, 0.92, 0.36).normalize();
+    out.bladeEdgeDir.set(-0.25, -0.36, 0.90).normalize();
+    setArm(out.lArm, 0.14, 0.14, -1.46, -0.48, 0.30, 1.64, -0.20);
+    out.lElbowPole.set(0.84, -0.22, -0.20);
   } else if (t < 0.58) {
     const raw = (t - 0.22) / 0.36;
     const armExt = easeOutCubic(Math.min(1, raw / 0.55));
     const footDrive = easeOutCubic(Math.max(0, (raw - 0.12) / 0.88));
-    out.hipYaw = THREE.MathUtils.lerp(-0.26, 0.22, footDrive);
-    out.spineYaw = THREE.MathUtils.lerp(-0.16, 0.18, footDrive);
+    out.hipYaw = THREE.MathUtils.lerp(-0.28, 0.28, footDrive);
+    out.spineYaw = THREE.MathUtils.lerp(-0.20, 0.26, footDrive);
     out.lungeAmount = THREE.MathUtils.lerp(0.18, 0.96, footDrive);
     out.frontFootStomp = Math.sin(footDrive * Math.PI);
     out.pelvisBob = THREE.MathUtils.lerp(-0.028, -0.072, footDrive);
 
-    lerpArm(
-      out.rArm,
-      armExt,
-      0.28, 0.12,
-      0.06, 0.28,
-      -2.05, -1.52,
-      -0.35, 0.08,
-      -0.22, -0.02,
-      1.42, 0.14,
-      0.25, 0.05
+    out.rClavicleLift = THREE.MathUtils.lerp(0.28, 0.12, armExt);
+    out.rClavicleFwd = THREE.MathUtils.lerp(0.06, 0.26, armExt);
+    out.rWristOffset.set(
+      THREE.MathUtils.lerp(-0.18, -0.04, armExt),
+      THREE.MathUtils.lerp(0.28, 0.06, armExt),
+      THREE.MathUtils.lerp(0.20, 0.47, armExt)
+    );
+    out.rElbowPole.set(
+      THREE.MathUtils.lerp(-0.88, -0.78, armExt),
+      THREE.MathUtils.lerp(-0.32, -0.54, armExt),
+      THREE.MathUtils.lerp(0.34, -0.30, armExt)
     );
     out.bladeTipDir.set(
-      THREE.MathUtils.lerp(0.18, 0.0, armExt),
-      THREE.MathUtils.lerp(0.94, 0.08, armExt),
-      THREE.MathUtils.lerp(0.28, 1.0, armExt)
+      THREE.MathUtils.lerp(0.14, 0.0, armExt),
+      THREE.MathUtils.lerp(0.92, 0.08, armExt),
+      THREE.MathUtils.lerp(0.36, 1.0, armExt)
     ).normalize();
     out.bladeEdgeDir.set(0.0, -1.0, 0.08).normalize();
-    out.twoHandWeight = 1.0;
+    // Counterbalance left arm sweeps back/out as right arm thrusts forward
     lerpArm(
       out.lArm,
       armExt,
-      0.18, 0.10,
-      0.12, 0.26,
-      -1.78, -1.48,
-      -0.40, -0.08,
-      0.10, 0.02,
-      1.32, 0.16,
-      -0.20, -0.05
+      0.14, 0.06,
+      0.14, -0.10,
+      -1.46, 0.62,
+      -0.48, 0.34,
+      0.30, 0.38,
+      1.64, 1.02,
+      -0.20, -0.06
     );
-    out.lElbowPole.set(0.48, -0.72, -0.35);
+    out.lElbowPole.set(0.76, -0.45, -0.45);
   } else {
     const p = easeInOutQuad((t - 0.58) / 0.42);
-    out.hipYaw = THREE.MathUtils.lerp(0.22, -0.28, p);
-    out.spineYaw = THREE.MathUtils.lerp(0.18, -0.20, p);
+    out.hipYaw = THREE.MathUtils.lerp(0.28, -0.30, p);
+    out.spineYaw = THREE.MathUtils.lerp(0.26, -0.22, p);
     out.lungeAmount = THREE.MathUtils.lerp(0.96, 0.28, p);
     out.frontFootStomp = 0;
-    out.pelvisBob = THREE.MathUtils.lerp(-0.072, -0.022, p);
+    out.pelvisBob = THREE.MathUtils.lerp(-0.072, -0.024, p);
 
-    lerpArm(
-      out.rArm,
-      p,
-      0.12, 0.34,
-      0.28, 0.06,
-      -1.52, -2.28,
-      0.08, -0.48,
-      -0.02, -0.28,
-      0.14, 1.56,
-      0.05, 0.35
+    out.rClavicleLift = THREE.MathUtils.lerp(0.12, 0.36, p);
+    out.rClavicleFwd = THREE.MathUtils.lerp(0.26, 0.04, p);
+    out.rWristOffset.set(
+      THREE.MathUtils.lerp(-0.04, -0.26, p),
+      THREE.MathUtils.lerp(0.06, 0.28, p),
+      THREE.MathUtils.lerp(0.47, 0.20, p)
+    );
+    out.rElbowPole.set(
+      THREE.MathUtils.lerp(-0.78, -0.88, p),
+      THREE.MathUtils.lerp(-0.54, -0.34, p),
+      THREE.MathUtils.lerp(-0.30, 0.32, p)
     );
     out.bladeTipDir.set(
-      THREE.MathUtils.lerp(0.0, -0.18, p),
-      THREE.MathUtils.lerp(0.08, 0.94, p),
-      THREE.MathUtils.lerp(1.0, -0.28, p)
+      THREE.MathUtils.lerp(0.0, -0.22, p),
+      THREE.MathUtils.lerp(0.08, 0.92, p),
+      THREE.MathUtils.lerp(1.0, -0.32, p)
     ).normalize();
-    out.bladeEdgeDir.set(0.28, THREE.MathUtils.lerp(-1.0, -0.28, p), THREE.MathUtils.lerp(0.08, 0.92, p)).normalize();
-    out.twoHandWeight = 1.0;
+    out.bladeEdgeDir.set(0.28, THREE.MathUtils.lerp(-1.0, -0.32, p), THREE.MathUtils.lerp(0.08, 0.90, p)).normalize();
     lerpArm(
       out.lArm,
       p,
-      0.10, 0.22,
-      0.26, 0.14,
-      -1.48, -1.90,
-      -0.08, -0.62,
-      0.02, 0.12,
-      0.16, 1.38,
-      -0.05, -0.25
+      0.06, 0.16,
+      -0.10, 0.14,
+      0.62, -1.48,
+      0.34, -0.52,
+      0.38, 0.30,
+      1.02, 1.68,
+      -0.06, -0.22
     );
-    out.lElbowPole.set(0.72, 0.18, 0.28);
+    out.lElbowPole.set(0.84, -0.22, -0.20);
   }
 }
 
 /**
- * Pre-Backup Signature 5-Strike Katana Choreography with Direct Joint Angles:
- *  0 = Iaijutsu Quick-Draw (left hip coiled elbow) -> Wide Front Slash -> Upward Inertial Arc HIGH OVERHEAD (Jodan)
- *  1 = Towering Overhead Jodan Raise -> Full-Reach Vertical Cleave -> Rebound UP into High Hasso
- *  2 = 180° Reverse Torso Turn + Rising Diagonal Backhand Cut HIGH OVERHEAD
- *  3 = 180° Reverse Snap Turn + Long Extension Forward Cut -> High Upward Spin Prep
- *  4 = 360° Senpuken Cyclone Spin on Wide Straight Extended Arm -> Skyward Spiral Finish
+ * Signature 5-Strike Fast One-Handed Shinobi Katana Choreography:
+ *  0 = Fast High Coiled Draw -> Wide Diagonal Front Cleave -> Jodan Follow-Through
+ *  1 = Overhead Jodan Windup -> Full-Reach Vertical Cleave -> Rebound into High Hasso
+ *  2 = 180° Reverse Torso Twist -> Wide Rising Diagonal Slash Overhead
+ *  3 = 180° Reverse Snap Turn -> Long Forward Extension Slash -> Spin Prep
+ *  4 = 360° Senpuken Cyclone Spin on Extended Arm -> Skyward Finish
+ * Left arm drives dynamic boxing/shinobi counterweight throughout every strike (twoHandWeight = 0).
  */
 export function evaluateKenjutsuStrikePose(
   strikeIdx: number,
@@ -379,218 +396,241 @@ export function evaluateKenjutsuStrikePose(
   out: KenjutsuPoseFrame
 ): void {
   const t = THREE.MathUtils.clamp(tRaw, 0, 1);
+  out.twoHandWeight = 0.0;
 
   switch (((strikeIdx % 5) + 5) % 5) {
     case 0: {
-      // STRIKE 0: Instant High Overhead Draw (elbow bent high above head) -> Wide Explosive Diagonal Arc -> Towering Jodan Follow-Through!
+      // STRIKE 0: High Coiled Draw -> Wide Diagonal Front Cut -> Overhead Jodan Arc
       out.stanceSide = 1;
       if (t < 0.26) {
         const p = easeOutCubic(t / 0.26);
-        out.hipYaw = THREE.MathUtils.lerp(-0.18, -0.46, p);
-        out.spineYaw = THREE.MathUtils.lerp(-0.10, -0.68, p);
+        out.hipYaw = THREE.MathUtils.lerp(-0.20, -0.48, p);
+        out.spineYaw = THREE.MathUtils.lerp(-0.14, -0.70, p);
         out.lungeAmount = THREE.MathUtils.lerp(0.28, 0.20, p);
         out.frontFootStomp = 0;
         out.pelvisBob = -0.022;
 
-        // Immediately raise shoulder & bend elbow HIGH OVERHEAD so first click reads unmistakably from behind!
-        lerpArm(
-          out.rArm,
-          p,
-          0.16, 0.42,
-          0.08, 0.06,
-          -1.65, -2.52,
-          -0.18, -0.36,
-          -0.18, -0.26,
-          1.15, 1.72,
-          0.20, 0.34
+        out.rClavicleLift = THREE.MathUtils.lerp(0.12, 0.42, p);
+        out.rClavicleFwd = THREE.MathUtils.lerp(0.10, 0.02, p);
+        out.rWristOffset.set(
+          THREE.MathUtils.lerp(-0.11, -0.28, p),
+          THREE.MathUtils.lerp(0.07, 0.34, p),
+          THREE.MathUtils.lerp(0.31, 0.08, p)
         );
+        out.rElbowPole.set(-0.90, -0.24, 0.38);
         out.bladeTipDir.set(
-          THREE.MathUtils.lerp(-0.15, -0.34, p),
-          THREE.MathUtils.lerp(0.75, 0.88, p),
-          THREE.MathUtils.lerp(0.64, -0.34, p)
+          THREE.MathUtils.lerp(0.08, -0.34, p),
+          THREE.MathUtils.lerp(0.62, 0.88, p),
+          THREE.MathUtils.lerp(0.78, -0.34, p)
         ).normalize();
         out.bladeEdgeDir.set(0.25, 0.65, 0.72).normalize();
-        out.twoHandWeight = Math.max(0, 1 - p * 1.3);
+        // Left arm sights forward across chest as right shoulder coils back
         lerpArm(
           out.lArm,
           p,
-          0.08, 0.18,
-          0.10, 0.12,
-          -0.95, -1.65,
-          -0.22, -0.32,
-          0.12, 0.18,
-          1.05, 1.48,
-          -0.15, -0.20
+          0.08, 0.14,
+          0.10, 0.16,
+          -1.16, -1.42,
+          -0.34, -0.46,
+          0.28, 0.30,
+          1.54, 1.62,
+          -0.14, -0.18
         );
-        out.lElbowPole.set(0.64, 0.18, 0.22);
+        out.lElbowPole.set(0.84, -0.22, -0.22);
       } else if (t < 0.58) {
-        // Beat 2: Wide high-to-front sweeping cleave across silhouette with crisp extension
+        // Beat 2: Wide high-to-front sweeping cleave with full reach & counter-whip
         const p = easeOutCubic((t - 0.26) / 0.32);
-        out.hipYaw = THREE.MathUtils.lerp(-0.46, 0.48, p);
-        out.spineYaw = THREE.MathUtils.lerp(-0.68, 0.78, p);
-        out.lungeAmount = THREE.MathUtils.lerp(0.20, 0.80, p);
+        out.hipYaw = THREE.MathUtils.lerp(-0.48, 0.52, p);
+        out.spineYaw = THREE.MathUtils.lerp(-0.70, 0.80, p);
+        out.lungeAmount = THREE.MathUtils.lerp(0.20, 0.82, p);
         out.frontFootStomp = Math.sin(p * Math.PI);
         out.pelvisBob = -0.048 * Math.sin(p * Math.PI * 0.8);
 
-        lerpArm(
-          out.rArm,
-          p,
-          0.42, 0.20,
-          0.06, 0.18,
-          -2.52, -1.56,
-          -0.36, 0.92,
-          -0.26, -0.18,
-          1.72, 0.18,
-          0.34, 0.16
+        out.rClavicleLift = THREE.MathUtils.lerp(0.42, 0.18, p);
+        out.rClavicleFwd = THREE.MathUtils.lerp(0.02, 0.22, p);
+        if (p < 0.50) {
+          const q = p / 0.50;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(-0.28, 0.02, q),
+            THREE.MathUtils.lerp(0.34, 0.16, q),
+            THREE.MathUtils.lerp(0.08, 0.48, q)
+          );
+        } else {
+          const q = (p - 0.50) / 0.50;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(0.02, 0.24, q),
+            THREE.MathUtils.lerp(0.16, 0.08, q),
+            THREE.MathUtils.lerp(0.48, 0.30, q)
+          );
+        }
+        out.rElbowPole.set(
+          THREE.MathUtils.lerp(-0.90, -0.74, p),
+          THREE.MathUtils.lerp(-0.24, -0.58, p),
+          THREE.MathUtils.lerp(0.38, -0.34, p)
         );
         if (p < 0.45) {
           const q = p / 0.45;
           out.bladeTipDir.set(
             THREE.MathUtils.lerp(-0.34, 0.0, q),
-            THREE.MathUtils.lerp(0.88, 0.28, q),
+            THREE.MathUtils.lerp(0.88, 0.26, q),
             THREE.MathUtils.lerp(-0.34, 0.96, q)
           ).normalize();
         } else {
           const q = (p - 0.45) / 0.55;
           out.bladeTipDir.set(
             THREE.MathUtils.lerp(0.0, 0.78, q),
-            THREE.MathUtils.lerp(0.28, 0.36, q),
+            THREE.MathUtils.lerp(0.26, 0.36, q),
             THREE.MathUtils.lerp(0.96, 0.52, q)
           ).normalize();
         }
         out.bladeEdgeDir.set(0.22, -0.78, 0.58).normalize();
-        out.twoHandWeight = 0.0;
         lerpArm(
           out.lArm,
           p,
-          0.18, 0.08,
-          0.12, -0.08,
-          -1.65, 0.52,
-          -0.32, 0.44,
-          0.18, 0.34,
-          1.48, 0.88,
-          -0.20, -0.10
+          0.14, 0.08,
+          0.16, -0.12,
+          -1.42, 0.68,
+          -0.46, 0.40,
+          0.30, 0.38,
+          1.62, 1.04,
+          -0.18, -0.06
         );
-        out.lElbowPole.set(0.62, -0.50, -0.45);
+        out.lElbowPole.set(0.76, -0.45, -0.45);
       } else {
-        // Beat 3: Iconic Post-Strike Inertial Arc HIGH OVERHEAD into Towering Jodan!
+        // Beat 3: Post-Strike Inertial Arc HIGH OVERHEAD into Jodan!
         const p = easeInOutQuad((t - 0.58) / 0.42);
-        out.hipYaw = THREE.MathUtils.lerp(0.48, -0.16, p);
-        out.spineYaw = THREE.MathUtils.lerp(0.78, -0.06, p);
-        out.lungeAmount = THREE.MathUtils.lerp(0.80, 0.22, p);
+        out.hipYaw = THREE.MathUtils.lerp(0.52, -0.18, p);
+        out.spineYaw = THREE.MathUtils.lerp(0.80, -0.08, p);
+        out.lungeAmount = THREE.MathUtils.lerp(0.82, 0.24, p);
         out.frontFootStomp = 0;
         out.pelvisBob = THREE.MathUtils.lerp(-0.036, 0.0, p);
 
-        lerpArm(
-          out.rArm,
-          p,
-          0.20, 0.44,
-          0.18, 0.08,
-          -1.56, -2.78,
-          0.92, 0.08,
-          -0.18, 0.04,
-          0.18, 1.54,
-          0.16, 0.08
+        out.rClavicleLift = THREE.MathUtils.lerp(0.18, 0.38, p);
+        out.rClavicleFwd = THREE.MathUtils.lerp(0.22, 0.06, p);
+        if (p < 0.50) {
+          const q = p / 0.50;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(0.24, 0.06, q),
+            THREE.MathUtils.lerp(0.08, 0.36, q),
+            THREE.MathUtils.lerp(0.30, 0.28, q)
+          );
+        } else {
+          const q = (p - 0.50) / 0.50;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(0.06, -0.14, q),
+            THREE.MathUtils.lerp(0.36, 0.36, q),
+            THREE.MathUtils.lerp(0.28, 0.20, q)
+          );
+        }
+        out.rElbowPole.set(
+          THREE.MathUtils.lerp(-0.74, -0.90, p),
+          THREE.MathUtils.lerp(-0.58, -0.18, p),
+          THREE.MathUtils.lerp(-0.34, 0.40, p)
         );
         if (p < 0.5) {
           const q = p / 0.5;
           out.bladeTipDir.set(
             THREE.MathUtils.lerp(0.78, 0.14, q),
-            THREE.MathUtils.lerp(0.36, 0.96, q),
+            THREE.MathUtils.lerp(0.36, 0.95, q),
             THREE.MathUtils.lerp(0.52, 0.24, q)
           ).normalize();
         } else {
           const q = (p - 0.5) / 0.5;
           out.bladeTipDir.set(
-            THREE.MathUtils.lerp(0.14, 0.04, q),
-            THREE.MathUtils.lerp(0.96, 0.74, q),
-            THREE.MathUtils.lerp(0.24, -0.67, q)
+            THREE.MathUtils.lerp(0.14, -0.04, q),
+            THREE.MathUtils.lerp(0.95, 0.80, q),
+            THREE.MathUtils.lerp(0.24, -0.60, q)
           ).normalize();
         }
-        out.bladeEdgeDir.set(0.0, 0.67, 0.74).normalize();
-        out.twoHandWeight = THREE.MathUtils.smoothstep(p, 0.30, 0.90);
+        out.bladeEdgeDir.set(0.0, 0.60, 0.80).normalize();
         lerpArm(
           out.lArm,
           p,
-          0.08, 0.40,
-          -0.08, 0.08,
-          0.52, -2.74,
-          0.44, -0.08,
-          0.34, -0.04,
-          0.88, 1.52,
-          -0.10, -0.08
+          0.08, 0.12,
+          -0.12, 0.12,
+          0.68, -1.42,
+          0.40, -0.44,
+          0.38, 0.34,
+          1.04, 1.66,
+          -0.06, -0.18
         );
-        out.lElbowPole.set(0.68, 0.58, 0.38);
+        out.lElbowPole.set(0.84, -0.30, -0.24);
       }
       break;
     }
 
     case 1: {
-      // STRIKE 1: Towering Jodan Overhead Raise -> Full Vertical Cleave -> Rebound UP into High Hasso
+      // STRIKE 1: Jodan Overhead Raise -> Full Vertical Cleave -> Rebound UP into High Hasso
       out.stanceSide = 1;
       if (t < 0.28) {
         const p = easeInOutQuad(t / 0.28);
-        out.hipYaw = THREE.MathUtils.lerp(-0.16, -0.06, p);
-        out.spineYaw = THREE.MathUtils.lerp(-0.06, -0.02, p);
-        out.lungeAmount = THREE.MathUtils.lerp(0.22, 0.14, p);
+        out.hipYaw = THREE.MathUtils.lerp(-0.18, -0.08, p);
+        out.spineYaw = THREE.MathUtils.lerp(-0.08, -0.04, p);
+        out.lungeAmount = THREE.MathUtils.lerp(0.24, 0.14, p);
         out.frontFootStomp = 0;
         out.pelvisBob = 0.0;
 
-        lerpArm(
-          out.rArm,
-          p,
-          0.34, 0.44,
-          0.06, 0.08,
-          -2.42, -2.86,
-          0.06, 0.04,
-          -0.12, 0.04,
-          1.35, 1.62,
-          0.10, 0.06
+        out.rClavicleLift = THREE.MathUtils.lerp(0.36, 0.44, p);
+        out.rClavicleFwd = 0.06;
+        out.rWristOffset.set(
+          THREE.MathUtils.lerp(-0.14, -0.12, p),
+          THREE.MathUtils.lerp(0.35, 0.42, p),
+          THREE.MathUtils.lerp(0.20, 0.10, p)
         );
-        out.bladeTipDir.set(0.0, 0.72, -0.69).normalize();
-        out.bladeEdgeDir.set(0.0, 0.69, 0.72).normalize();
-        out.twoHandWeight = 1.0;
+        out.rElbowPole.set(-0.90, -0.14, 0.42);
+        out.bladeTipDir.set(0.0, 0.78, -0.62).normalize();
+        out.bladeEdgeDir.set(0.0, 0.62, 0.78).normalize();
         lerpArm(
           out.lArm,
           p,
-          0.30, 0.42,
-          0.06, 0.08,
-          -2.38, -2.82,
-          -0.06, -0.04,
-          0.12, -0.04,
-          1.35, 1.62,
-          -0.10, -0.06
+          0.12, 0.16,
+          0.12, 0.16,
+          -1.42, -1.56,
+          -0.44, -0.50,
+          0.34, 0.34,
+          1.66, 1.72,
+          -0.18, -0.20
         );
-        out.lElbowPole.set(0.66, 0.60, 0.40);
+        out.lElbowPole.set(0.84, -0.26, -0.22);
       } else if (t < 0.60) {
-        // Beat 2: Full-power Vertical Cleave from high overhead forward & down (through +Y/+Z!)
+        // Beat 2: Full-power Vertical Cleave forward & down + left arm snap counter-swing
         const p = easeOutCubic((t - 0.28) / 0.32);
-        out.hipYaw = THREE.MathUtils.lerp(-0.06, 0.22, p);
-        out.spineYaw = THREE.MathUtils.lerp(-0.02, 0.16, p);
+        out.hipYaw = THREE.MathUtils.lerp(-0.08, 0.26, p);
+        out.spineYaw = THREE.MathUtils.lerp(-0.04, 0.22, p);
         out.lungeAmount = THREE.MathUtils.lerp(0.14, 0.88, p);
         out.frontFootStomp = Math.sin(p * Math.PI);
         out.pelvisBob = -0.056 * p;
 
-        lerpArm(
-          out.rArm,
-          p,
-          0.44, 0.02,
-          0.08, 0.24,
-          -2.86, -1.08,
-          0.04, 0.06,
-          0.04, 0.0,
-          1.62, 0.14,
-          0.06, 0.02
+        out.rClavicleLift = THREE.MathUtils.lerp(0.44, 0.06, p);
+        out.rClavicleFwd = THREE.MathUtils.lerp(0.06, 0.24, p);
+        if (p < 0.45) {
+          const q = p / 0.45;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(-0.12, -0.04, q),
+            THREE.MathUtils.lerp(0.42, 0.18, q),
+            THREE.MathUtils.lerp(0.10, 0.48, q)
+          );
+        } else {
+          const q = (p - 0.45) / 0.55;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(-0.04, -0.08, q),
+            THREE.MathUtils.lerp(0.18, -0.14, q),
+            THREE.MathUtils.lerp(0.48, 0.34, q)
+          );
+        }
+        out.rElbowPole.set(
+          THREE.MathUtils.lerp(-0.90, -0.78, p),
+          THREE.MathUtils.lerp(-0.14, -0.52, p),
+          THREE.MathUtils.lerp(0.42, -0.40, p)
         );
-        // Must pass OVER the crown (+Y/+Z) before chopping down forward!
         if (p < 0.42) {
           const q = p / 0.42;
           out.bladeTipDir.set(
             0.0,
-            THREE.MathUtils.lerp(0.72, 0.86, q),
-            THREE.MathUtils.lerp(-0.69, 0.51, q)
+            THREE.MathUtils.lerp(0.78, 0.86, q),
+            THREE.MathUtils.lerp(-0.62, 0.51, q)
           ).normalize();
-          out.bladeEdgeDir.set(0.0, THREE.MathUtils.lerp(0.69, -0.51, q), THREE.MathUtils.lerp(0.72, 0.86, q)).normalize();
+          out.bladeEdgeDir.set(0.0, THREE.MathUtils.lerp(0.62, -0.51, q), THREE.MathUtils.lerp(0.78, 0.86, q)).normalize();
         } else {
           const q = (p - 0.42) / 0.58;
           out.bladeTipDir.set(
@@ -600,38 +640,48 @@ export function evaluateKenjutsuStrikePose(
           ).normalize();
           out.bladeEdgeDir.set(0.0, THREE.MathUtils.lerp(-0.51, -0.94, q), THREE.MathUtils.lerp(0.86, -0.34, q)).normalize();
         }
-        out.twoHandWeight = 1.0;
         lerpArm(
           out.lArm,
           p,
-          0.42, 0.02,
-          0.08, 0.24,
-          -2.82, -1.04,
-          -0.04, -0.06,
-          -0.04, 0.0,
-          1.62, 0.14,
-          -0.06, -0.02
+          0.16, 0.06,
+          0.16, -0.12,
+          -1.56, 0.70,
+          -0.50, 0.32,
+          0.34, 0.40,
+          1.72, 0.98,
+          -0.20, -0.05
         );
-        out.lElbowPole.set(0.44, -0.76, -0.35);
+        out.lElbowPole.set(0.76, -0.45, -0.45);
       } else {
-        // Beat 3: Wide Rebound Arc UP into High Hasso right above right shoulder/ear!
+        // Beat 3: Wide Rebound Arc UP into High Hasso right above right shoulder
         const p = easeInOutQuad((t - 0.60) / 0.40);
-        out.hipYaw = THREE.MathUtils.lerp(0.22, -0.32, p);
-        out.spineYaw = THREE.MathUtils.lerp(0.16, -0.22, p);
+        out.hipYaw = THREE.MathUtils.lerp(0.26, -0.34, p);
+        out.spineYaw = THREE.MathUtils.lerp(0.22, -0.26, p);
         out.lungeAmount = THREE.MathUtils.lerp(0.88, 0.28, p);
         out.frontFootStomp = 0;
-        out.pelvisBob = THREE.MathUtils.lerp(-0.056, -0.022, p);
+        out.pelvisBob = THREE.MathUtils.lerp(-0.056, -0.024, p);
 
-        lerpArm(
-          out.rArm,
-          p,
-          0.02, 0.34,
-          0.24, 0.06,
-          -1.08, -2.28,
-          0.06, -0.48,
-          0.0, -0.28,
-          0.14, 1.56,
-          0.02, 0.35
+        out.rClavicleLift = THREE.MathUtils.lerp(0.06, 0.36, p);
+        out.rClavicleFwd = THREE.MathUtils.lerp(0.24, 0.04, p);
+        if (p < 0.50) {
+          const q = p / 0.50;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(-0.08, -0.34, q),
+            THREE.MathUtils.lerp(-0.14, 0.12, q),
+            THREE.MathUtils.lerp(0.34, 0.34, q)
+          );
+        } else {
+          const q = (p - 0.50) / 0.50;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(-0.34, -0.26, q),
+            THREE.MathUtils.lerp(0.12, 0.28, q),
+            THREE.MathUtils.lerp(0.34, 0.20, q)
+          );
+        }
+        out.rElbowPole.set(
+          THREE.MathUtils.lerp(-0.78, -0.88, p),
+          THREE.MathUtils.lerp(-0.52, -0.34, p),
+          THREE.MathUtils.lerp(-0.40, 0.32, p)
         );
         if (p < 0.5) {
           const q = p / 0.5;
@@ -643,25 +693,24 @@ export function evaluateKenjutsuStrikePose(
         } else {
           const q = (p - 0.5) / 0.5;
           out.bladeTipDir.set(
-            THREE.MathUtils.lerp(-0.38, -0.18, q),
-            THREE.MathUtils.lerp(0.72, 0.94, q),
-            THREE.MathUtils.lerp(0.58, -0.28, q)
+            THREE.MathUtils.lerp(-0.38, -0.22, q),
+            THREE.MathUtils.lerp(0.72, 0.92, q),
+            THREE.MathUtils.lerp(0.58, -0.32, q)
           ).normalize();
         }
-        out.bladeEdgeDir.set(0.28, -0.28, 0.92).normalize();
-        out.twoHandWeight = 1.0;
+        out.bladeEdgeDir.set(0.28, -0.32, 0.90).normalize();
         lerpArm(
           out.lArm,
           p,
-          0.02, 0.22,
-          0.24, 0.14,
-          -1.04, -1.90,
-          -0.06, -0.62,
-          0.0, 0.12,
-          0.14, 1.38,
-          -0.02, -0.25
+          0.06, 0.16,
+          -0.12, 0.14,
+          0.70, -1.48,
+          0.32, -0.52,
+          0.40, 0.30,
+          0.98, 1.68,
+          -0.05, -0.22
         );
-        out.lElbowPole.set(0.72, 0.18, 0.28);
+        out.lElbowPole.set(0.84, -0.22, -0.20);
       }
       break;
     }
@@ -670,57 +719,47 @@ export function evaluateKenjutsuStrikePose(
       // STRIKE 2: 180° Reverse Torso Turn + Wide Rising Diagonal Cut HIGH OVERHEAD
       out.stanceSide = -1;
       if (t < 0.24) {
-        // Beat 1: Deep Reverse Coil clearly visible out to the right shoulder
         const p = easeInOutQuad(t / 0.24);
-        out.hipYaw = THREE.MathUtils.lerp(-0.28, -0.62, p);
-        out.spineYaw = THREE.MathUtils.lerp(-0.22, -0.95, p);
+        out.hipYaw = THREE.MathUtils.lerp(-0.34, -0.66, p);
+        out.spineYaw = THREE.MathUtils.lerp(-0.26, -0.98, p);
         out.lungeAmount = THREE.MathUtils.lerp(0.28, 0.50, p);
         out.frontFootStomp = 0;
-        out.pelvisBob = THREE.MathUtils.lerp(-0.022, -0.055, p);
+        out.pelvisBob = THREE.MathUtils.lerp(-0.024, -0.055, p);
 
-        lerpArm(
-          out.rArm,
-          p,
-          0.38, 0.04,
-          0.04, -0.06,
-          -2.38, -1.18,
-          -0.58, -0.88,
-          -0.36, -0.42,
-          1.58, 1.68,
-          0.35, -0.25
+        out.rClavicleLift = THREE.MathUtils.lerp(0.36, 0.04, p);
+        out.rClavicleFwd = THREE.MathUtils.lerp(0.04, -0.08, p);
+        out.rWristOffset.set(
+          THREE.MathUtils.lerp(-0.26, -0.38, p),
+          THREE.MathUtils.lerp(0.28, -0.12, p),
+          THREE.MathUtils.lerp(0.20, -0.18, p)
         );
+        out.rElbowPole.set(-0.88, -0.22, -0.46);
         out.bladeTipDir.set(
-          THREE.MathUtils.lerp(-0.26, -0.64, p),
+          THREE.MathUtils.lerp(-0.22, -0.64, p),
           THREE.MathUtils.lerp(0.92, -0.42, p),
-          THREE.MathUtils.lerp(-0.28, -0.64, p)
+          THREE.MathUtils.lerp(-0.32, -0.64, p)
         ).normalize();
         out.bladeEdgeDir.set(0.55, 0.62, 0.56).normalize();
-        out.twoHandWeight = Math.max(0, 1 - p * 1.5);
-        setArm(out.lArm, 0.06, 0.14, -1.08, -0.22, 0.16, 1.12, -0.15);
-        out.lElbowPole.set(0.74, -0.45, -0.25);
+        setArm(out.lArm, 0.10, 0.14, -1.22, -0.34, 0.28, 1.48, -0.16);
+        out.lElbowPole.set(0.84, -0.35, -0.24);
       } else if (t < 0.66) {
-        // Beat 2: Explosive ~180° Torso Reverse Uncoil + Rising Overhead Diagonal Slash!
+        // Beat 2: Explosive ~180° Torso Reverse Uncoil + Rising Overhead Diagonal Slash
         const p = easeOutCubic((t - 0.24) / 0.42);
-        out.hipYaw = THREE.MathUtils.lerp(-0.62, 0.66, p);
-        out.spineYaw = THREE.MathUtils.lerp(-0.95, 1.05, p);
+        out.hipYaw = THREE.MathUtils.lerp(-0.66, 0.68, p);
+        out.spineYaw = THREE.MathUtils.lerp(-0.98, 1.08, p);
         out.lungeAmount = THREE.MathUtils.lerp(0.50, 0.72, p);
         out.frontFootStomp = Math.sin(p * Math.PI);
         out.pelvisBob = THREE.MathUtils.lerp(-0.055, 0.0, p);
 
-        lerpArm(
-          out.rArm,
-          p,
-          0.04, 0.44,
-          -0.06, 0.16,
-          -1.18, -2.72,
-          -0.88, 0.62,
-          -0.42, 0.14,
-          1.68, 0.78,
-          -0.25, 0.25
-        );
+        out.rClavicleLift = THREE.MathUtils.lerp(0.04, 0.44, p);
+        out.rClavicleFwd = THREE.MathUtils.lerp(-0.08, 0.16, p);
         if (p < 0.46) {
           const q = p / 0.46;
-          out.rArm.elbowBendRad = THREE.MathUtils.lerp(1.68, 0.18, q);
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(-0.38, -0.06, q),
+            THREE.MathUtils.lerp(-0.12, 0.14, q),
+            THREE.MathUtils.lerp(-0.18, 0.46, q)
+          );
           out.bladeTipDir.set(
             THREE.MathUtils.lerp(-0.64, 0.16, q),
             THREE.MathUtils.lerp(-0.42, 0.26, q),
@@ -728,158 +767,174 @@ export function evaluateKenjutsuStrikePose(
           ).normalize();
         } else {
           const q = (p - 0.46) / 0.54;
-          out.rArm.elbowBendRad = THREE.MathUtils.lerp(0.18, 1.08, q);
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(-0.06, 0.16, q),
+            THREE.MathUtils.lerp(0.14, 0.36, q),
+            THREE.MathUtils.lerp(0.46, 0.22, q)
+          );
           out.bladeTipDir.set(
             THREE.MathUtils.lerp(0.16, 0.42, q),
             THREE.MathUtils.lerp(0.26, 0.86, q),
             THREE.MathUtils.lerp(0.95, 0.28, q)
           ).normalize();
         }
+        out.rElbowPole.set(
+          THREE.MathUtils.lerp(-0.88, -0.68, p),
+          THREE.MathUtils.lerp(-0.22, -0.62, p),
+          THREE.MathUtils.lerp(-0.46, -0.34, p)
+        );
         out.bladeEdgeDir.set(0.56, 0.76, 0.32).normalize();
-        out.twoHandWeight = 0.0;
         lerpArm(
           out.lArm,
           p,
-          0.06, 0.14,
-          0.14, -0.10,
-          -1.08, 0.48,
-          -0.22, 0.45,
-          0.16, 0.38,
-          1.12, 0.72,
-          -0.15, -0.05
+          0.10, 0.14,
+          0.14, -0.14,
+          -1.22, 0.62,
+          -0.34, 0.48,
+          0.28, 0.42,
+          1.48, 0.86,
+          -0.16, -0.04
         );
-        out.lElbowPole.set(0.56, -0.35, -0.68);
+        out.lElbowPole.set(0.72, -0.35, -0.62);
       } else {
         // Beat 3: High Apex Hold curving into High Left-Shoulder Prep for Strike 3
         const p = easeInOutQuad((t - 0.66) / 0.34);
-        out.hipYaw = THREE.MathUtils.lerp(0.66, 0.50, p);
-        out.spineYaw = THREE.MathUtils.lerp(1.05, 0.88, p);
+        out.hipYaw = THREE.MathUtils.lerp(0.68, 0.52, p);
+        out.spineYaw = THREE.MathUtils.lerp(1.08, 0.90, p);
         out.lungeAmount = THREE.MathUtils.lerp(0.72, 0.32, p);
         out.frontFootStomp = 0;
         out.pelvisBob = 0.0;
 
-        lerpArm(
-          out.rArm,
-          p,
-          0.40, 0.32,
-          0.18, 0.22,
-          -2.62, -2.35,
-          0.68, 0.55,
-          0.16, 0.18,
-          0.92, 1.48,
-          0.25, 0.20
+        out.rClavicleLift = THREE.MathUtils.lerp(0.44, 0.32, p);
+        out.rClavicleFwd = THREE.MathUtils.lerp(0.16, 0.22, p);
+        out.rWristOffset.set(
+          THREE.MathUtils.lerp(0.16, 0.08, p),
+          THREE.MathUtils.lerp(0.36, 0.34, p),
+          THREE.MathUtils.lerp(0.18, 0.18, p)
+        );
+        out.rElbowPole.set(
+          THREE.MathUtils.lerp(-0.68, -0.74, p),
+          THREE.MathUtils.lerp(-0.62, -0.54, p),
+          THREE.MathUtils.lerp(-0.34, 0.36, p)
         );
         out.bladeTipDir.set(
-          THREE.MathUtils.lerp(0.42, 0.38, p),
-          THREE.MathUtils.lerp(0.85, 0.82, p),
-          THREE.MathUtils.lerp(0.30, -0.43, p)
+          THREE.MathUtils.lerp(0.42, 0.36, p),
+          THREE.MathUtils.lerp(0.86, 0.82, p),
+          THREE.MathUtils.lerp(0.28, -0.44, p)
         ).normalize();
         out.bladeEdgeDir.set(0.55, 0.68, 0.48).normalize();
-        out.twoHandWeight = THREE.MathUtils.smoothstep(p, 0.30, 0.95);
         lerpArm(
           out.lArm,
           p,
-          0.14, 0.24,
-          -0.10, 0.14,
-          0.48, -2.10,
-          0.45, 0.28,
-          0.38, 0.16,
-          0.72, 1.38,
-          -0.05, -0.15
+          0.14, 0.14,
+          -0.14, 0.14,
+          0.62, -1.36,
+          0.48, -0.26,
+          0.42, 0.32,
+          0.86, 1.54,
+          -0.04, -0.14
         );
-        out.lElbowPole.set(0.60, 0.10, 0.22);
+        out.lElbowPole.set(0.82, -0.25, -0.18);
       }
       break;
     }
 
     case 3: {
-      // STRIKE 3: 180° Reverse Snap Turn + Long Extension Forward Slash -> High Upward Spin Prep
+      // STRIKE 3: 180° Reverse Snap Turn + Long Extension Forward Slash -> High Spin Prep
       out.stanceSide = 1;
       if (t < 0.22) {
         const p = easeInOutQuad(t / 0.22);
-        out.hipYaw = THREE.MathUtils.lerp(0.50, 0.54, p);
-        out.spineYaw = THREE.MathUtils.lerp(0.88, 0.92, p);
+        out.hipYaw = THREE.MathUtils.lerp(0.52, 0.56, p);
+        out.spineYaw = THREE.MathUtils.lerp(0.90, 0.94, p);
         out.lungeAmount = THREE.MathUtils.lerp(0.32, 0.18, p);
         out.frontFootStomp = 0;
         out.pelvisBob = -0.022;
 
-        setArm(out.rArm, 0.32, 0.22, -2.35, 0.55, 0.18, 1.48, 0.20);
-        out.bladeTipDir.set(0.38, 0.82, -0.43).normalize();
+        out.rClavicleLift = 0.32;
+        out.rClavicleFwd = 0.22;
+        out.rWristOffset.set(0.08, 0.34, 0.18);
+        out.rElbowPole.set(-0.74, -0.54, 0.36);
+        out.bladeTipDir.set(0.36, 0.82, -0.44).normalize();
         out.bladeEdgeDir.set(0.55, 0.65, 0.52).normalize();
-        out.twoHandWeight = 1.0;
-        setArm(out.lArm, 0.24, 0.14, -2.10, 0.28, 0.16, 1.38, -0.15);
-        out.lElbowPole.set(0.58, 0.22, 0.22);
+        setArm(out.lArm, 0.14, 0.14, -1.36, -0.26, 0.32, 1.54, -0.14);
+        out.lElbowPole.set(0.82, -0.25, -0.18);
       } else if (t < 0.60) {
         // Beat 2: Explosive 180° Snap Turn & Long Straight Forward Extension
         const raw = (t - 0.22) / 0.38;
         const armP = easeOutCubic(Math.min(1, raw / 0.62));
         const lungeP = easeOutCubic(Math.max(0, (raw - 0.10) / 0.90));
 
-        out.hipYaw = THREE.MathUtils.lerp(0.54, -0.48, lungeP);
-        out.spineYaw = THREE.MathUtils.lerp(0.92, -0.76, lungeP);
+        out.hipYaw = THREE.MathUtils.lerp(0.56, -0.50, lungeP);
+        out.spineYaw = THREE.MathUtils.lerp(0.94, -0.78, lungeP);
         out.lungeAmount = THREE.MathUtils.lerp(0.18, 0.98, lungeP);
         out.frontFootStomp = Math.sin(lungeP * Math.PI);
         out.pelvisBob = THREE.MathUtils.lerp(-0.022, -0.072, lungeP);
 
-        lerpArm(
-          out.rArm,
-          armP,
-          0.32, 0.12,
-          0.22, 0.26,
-          -2.35, -1.52,
-          0.55, -0.58,
-          0.18, -0.18,
-          1.48, 0.14,
-          0.20, 0.05
-        );
+        out.rClavicleLift = THREE.MathUtils.lerp(0.32, 0.12, armP);
+        out.rClavicleFwd = THREE.MathUtils.lerp(0.22, 0.24, armP);
         if (armP < 0.48) {
           const q = armP / 0.48;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(0.08, -0.04, q),
+            THREE.MathUtils.lerp(0.34, 0.10, q),
+            THREE.MathUtils.lerp(0.18, 0.48, q)
+          );
           out.bladeTipDir.set(
-            THREE.MathUtils.lerp(0.38, 0.0, q),
+            THREE.MathUtils.lerp(0.36, 0.0, q),
             THREE.MathUtils.lerp(0.82, 0.18, q),
-            THREE.MathUtils.lerp(-0.43, 0.98, q)
+            THREE.MathUtils.lerp(-0.44, 0.98, q)
           ).normalize();
         } else {
           const q = (armP - 0.48) / 0.52;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(-0.04, -0.48, q),
+            THREE.MathUtils.lerp(0.10, 0.08, q),
+            THREE.MathUtils.lerp(0.48, 0.28, q)
+          );
           out.bladeTipDir.set(
             THREE.MathUtils.lerp(0.0, -0.52, q),
             THREE.MathUtils.lerp(0.18, 0.06, q),
             THREE.MathUtils.lerp(0.98, 0.85, q)
           ).normalize();
         }
+        out.rElbowPole.set(
+          THREE.MathUtils.lerp(-0.74, -0.82, armP),
+          THREE.MathUtils.lerp(-0.54, -0.56, armP),
+          THREE.MathUtils.lerp(0.36, -0.28, armP)
+        );
         out.bladeEdgeDir.set(-0.35, -0.88, 0.32).normalize();
-        out.twoHandWeight = 1.0;
         lerpArm(
           out.lArm,
           armP,
-          0.24, 0.10,
-          0.14, 0.22,
-          -2.10, -1.48,
-          0.28, -0.48,
-          0.16, 0.04,
-          1.38, 0.18,
-          -0.15, -0.05
+          0.14, 0.08,
+          0.14, -0.10,
+          -1.36, 0.64,
+          -0.26, 0.38,
+          0.32, 0.38,
+          1.54, 0.96,
+          -0.14, -0.06
         );
-        out.lElbowPole.set(0.48, -0.74, -0.35);
+        out.lElbowPole.set(0.76, -0.45, -0.42);
       } else {
-        // Beat 3: High Upward Sweep Out of Lunge Ready for 360° Finisher!
+        // Beat 3: High Upward Sweep Out of Lunge Ready for 360° Finisher
         const p = easeInOutQuad((t - 0.60) / 0.40);
-        out.hipYaw = THREE.MathUtils.lerp(-0.48, -0.30, p);
-        out.spineYaw = THREE.MathUtils.lerp(-0.76, -0.46, p);
+        out.hipYaw = THREE.MathUtils.lerp(-0.50, -0.32, p);
+        out.spineYaw = THREE.MathUtils.lerp(-0.78, -0.48, p);
         out.lungeAmount = THREE.MathUtils.lerp(0.98, 0.28, p);
         out.frontFootStomp = 0;
         out.pelvisBob = THREE.MathUtils.lerp(-0.072, -0.022, p);
 
-        lerpArm(
-          out.rArm,
-          p,
-          0.12, 0.34,
-          0.26, -0.04,
-          -1.52, -2.32,
-          -0.58, -0.72,
-          -0.18, -0.32,
-          0.14, 1.52,
-          0.05, 0.28
+        out.rClavicleLift = THREE.MathUtils.lerp(0.12, 0.34, p);
+        out.rClavicleFwd = THREE.MathUtils.lerp(0.24, -0.02, p);
+        out.rWristOffset.set(
+          THREE.MathUtils.lerp(-0.44, -0.34, p),
+          THREE.MathUtils.lerp(0.06, 0.30, p),
+          THREE.MathUtils.lerp(0.16, -0.04, p)
+        );
+        out.rElbowPole.set(
+          THREE.MathUtils.lerp(-0.82, -0.88, p),
+          THREE.MathUtils.lerp(-0.56, -0.28, p),
+          THREE.MathUtils.lerp(-0.28, 0.42, p)
         );
         out.bladeTipDir.set(
           THREE.MathUtils.lerp(-0.52, -0.48, p),
@@ -887,52 +942,47 @@ export function evaluateKenjutsuStrikePose(
           THREE.MathUtils.lerp(0.85, -0.36, p)
         ).normalize();
         out.bladeEdgeDir.set(0.45, 0.45, 0.77).normalize();
-        out.twoHandWeight = Math.max(0, 1 - p * 1.2);
         lerpArm(
           out.lArm,
           p,
-          0.10, 0.18,
-          0.22, 0.12,
-          -1.48, -1.65,
-          -0.48, 0.24,
-          0.04, 0.18,
-          0.18, 1.25,
-          -0.05, -0.12
+          0.08, 0.16,
+          -0.10, 0.12,
+          0.64, -1.48,
+          0.38, -0.32,
+          0.38, 0.34,
+          0.96, 1.48,
+          -0.06, -0.14
         );
-        out.lElbowPole.set(0.70, -0.20, 0.20);
+        out.lElbowPole.set(0.82, -0.26, -0.20);
       }
       break;
     }
 
     default: {
-      // STRIKE 4 (FINISHER): 360° Senpuken Cyclone Spin on Raised Wide Arm -> Towering Skyward Spiral Finish
+      // STRIKE 4 (FINISHER): 360° Senpuken Cyclone Spin on Extended Arm -> Skyward Finish
       out.stanceSide = 1;
       if (t < 0.18) {
         const p = easeInOutQuad(t / 0.18);
-        out.hipYaw = THREE.MathUtils.lerp(-0.30, -0.44, p);
-        out.spineYaw = THREE.MathUtils.lerp(-0.46, -0.62, p);
+        out.hipYaw = THREE.MathUtils.lerp(-0.32, -0.46, p);
+        out.spineYaw = THREE.MathUtils.lerp(-0.48, -0.64, p);
         out.lungeAmount = THREE.MathUtils.lerp(0.28, 0.36, p);
         out.frontFootStomp = 0;
         out.pelvisBob = -0.03;
 
-        lerpArm(
-          out.rArm,
-          p,
-          0.36, 0.42,
-          -0.02, -0.04,
-          -2.32, -2.48,
-          -0.62, -0.78,
-          -0.28, -0.38,
-          1.48, 1.58,
-          0.25, 0.25
+        out.rClavicleLift = THREE.MathUtils.lerp(0.34, 0.40, p);
+        out.rClavicleFwd = THREE.MathUtils.lerp(-0.02, -0.04, p);
+        out.rWristOffset.set(
+          THREE.MathUtils.lerp(-0.34, -0.36, p),
+          THREE.MathUtils.lerp(0.30, 0.32, p),
+          THREE.MathUtils.lerp(-0.04, -0.08, p)
         );
+        out.rElbowPole.set(-0.88, -0.28, 0.42);
         out.bladeTipDir.set(-0.50, 0.78, -0.38).normalize();
         out.bladeEdgeDir.set(0.45, 0.42, 0.78).normalize();
-        out.twoHandWeight = 0.0;
-        setArm(out.lArm, 0.16, 0.12, -1.65, 0.30, 0.22, 1.28, -0.15);
-        out.lElbowPole.set(0.74, -0.20, 0.20);
+        setArm(out.lArm, 0.16, 0.12, -1.48, -0.32, 0.34, 1.48, -0.14);
+        out.lElbowPole.set(0.82, -0.26, -0.20);
       } else if (t < 0.78) {
-        // Beat 2: Full 360° Cyclone Body Spin driven cleanly by modelPivot.rotation.y (0 -> 2π)
+        // Beat 2: Full 360° Cyclone Body Spin driven by modelPivot.rotation.y (0 -> 2π)
         const spinP = easeInOutQuad((t - 0.18) / 0.60);
         out.hipYaw = 0.0;
         out.spineYaw = 0.18;
@@ -940,61 +990,64 @@ export function evaluateKenjutsuStrikePose(
         out.frontFootStomp = 0;
         out.pelvisBob = -0.032;
 
-        // Raised above shoulder plane so the sweeping blade arc reads sharply around the 360° spin!
-        setArm(
-          out.rArm,
-          0.32,
-          -0.02,
-          -1.84 - Math.sin(spinP * Math.PI) * 0.16,
-          -1.32,
-          -0.34,
-          0.16,
-          0.12
-        );
+        out.rClavicleLift = 0.32;
+        out.rClavicleFwd = -0.02;
+        out.rWristOffset.set(-0.54, 0.14 + Math.sin(spinP * Math.PI) * 0.05, 0.04);
+        out.rElbowPole.set(-0.55, -0.68, -0.48);
         out.bladeTipDir.set(-0.92, 0.26, 0.28).normalize();
         out.bladeEdgeDir.set(0.28, 0.0, 0.96).normalize();
-        out.twoHandWeight = 0.0;
-        setArm(out.lArm, 0.24, -0.04, -1.68, 1.32, 0.30, 0.24, -0.12);
-        out.lElbowPole.set(0.35, -0.78, -0.40);
+        // Left arm sweeps outward for gyroscopic balance during 360° spin
+        setArm(out.lArm, 0.22, -0.04, -1.48, 1.04, 0.36, 0.96, -0.12);
+        out.lElbowPole.set(0.68, -0.58, -0.40);
       } else {
-        // Beat 3: Smooth Spiral Finish HIGH OVERHEAD into Towering Jodan Ready!
+        // Beat 3: Smooth Spiral Finish HIGH OVERHEAD into Jodan Ready
         const p = easeInOutQuad((t - 0.78) / 0.22);
-        out.hipYaw = THREE.MathUtils.lerp(0.0, -0.16, p);
+        out.hipYaw = THREE.MathUtils.lerp(0.0, -0.18, p);
         out.spineYaw = THREE.MathUtils.lerp(0.18, -0.08, p);
         out.lungeAmount = THREE.MathUtils.lerp(0.42, 0.24, p);
         out.frontFootStomp = 0;
-        out.pelvisBob = THREE.MathUtils.lerp(-0.032, -0.018, p);
+        out.pelvisBob = THREE.MathUtils.lerp(-0.032, -0.020, p);
 
-        lerpArm(
-          out.rArm,
-          p,
-          0.32, 0.42,
-          -0.02, 0.08,
-          -1.84, -2.68,
-          -1.32, 0.12,
-          -0.34, 0.02,
-          0.16, 1.46,
-          0.12, 0.10
+        out.rClavicleLift = THREE.MathUtils.lerp(0.32, 0.38, p);
+        out.rClavicleFwd = THREE.MathUtils.lerp(-0.02, 0.06, p);
+        if (p < 0.50) {
+          const q = p / 0.50;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(-0.54, -0.34, q),
+            THREE.MathUtils.lerp(0.14, 0.36, q),
+            THREE.MathUtils.lerp(0.04, 0.16, q)
+          );
+        } else {
+          const q = (p - 0.50) / 0.50;
+          out.rWristOffset.set(
+            THREE.MathUtils.lerp(-0.34, -0.14, q),
+            THREE.MathUtils.lerp(0.36, 0.35, q),
+            THREE.MathUtils.lerp(0.16, 0.20, q)
+          );
+        }
+        out.rElbowPole.set(
+          THREE.MathUtils.lerp(-0.55, -0.90, p),
+          THREE.MathUtils.lerp(-0.68, -0.18, p),
+          THREE.MathUtils.lerp(-0.48, 0.40, p)
         );
         out.bladeTipDir.set(
-          THREE.MathUtils.lerp(-0.92, 0.06, p),
-          THREE.MathUtils.lerp(0.26, 0.86, p),
-          THREE.MathUtils.lerp(0.28, -0.50, p)
+          THREE.MathUtils.lerp(-0.92, -0.04, p),
+          THREE.MathUtils.lerp(0.26, 0.80, p),
+          THREE.MathUtils.lerp(0.28, -0.60, p)
         ).normalize();
-        out.bladeEdgeDir.set(0.0, 0.50, 0.86).normalize();
-        out.twoHandWeight = THREE.MathUtils.smoothstep(p, 0.25, 0.90);
+        out.bladeEdgeDir.set(0.0, 0.60, 0.80).normalize();
         lerpArm(
           out.lArm,
           p,
-          0.24, 0.38,
-          -0.04, 0.08,
-          -1.68, -2.58,
-          1.32, -0.12,
-          0.30, -0.02,
-          0.24, 1.44,
-          -0.12, -0.10
+          0.22, 0.12,
+          -0.04, 0.12,
+          -1.48, -1.42,
+          1.04, -0.44,
+          0.36, 0.34,
+          0.96, 1.66,
+          -0.12, -0.18
         );
-        out.lElbowPole.set(0.66, 0.54, 0.34);
+        out.lElbowPole.set(0.84, -0.30, -0.24);
       }
       break;
     }
@@ -1025,6 +1078,10 @@ const _armEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _qUpperArm = new THREE.Quaternion();
 const _qRoll = new THREE.Quaternion();
 const _axisYVec = new THREE.Vector3(0, 1, 0);
+const _hingeHintVec = new THREE.Vector3();
+const _hingeAxis = new THREE.Vector3();
+const _hingeOrtho = new THREE.Vector3();
+const _creaseDir = new THREE.Vector3();
 const _localFore = new THREE.Vector3();
 
 const _curSide = new THREE.Vector3();
@@ -1037,6 +1094,18 @@ const _matCur = new THREE.Matrix4();
 const _matTgt = new THREE.Matrix4();
 const _qCur = new THREE.Quaternion();
 const _qTgt = new THREE.Quaternion();
+const _pivotWorldQ = new THREE.Quaternion();
+const _pivotWorldQInv = new THREE.Quaternion();
+const _boneWorldQ = new THREE.Quaternion();
+const _forePivotQ = new THREE.Quaternion();
+const _forePivotQInv = new THREE.Quaternion();
+const _handPivotQ = new THREE.Quaternion();
+const _handTgtQ = new THREE.Quaternion();
+const _relWristQ = new THREE.Quaternion();
+const _clampedWristQ = new THREE.Quaternion();
+const _foreTwistLocal = new THREE.Quaternion();
+const _foreTwistChar = new THREE.Quaternion();
+const _foreTwistScaled = new THREE.Quaternion();
 
 export interface BoneCharRotator {
   pivot: THREE.Object3D;
@@ -1048,12 +1117,42 @@ function getLocalInPivot(pivot: THREE.Object3D, node: THREE.Object3D, out: THREE
   pivot.worldToLocal(out);
 }
 
+function getBoneQuatInPivot(pivot: THREE.Object3D, node: THREE.Object3D, out: THREE.Quaternion) {
+  pivot.getWorldQuaternion(_pivotWorldQ);
+  _pivotWorldQInv.copy(_pivotWorldQ).invert();
+  node.getWorldQuaternion(_boneWorldQ);
+  out.copy(_pivotWorldQInv).multiply(_boneWorldQ).normalize();
+}
+
+function applyShortestBasisDelta(
+  rotator: BoneCharRotator,
+  bone: THREE.Object3D,
+  hingeAxis: THREE.Vector3,
+  boneDir: THREE.Vector3,
+  blend: number
+) {
+  _creaseDir.crossVectors(hingeAxis, boneDir);
+  if (_creaseDir.lengthSq() < 1e-6) return;
+  _creaseDir.normalize();
+  _hingeOrtho.crossVectors(boneDir, _creaseDir).normalize();
+
+  _matTgt.makeBasis(_hingeOrtho, boneDir, _creaseDir);
+  _qTgt.setFromRotationMatrix(_matTgt).normalize();
+  getBoneQuatInPivot(rotator.pivot, bone, _qCur);
+
+  _rotStep.copy(_qTgt).multiply(_qCur.invert()).normalize();
+  if (_rotStep.w < 0) {
+    _rotStep.set(-_rotStep.x, -_rotStep.y, -_rotStep.z, -_rotStep.w);
+  }
+  _slerpStep.copy(_idQuat).slerp(_rotStep, blend).normalize();
+  rotator.applyBoneCharQuat(bone, _slerpStep);
+}
+
 /**
- * Direct Joint-Angle Arm Solver (bind-pose-agnostic & clip-override safe):
- * Computes exact clavicle, upperarm, and forearm world directions in modelPivot space
- * directly from (armSwingX, armSweepY, armAbductZ, elbowBendRad, elbowRollRad),
- * completely replacing Walk_Loop / Sprint_Loop arm swing while honoring anatomical
- * elbow hinge bending across 7°..110° without ever locking straight at unreachable IK distances.
+ * Direct Joint-Angle Arm Solver with zero-twist makeBasis hinge plane:
+ * Computes upperarm and forearm directions AND their shared anatomical elbow hinge
+ * axis in modelPivot space directly from ArmJointAngles, eliminating residual
+ * clip axial twist at the elbow.
  */
 export function solveGlTFDirectJointArm(
   rotator: BoneCharRotator,
@@ -1069,7 +1168,7 @@ export function solveGlTFDirectJointArm(
   const pivot = rotator.pivot;
   const sideSign = isRight ? -1 : 1;
 
-  // 1. Align clavicle directly in character space (eliminates clip shoulder droop/swing)
+  // 1. Align clavicle directly in character space
   if (clavicleBone) {
     pivot.updateMatrixWorld(true);
     getLocalInPivot(pivot, clavicleBone, _clPos);
@@ -1090,50 +1189,31 @@ export function solveGlTFDirectJointArm(
     }
   }
 
-  // 2. Align upperarm directly in character space from Euler(armSwingX, armSweepY, armAbductZ, 'YXZ')
+  // 2. Align upperarm with unified zero-twist hinge plane
   pivot.updateMatrixWorld(true);
-  getLocalInPivot(pivot, upperArmBone, _shPos);
-  getLocalInPivot(pivot, lowerArmBone, _elPos);
-  _curUpper.subVectors(_elPos, _shPos);
-  if (_curUpper.lengthSq() < 1e-5) return;
-  _curUpper.normalize();
-
   _armEuler.set(angles.armSwingX, angles.armSweepY, angles.armAbductZ, 'YXZ');
   _qUpperArm.setFromEuler(_armEuler);
+  _qRoll.setFromAxisAngle(_axisYVec, angles.elbowRollRad);
 
   _desUpper.set(0, -1, 0).applyQuaternion(_qUpperArm).normalize();
-  if (_curUpper.dot(_desUpper) > -0.999) {
-    _rotStep.setFromUnitVectors(_curUpper, _desUpper);
-    _slerpStep.copy(_idQuat).slerp(_rotStep, blend);
-    rotator.applyBoneCharQuat(upperArmBone, _slerpStep);
-  }
+  _hingeHintVec.set(-1, 0, 0).applyQuaternion(_qRoll).applyQuaternion(_qUpperArm).normalize();
+  applyShortestBasisDelta(rotator, upperArmBone, _hingeHintVec, _desUpper, blend);
 
-  // 3. Align forearm explicitly by elbowBendRad + elbowRollRad in the upper-arm plane
+  // 3. Align forearm in exact co-planar elbow hinge (0° axial twist vs upperarm)
   pivot.updateMatrixWorld(true);
-  getLocalInPivot(pivot, lowerArmBone, _elPos);
-  getLocalInPivot(pivot, handBone, _wrPos);
-  _curFore.subVectors(_wrPos, _elPos);
-  if (_curFore.lengthSq() < 1e-5) return;
-  _curFore.normalize();
-
-  const bend = THREE.MathUtils.clamp(angles.elbowBendRad, 0.12, 2.15);
+  const bend = THREE.MathUtils.clamp(angles.elbowBendRad, 0.14, 2.22);
   _localFore.set(0, -Math.cos(bend), Math.sin(bend));
   if (Math.abs(angles.elbowRollRad) > 1e-4) {
-    _qRoll.setFromAxisAngle(_axisYVec, angles.elbowRollRad);
     _localFore.applyQuaternion(_qRoll);
   }
   _desFore.copy(_localFore).applyQuaternion(_qUpperArm).normalize();
-
-  if (_curFore.dot(_desFore) > -0.999) {
-    _rotStep.setFromUnitVectors(_curFore, _desFore);
-    _slerpStep.copy(_idQuat).slerp(_rotStep, blend);
-    rotator.applyBoneCharQuat(lowerArmBone, _slerpStep);
-  }
+  applyShortestBasisDelta(rotator, lowerArmBone, _hingeHintVec, _desFore, blend);
 }
 
 /**
- * Computes distal wrist position & blends toward kashira pommel target for two-handed grips,
- * falling back smoothly to direct joint angles when one-handed (twoHandWeight = 0).
+ * Closed-Loop Two-Bone IK with zero-twist makeBasis hinge plane:
+ * Locks upperarm (+X/+Y/+Z) and lowerarm (+X/+Y/+Z) onto a single shared anatomical
+ * elbow hinge axis (_poleOrtho x _uDir), ensuring clean biceps-to-forearm flexion and 0° elbow twist.
  */
 export function solveGlTFUpperLimbIK(
   rotator: BoneCharRotator,
@@ -1189,46 +1269,48 @@ export function solveGlTFUpperLimbIK(
   }
   _poleOrtho.normalize();
 
+  // Single shared hinge axis (+X of glTF arm bones) perpendicular to both upperarm and forearm
+  _hingeAxis.crossVectors(_poleOrtho, _uDir);
+  if (_hingeAxis.lengthSq() < 1e-6) {
+    _hingeAxis.set(0, 1, 0);
+  } else {
+    _hingeAxis.normalize();
+  }
+
   _desUpper
     .copy(_uDir)
     .multiplyScalar(Math.cos(alpha))
     .addScaledVector(_poleOrtho, Math.sin(alpha))
     .normalize();
 
-  _curUpper.subVectors(_elPos, _shPos).normalize();
-  if (_curUpper.dot(_desUpper) > -0.999) {
-    _rotStep.setFromUnitVectors(_curUpper, _desUpper);
-    _slerpStep.copy(_idQuat).slerp(_rotStep, blend);
-    rotator.applyBoneCharQuat(upperArmBone, _slerpStep);
-  }
+  applyShortestBasisDelta(rotator, upperArmBone, _hingeAxis, _desUpper, blend);
 
   pivot.updateMatrixWorld(true);
   getLocalInPivot(pivot, upperArmBone, _shPos);
   getLocalInPivot(pivot, lowerArmBone, _elPos);
-  getLocalInPivot(pivot, handBone, _wrPos);
 
-  _curFore.subVectors(_wrPos, _elPos).normalize();
-  _desFore.copy(_shPos).addScaledVector(_uDir, clampedDist).sub(_elPos).normalize();
-
-  if (_curFore.lengthSq() > 0.5 && _desFore.lengthSq() > 0.5 && _curFore.dot(_desFore) > -0.999) {
-    _rotStep.setFromUnitVectors(_curFore, _desFore);
-    _slerpStep.copy(_idQuat).slerp(_rotStep, blend);
-    rotator.applyBoneCharQuat(lowerArmBone, _slerpStep);
+  _desFore.copy(_shPos).addScaledVector(_uDir, clampedDist).sub(_elPos);
+  if (_desFore.lengthSq() > 1e-5) {
+    _desFore.normalize();
+    applyShortestBasisDelta(rotator, lowerArmBone, _hingeAxis, _desFore, blend);
   }
 }
 
 /**
  * Aligns a hand bone in closed loop using right-handed orthonormal bases (det = +1)
- * so both the katana tip axis AND sharp edge (hasuji) match target directions cleanly.
+ * with an anatomical forearm-relative angular limit (maxWristDevRad ~ 45°), so katana
+ * hasuji aligns crisply without twisting the wrist abnormally relative to the forearm.
  */
 export function alignGlTFBladeToHasuji(
   rotator: BoneCharRotator,
   handBone: THREE.Object3D | null,
+  lowerArmBone: THREE.Object3D | null,
   curTipCharDir: THREE.Vector3,
   curEdgeCharDir: THREE.Vector3,
   tgtTipCharDir: THREE.Vector3,
   tgtEdgeCharDir: THREE.Vector3,
-  blend: number
+  blend: number,
+  maxWristDevRad = 0.98
 ): void {
   if (!handBone || blend <= 1e-3) return;
   if (curTipCharDir.lengthSq() < 1e-5 || tgtTipCharDir.lengthSq() < 1e-5) return;
@@ -1254,6 +1336,79 @@ export function alignGlTFBladeToHasuji(
   _qTgt.setFromRotationMatrix(_matTgt).normalize();
 
   _rotStep.copy(_qTgt).multiply(_qCur.invert()).normalize();
+  if (_rotStep.w < 0) {
+    _rotStep.set(-_rotStep.x, -_rotStep.y, -_rotStep.z, -_rotStep.w);
+  }
   _slerpStep.copy(_idQuat).slerp(_rotStep, blend).normalize();
+
+  if (lowerArmBone) {
+    // 1. Decompose desired hand-vs-forearm orientation into pure forearm axial pronation/supination
+    //    around lowerArmBone's local +Y axis (Twist) + remaining wrist flexion/ulnar bend (Swing).
+    getBoneQuatInPivot(rotator.pivot, handBone, _handPivotQ);
+    getBoneQuatInPivot(rotator.pivot, lowerArmBone, _forePivotQ);
+    _forePivotQInv.copy(_forePivotQ).invert();
+
+    // Target hand orientation in pivot space at full blend=1
+    _handTgtQ.copy(_rotStep).multiply(_handPivotQ).normalize();
+    _relWristQ.copy(_forePivotQInv).multiply(_handTgtQ).normalize();
+    if (_relWristQ.w < 0) {
+      _relWristQ.set(-_relWristQ.x, -_relWristQ.y, -_relWristQ.z, -_relWristQ.w);
+    }
+
+    // Extract Twist around local +Y (forearm bone axis)
+    const twistSq = _relWristQ.y * _relWristQ.y + _relWristQ.w * _relWristQ.w;
+    if (twistSq > 1e-6) {
+      const invLen = 1 / Math.sqrt(twistSq);
+      _foreTwistLocal.set(0, _relWristQ.y * invLen, 0, _relWristQ.w * invLen);
+      if (_foreTwistLocal.w < 0) {
+        _foreTwistLocal.set(0, -_foreTwistLocal.y, 0, -_foreTwistLocal.w);
+      }
+      const twistAngle = 2 * Math.acos(THREE.MathUtils.clamp(_foreTwistLocal.w, -1, 1));
+      const maxPronationRad = 2.25; // natural forearm pronation/supination (~129°)
+      if (twistAngle > maxPronationRad) {
+        _clampedWristQ.copy(_idQuat).slerp(_foreTwistLocal, maxPronationRad / twistAngle).normalize();
+      } else {
+        _clampedWristQ.copy(_foreTwistLocal);
+      }
+      _foreTwistScaled.copy(_idQuat).slerp(_clampedWristQ, blend).normalize();
+
+      // Apply pronation twist onto lowerArmBone in character space (preserves elbow pos & bend)
+      _foreTwistChar.copy(_forePivotQ).multiply(_foreTwistScaled).multiply(_forePivotQInv).normalize();
+      rotator.applyBoneCharQuat(lowerArmBone, _foreTwistChar);
+      rotator.pivot.updateMatrixWorld(true);
+
+      // Re-measure updated forearm & hand after pronation so remaining delta is pure wrist swing
+      getBoneQuatInPivot(rotator.pivot, handBone, _handPivotQ);
+      getBoneQuatInPivot(rotator.pivot, lowerArmBone, _forePivotQ);
+      _forePivotQInv.copy(_forePivotQ).invert();
+    }
+
+    // 2. Remaining wrist swing relative to pronated forearm, clamped within maxWristDevRad (~42°)
+    _qCur.copy(_handPivotQ).invert();
+    _rotStep.copy(_handTgtQ).multiply(_qCur).normalize();
+    if (_rotStep.w < 0) {
+      _rotStep.set(-_rotStep.x, -_rotStep.y, -_rotStep.z, -_rotStep.w);
+    }
+    _slerpStep.copy(_idQuat).slerp(_rotStep, blend).normalize();
+
+    if (maxWristDevRad > 0.05) {
+      _handTgtQ.copy(_slerpStep).multiply(_handPivotQ).normalize();
+      _relWristQ.copy(_forePivotQInv).multiply(_handTgtQ).normalize();
+      if (_relWristQ.w < 0) {
+        _relWristQ.set(-_relWristQ.x, -_relWristQ.y, -_relWristQ.z, -_relWristQ.w);
+      }
+      const devAngle = 2 * Math.acos(THREE.MathUtils.clamp(_relWristQ.w, -1, 1));
+      if (devAngle > maxWristDevRad) {
+        const capT = maxWristDevRad / Math.max(1e-4, devAngle);
+        _clampedWristQ.copy(_idQuat).slerp(_relWristQ, capT).normalize();
+        _handTgtQ.copy(_forePivotQ).multiply(_clampedWristQ).normalize();
+        _slerpStep.copy(_handTgtQ).multiply(_handPivotQ.invert()).normalize();
+        if (_slerpStep.w < 0) {
+          _slerpStep.set(-_slerpStep.x, -_slerpStep.y, -_slerpStep.z, -_slerpStep.w);
+        }
+      }
+    }
+  }
+
   rotator.applyBoneCharQuat(handBone, _slerpStep);
 }

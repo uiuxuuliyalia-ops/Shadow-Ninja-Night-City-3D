@@ -574,6 +574,8 @@ export class MocapNinjaRig {
   private boneThighR: THREE.Object3D | null = null;
   private boneCalfR: THREE.Object3D | null = null;
   private boneFootR: THREE.Object3D | null = null;
+  private rightFingerGrips: { bone: THREE.Object3D; curledQuat: THREE.Quaternion }[] = [];
+  private leftFingerGrips: { bone: THREE.Object3D; curledQuat: THREE.Quaternion }[] = [];
 
   public currentSuit: SuitType = 'shadow';
   public currentOutfit: OutfitMode = 'latex';
@@ -736,6 +738,8 @@ export class MocapNinjaRig {
   private readonly _axisY = new THREE.Vector3(0, 1, 0);
   private readonly _axisZ = new THREE.Vector3(0, 0, 1);
   private readonly _negAxisX = new THREE.Vector3(-1, 0, 0);
+  private _kChestOrigin = new THREE.Vector3();
+  private _kRightTarget = new THREE.Vector3();
   private _kLeftTsukaPos = new THREE.Vector3();
   private _kCurBase = new THREE.Vector3();
   private _kCurTip = new THREE.Vector3();
@@ -970,6 +974,53 @@ export class MocapNinjaRig {
     this.boneThighR = cloned.getObjectByName('thigh_r') ?? null;
     this.boneCalfR = cloned.getObjectByName('calf_r') ?? null;
     this.boneFootR = cloned.getObjectByName('foot_r') ?? null;
+
+    // Precompute curled-fist local quaternions from bind pose for both hands (zero-GC hot loop)
+    this.rightFingerGrips = [];
+    this.leftFingerGrips = [];
+    const registerFingerGrips = (
+      side: 'r' | 'l',
+      targetList: { bone: THREE.Object3D; curledQuat: THREE.Quaternion }[]
+    ) => {
+      const curlRot = new THREE.Quaternion();
+      const extraRot = new THREE.Quaternion();
+      const fingerNames = ['index', 'middle', 'ring', 'pinky'] as const;
+      fingerNames.forEach((fName, idx) => {
+        const tighten = 1 + idx * 0.05;
+        const angles = [1.05 * tighten, 1.18 * tighten, 0.72 * tighten];
+        for (let seg = 1; seg <= 3; seg++) {
+          const bone = cloned.getObjectByName(`${fName}_0${seg}_${side}`);
+          if (!bone) continue;
+          curlRot.setFromAxisAngle(this._axisX, angles[seg - 1]);
+          targetList.push({
+            bone,
+            curledQuat: bone.quaternion.clone().multiply(curlRot).normalize(),
+          });
+        }
+      });
+      // Thumb wraps across the index knuckle to lock the katana tsuka
+      const thumbSign = side === 'r' ? 1 : -1;
+      const thumbSpecs: [string, number, number][] = [
+        [`thumb_01_${side}`, 0.55, 0.34 * thumbSign],
+        [`thumb_02_${side}`, 0.65, 0],
+        [`thumb_03_${side}`, 0.52, 0],
+      ];
+      for (const [bName, xAng, zAng] of thumbSpecs) {
+        const bone = cloned.getObjectByName(bName);
+        if (!bone) continue;
+        const curled = bone.quaternion.clone();
+        curlRot.setFromAxisAngle(this._axisX, xAng);
+        curled.multiply(curlRot);
+        if (Math.abs(zAng) > 1e-4) {
+          extraRot.setFromAxisAngle(this._axisZ, zAng);
+          curled.multiply(extraRot);
+        }
+        curled.normalize();
+        targetList.push({ bone, curledQuat: curled });
+      }
+    };
+    registerFingerGrips('r', this.rightFingerGrips);
+    registerFingerGrips('l', this.leftFingerGrips);
 
     // Attach anatomical balaclava, realistic eyes, menpo mask, straps, buckles & weapons
     this.attachNinjaGearToSkeleton(cloned);
@@ -2477,18 +2528,15 @@ export class MocapNinjaRig {
         }
       }
 
-      // A) Lower Kinetic Chain: when walking/running (speed >= 0.45), leave legs/knees 100% intact!
+      // A) Lower Kinetic Chain: full stance lunge when stationary, OR active hip+spine twist with inverse thigh decoupling when running
       if (kW > 0.005 && !isMounted && !isDead) {
         const kp = this.kenjutsuPose;
         const isStationaryGrounded = groundedNow && this.airJuggleTimer <= 0 && speed < 0.45;
         if (isStationaryGrounded) {
           this.applyBoneCharRotation(this.bonePelvis, this._axisY, kp.hipYaw * kW);
-        }
-        const upperHipCarry = isStationaryGrounded ? 0 : kp.hipYaw * 0.55;
-        this.applyBoneCharRotation(this.boneSpine2, this._axisY, (kp.spineYaw * 0.55 + upperHipCarry * 0.55) * kW);
-        this.applyBoneCharRotation(this.boneSpine3, this._axisY, (kp.spineYaw * 0.45 + upperHipCarry * 0.45) * kW);
+          this.applyBoneCharRotation(this.boneSpine2, this._axisY, kp.spineYaw * 0.55 * kW);
+          this.applyBoneCharRotation(this.boneSpine3, this._axisY, kp.spineYaw * 0.45 * kW);
 
-        if (isStationaryGrounded) {
           const leadIsLeft = kp.stanceSide < 0;
           const thighLead = leadIsLeft ? this.boneThighL : this.boneThighR;
           const calfLead = leadIsLeft ? this.boneCalfL : this.boneCalfR;
@@ -2504,6 +2552,18 @@ export class MocapNinjaRig {
           this.applyBoneCharRotation(thighRear, this._axisX, 0.22 * lunge * kW);
           this.applyBoneCharRotation(calfRear, this._axisX, 0.16 * lunge * kW);
           pelvisBobDelta += kp.pelvisBob * kW;
+        } else {
+          // Moving / Running / Air: active hip & torso rotational whip while decoupling thighs so running stride stays forward
+          const movePelvisYaw = kp.hipYaw * 0.55 * kW;
+          if (Math.abs(movePelvisYaw) > 1e-4 && this.bonePelvis) {
+            this.applyBoneCharRotation(this.bonePelvis, this._axisY, movePelvisYaw);
+            this.modelPivot.updateMatrixWorld(true);
+            this._tmpQuat.setFromAxisAngle(this._axisY, -movePelvisYaw);
+            this.applyBoneCharQuat(this.boneThighL, this._tmpQuat);
+            this.applyBoneCharQuat(this.boneThighR, this._tmpQuat);
+          }
+          this.applyBoneCharRotation(this.boneSpine2, this._axisY, kp.spineYaw * 0.62 * kW);
+          this.applyBoneCharRotation(this.boneSpine3, this._axisY, kp.spineYaw * 0.48 * kW);
         }
       }
 
@@ -2686,24 +2746,57 @@ export class MocapNinjaRig {
         alignSkullStep(this.boneHead, wPosture);
       }
 
-      // E) Stage 3: Pre-Backup-Style Direct Joint-Angle Arm Solver, Blade Hasuji Alignment,
-      //    and Seamless 1H-Counterweight / 2H-Tsuka-Pommel Left-Hand Coupling (AFTER spine/head lock)
+      // E) Stage 3: Right Clavicle + Two-Bone IK (upperarm_r -> lowerarm_r -> hand_r), Blade Hasuji Alignment,
+      //    and Left-Arm Counterweight / Two-Handed Tsuka-Pommel IK (strictly AFTER spine/head lock & right arm)
       if (kW > 0.005 && this.boneSpine3 && !isMounted && !isDead) {
         const kp = this.kenjutsuPose;
 
-        // 1. Dominant Right Arm: Direct clavicle + upperarm (armSwingX/SweepY/AbductZ) + explicit elbow flexion
-        solveGlTFDirectJointArm(
+        // 1. Apply right clavicle lift & forward protraction in character space
+        if (this.boneClavicleR && this.boneUpperArmR) {
+          this.modelPivot.updateMatrixWorld(true);
+          this.boneClavicleR.getWorldPosition(this._kCurBase);
+          this.boneUpperArmR.getWorldPosition(this._kCurTip);
+          this.modelPivot.worldToLocal(this._kCurBase);
+          this.modelPivot.worldToLocal(this._kCurTip);
+          this._kCurTipDir.subVectors(this._kCurTip, this._kCurBase);
+          if (this._kCurTipDir.lengthSq() > 1e-5) {
+            this._kCurTipDir.normalize();
+            this._kCurEdgeDir
+              .set(
+                -Math.cos(kp.rClavicleLift) * Math.cos(kp.rClavicleFwd),
+                Math.sin(kp.rClavicleLift),
+                Math.sin(kp.rClavicleFwd)
+              )
+              .normalize();
+            if (this._kCurTipDir.dot(this._kCurEdgeDir) > -0.999) {
+              this._tmpQuat.setFromUnitVectors(this._kCurTipDir, this._kCurEdgeDir);
+              this._addQuat.copy(this._identityQuat).slerp(this._tmpQuat, kW);
+              this.applyBoneCharQuat(this.boneClavicleR, this._addQuat);
+            }
+          }
+        }
+
+        // 2. Read boneSpine3 chest origin in modelPivot space -> target _kRightTarget = _kChestOrigin + kp.rWristOffset
+        this.modelPivot.updateMatrixWorld(true);
+        this.boneSpine3.getWorldPosition(this._kChestOrigin);
+        this.modelPivot.worldToLocal(this._kChestOrigin);
+        this._kRightTarget.copy(this._kChestOrigin).add(kp.rWristOffset);
+
+        // 3. Solve Dominant Right Arm via zero-twist Two-Bone IK (upperarm_r -> lowerarm_r -> hand_r)
+        const minRightBendRad = isKatanaStrike ? 0.22 : 0.62;
+        solveGlTFUpperLimbIK(
           this._kRotator,
-          true,
-          this.boneClavicleR,
           this.boneUpperArmR,
           this.boneLowerArmR,
           this.boneHandR,
-          kp.rArm,
+          this._kRightTarget,
+          kp.rElbowPole,
+          minRightBendRad,
+          2.22,
           kW
         );
 
-        // 2. Closed-loop katana blade & cutting edge alignment (hasuji)
+        // 4. Closed-loop katana blade & cutting edge alignment (hasuji) with anatomical wrist limit
         this.modelPivot.updateMatrixWorld(true);
         this.bladeBaseNode.getWorldPosition(this._kCurBase);
         this.bladeTipNode.getWorldPosition(this._kCurTip);
@@ -2719,15 +2812,16 @@ export class MocapNinjaRig {
         alignGlTFBladeToHasuji(
           this._kRotator,
           this.boneHandR,
+          this.boneLowerArmR,
           this._kCurTipDir,
           this._kCurEdgeDir,
           kp.bladeTipDir,
           kp.bladeEdgeDir,
-          kW
+          kW,
+          0.98
         );
 
-        // 3. Left Arm: Always apply counterweight direct joint angles first (kills Walk/Sprint arm swing),
-        //    then smoothly couple left wrist onto the kashira pommel via twoHandWeight (0..1)
+        // 5. Left Arm: dynamic shinobi counterbalance + optional two-handed kashira pommel IK strictly AFTER right arm
         solveGlTFDirectJointArm(
           this._kRotator,
           false,
@@ -2755,6 +2849,30 @@ export class MocapNinjaRig {
             2.15,
             kW * kp.twoHandWeight
           );
+        }
+      }
+
+      // 6. Clench fingers cleanly onto katana tsuka (right hand) and into athletic combat fist (left hand)
+      if (!isDead) {
+        const rightGripW =
+          this.activeTrophyWeapon === 'rifle'
+            ? 0.65
+            : this.activeTrophyWeapon !== null || isUnarmedStrike
+              ? 1.0
+              : kW;
+        if (rightGripW > 0.01) {
+          for (let i = 0; i < this.rightFingerGrips.length; i++) {
+            const g = this.rightFingerGrips[i];
+            g.bone.quaternion.slerp(g.curledQuat, rightGripW).normalize();
+          }
+        }
+        const leftGripW =
+          this.activeTrophyWeapon === 'knuckle' || isUnarmedStrike ? 1.0 : kW * 0.92;
+        if (leftGripW > 0.01) {
+          for (let i = 0; i < this.leftFingerGrips.length; i++) {
+            const g = this.leftFingerGrips[i];
+            g.bone.quaternion.slerp(g.curledQuat, leftGripW).normalize();
+          }
         }
       }
 
