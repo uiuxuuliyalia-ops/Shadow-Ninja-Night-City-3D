@@ -965,6 +965,17 @@ export function migrateShadowNinjaSave(): ShadowNinjaSaveStateV3 {
 export function loadShadowNinjaSave(): ShadowNinjaSaveStateV3 {
   const existingV3 = readExistingV3FromStorage();
   if (existingV3) {
+    safeRemoveStorage('ninja_hero_lab_rig_init_v1');
+    const rawVer = existingV3.settings.heroVersion as string | undefined;
+    if (rawVer === 'scratch_v3' || rawVer === 'lab_rig') {
+      const reverted: ShadowNinjaSaveStateV3 = {
+        ...existingV3,
+        settings: { ...existingV3.settings, heroVersion: 'mocap_v2' },
+      };
+      safeSetStorage(HERO_VERSION_STORAGE_KEY, 'mocap_v2');
+      saveShadowNinjaSave(reverted);
+      return reverted;
+    }
     return existingV3;
   }
   return migrateShadowNinjaSave();

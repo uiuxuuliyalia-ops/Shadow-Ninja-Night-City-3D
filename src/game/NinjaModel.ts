@@ -57,7 +57,6 @@ export class NinjaCharacter {
     this.mesh = new THREE.Group();
 
     this.classic = new ClassicNinjaCharacter();
-    this.rig = this.classic.rig;
     this.mesh.add(this.classic.mesh);
 
     this.mocap = new MocapNinjaRig(() => {
@@ -66,6 +65,7 @@ export class NinjaCharacter {
     this.mocap.group.visible = false;
     this.mesh.add(this.mocap.group);
 
+    this.rig = this.classic.rig;
     this.syncActiveVisibility();
   }
 
@@ -77,6 +77,7 @@ export class NinjaCharacter {
     const useMocap = this.isUsingMocap();
     this.mocap.group.visible = useMocap;
     this.classic.mesh.visible = !useMocap;
+    this.rig = this.classic.rig;
   }
 
   public setHeroVersion(version: HeroVersion) {
@@ -195,7 +196,7 @@ export class NinjaCharacter {
 
   public triggerFinisher(variant = 0) {
     this.finisherIndex = variant % 2;
-    this.finisherTimer = 0.55;
+    this.finisherTimer = 0.68;
     this.comboTimer = 0;
     this.meleeTimer = 0;
     this.katanaTimer = 0;

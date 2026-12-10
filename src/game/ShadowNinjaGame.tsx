@@ -118,7 +118,15 @@ const pickSafeRoofBuilding = (buildings: BuildingData[]): BuildingData | undefin
   return fallback[0] || buildings[0];
 };
 
-export const ShadowNinjaGame: React.FC = () => {
+export interface ShadowNinjaGameProps {
+  onOpenCharacterLab?: (lang: Language) => void;
+  onOpenHeroLab?: (lang: Language) => void;
+}
+
+export const ShadowNinjaGame: React.FC<ShadowNinjaGameProps> = ({
+  onOpenCharacterLab,
+  onOpenHeroLab,
+}) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [initialSave] = useState<ShadowNinjaSaveStateV3>(() => loadShadowNinjaSave());
 
@@ -5967,6 +5975,12 @@ export const ShadowNinjaGame: React.FC = () => {
             recomputePausedRef();
             setIsMenuOpen(true);
           }}
+          onOpenCharacterLab={
+            onOpenCharacterLab ? () => onOpenCharacterLab(currentLang) : undefined
+          }
+          onOpenHeroLab={
+            onOpenHeroLab ? () => onOpenHeroLab(currentLang) : undefined
+          }
         />
       )}
 

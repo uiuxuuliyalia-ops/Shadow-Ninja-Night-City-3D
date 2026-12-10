@@ -379,6 +379,11 @@ export interface Translations {
   restoreClassicBtn: string;
   restorePointUpgradeBtn: string;
   restorePointActive: string;
+  // Isolated Character Lab Studio
+  characterLabBtn: string;
+  characterLabBadge: string;
+  heroLabBtn: string;
+  heroLabBadge: string;
 }
 
 export const translations: Record<Language, Translations> = {
@@ -736,6 +741,10 @@ export const translations: Record<Language, Translations> = {
     restoreClassicBtn: 'Откат к бэкапу',
     restorePointUpgradeBtn: 'Вернуть Синоби 2.0',
     restorePointActive: 'БЭКАП АКТИВЕН',
+    characterLabBtn: 'Character Lab · 3D Риггинг',
+    characterLabBadge: 'С НУЛЯ',
+    heroLabBtn: 'Character Lab 2 · Герой',
+    heroLabBadge: '1:1 ИЗ ИГРЫ',
   },
   en: {
     gameTitle: 'SHADOW NINJA: SHADOW CITY',
@@ -1091,6 +1100,10 @@ export const translations: Record<Language, Translations> = {
     restoreClassicBtn: 'Rollback Backup',
     restorePointUpgradeBtn: 'Restore Shinobi 2.0',
     restorePointActive: 'BACKUP ACTIVE',
+    characterLabBtn: 'Character Lab · 3D Rigging',
+    characterLabBadge: 'FROM SCRATCH',
+    heroLabBtn: 'Character Lab 2 · Hero',
+    heroLabBadge: '1:1 IN-GAME',
   },
   zh: {
     gameTitle: '暗影忍者：暗影之城',
@@ -1446,5 +1459,9 @@ export const translations: Record<Language, Translations> = {
     restoreClassicBtn: '回滚至备份',
     restorePointUpgradeBtn: '切换至 2.0',
     restorePointActive: '备份已启用',
+    characterLabBtn: 'Character Lab · 3D 骨骼实验室',
+    characterLabBadge: '全新创建',
+    heroLabBtn: 'Character Lab 2 · 主角',
+    heroLabBadge: '1:1 游戏同款',
   },
 };

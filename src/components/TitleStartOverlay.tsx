@@ -11,6 +11,7 @@ import {
   Swords,
   Building2,
   Landmark,
+  Box,
 } from 'lucide-react';
 import { Language, translations } from '../game/localization';
 import type { GameMode } from '../game/WorldTypes';
@@ -40,6 +41,8 @@ interface TitleStartOverlayProps {
   onQuickClaimDaily2x: () => void;
   onOpenShop: () => void;
   onOpenSettings: () => void;
+  onOpenCharacterLab?: () => void;
+  onOpenHeroLab?: () => void;
 }
 
 const LANG_OPTIONS: { code: Language; label: string }[] = [
@@ -70,9 +73,11 @@ export const TitleStartOverlay: React.FC<TitleStartOverlayProps> = ({
   onQuickClaimDaily2x,
   onOpenShop,
   onOpenSettings,
+  onOpenCharacterLab,
+  onOpenHeroLab,
 }) => {
   const t = translations[currentLang] || translations.ru;
-  const { scale, isCompactMobile } = useMenuScale(460, 670, 20);
+  const { scale, isCompactMobile } = useMenuScale(460, 725, 20);
 
   const modeOptions: {
     id: GameMode;
@@ -312,6 +317,42 @@ export const TitleStartOverlay: React.FC<TitleStartOverlayProps> = ({
                 <span data-pgf="settings">{t.settings}</span>
               </button>
             </div>
+
+            {(onOpenCharacterLab || onOpenHeroLab) && (
+              <div className={`grid gap-2.5 ${onOpenCharacterLab && onOpenHeroLab ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                {onOpenCharacterLab && (
+                  <button
+                    type="button"
+                    onClick={onOpenCharacterLab}
+                    className="min-h-[42px] py-2 px-3 shinobi-bevel bg-emerald-500/12 hover:bg-emerald-500/22 border border-emerald-400/45 text-emerald-200 font-bold text-[11px] sm:text-xs flex items-center justify-between gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Box className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                      <span className="truncate">{t.characterLabBtn}</span>
+                    </span>
+                    <span className="font-mono text-[9px] tracking-wider px-1.5 py-0.5 shinobi-bevel-sm bg-emerald-400/20 text-emerald-300 shrink-0">
+                      {t.characterLabBadge}
+                    </span>
+                  </button>
+                )}
+
+                {onOpenHeroLab && (
+                  <button
+                    type="button"
+                    onClick={onOpenHeroLab}
+                    className="min-h-[42px] py-2 px-3 shinobi-bevel bg-amber-500/14 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 font-bold text-[11px] sm:text-xs flex items-center justify-between gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Swords className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="truncate">{t.heroLabBtn}</span>
+                    </span>
+                    <span className="font-mono text-[9px] tracking-wider px-1.5 py-0.5 shinobi-bevel-sm bg-amber-400/20 text-amber-300 shrink-0">
+                      {t.heroLabBadge}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Studio Attribution Footer */}
