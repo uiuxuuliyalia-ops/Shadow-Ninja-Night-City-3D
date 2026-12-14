@@ -374,6 +374,33 @@ export class NinjaCharacter {
     }
   }
 
+  public getKatanaRigRefs(): {
+    scabbardGroup: THREE.Group | null;
+    scabbardHilt: THREE.Group | null;
+    katanaHandGroup: THREE.Group | null;
+    katanaPivotGroup: THREE.Group | null;
+    isClassic: boolean;
+  } {
+    if (this.isUsingMocap()) {
+      const refs = this.mocap.getKatanaRigRefs();
+      return { ...refs, isClassic: false };
+    }
+    return {
+      scabbardGroup: this.classic.rig.scabbardGroup ?? null,
+      scabbardHilt: this.classic.rig.scabbardHilt ?? null,
+      katanaHandGroup: this.classic.rig.katanaHandGroup ?? null,
+      katanaPivotGroup: this.classic.rig.katanaPivotGroup ?? null,
+      isClassic: true,
+    };
+  }
+
+  public getRightFingerGrips(): readonly { bone: THREE.Object3D; curledQuat: THREE.Quaternion }[] {
+    if (this.isUsingMocap()) {
+      return this.mocap.getRightFingerGrips();
+    }
+    return [];
+  }
+
   public dispose() {
     this.classic.dispose();
     this.mocap.dispose();

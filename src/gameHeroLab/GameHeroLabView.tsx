@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
   Camera,
   ChevronDown,
@@ -52,6 +53,8 @@ const HERO_LAB_COPY: Record<
     katanaDrawn: string;
     katanaSheathed: string;
     parryHold: string;
+    armFlexMode: string;
+    elbowTelemetry: string;
     combatLabel: string;
     comboNext: string;
     stanceChudan: string;
@@ -82,7 +85,7 @@ const HERO_LAB_COPY: Record<
     camClose: 'Камера: Близко',
     resetCamera: 'Камера',
     resetHero: 'Спавн',
-    orbitHint: 'WASD: бег · Alt: шаг · Shift: спринт · ЛКМ: удар · ПКМ: блок · Мышь: обзор',
+    orbitHint: 'WASD: движение · Alt: шаг · Shift: спринт · ЛКМ: удар · ПКМ: блок · Мышь: обзор',
     collapseDock: 'Свернуть панель',
     expandDock: 'Открыть управление',
     moveLabel: 'Движение',
@@ -97,6 +100,8 @@ const HERO_LAB_COPY: Record<
     katanaDrawn: 'Катана в руке',
     katanaSheathed: 'В ножнах',
     parryHold: 'Блок ПКМ',
+    armFlexMode: 'Сгиб–разгиб',
+    elbowTelemetry: 'Локоть П/Л',
     combatLabel: 'Атаки 1:1',
     comboNext: 'Удар катаной (ЛКМ)',
     stanceChudan: 'Тюдан',
@@ -126,7 +131,7 @@ const HERO_LAB_COPY: Record<
     camClose: 'Cam: Close',
     resetCamera: 'Camera',
     resetHero: 'Spawn',
-    orbitHint: 'WASD: Run · Alt: Walk · Shift: Sprint · LMB: Strike · RMB: Parry · Drag: Look',
+    orbitHint: 'WASD: Move · Alt: Walk · Shift: Sprint · LMB: Strike · RMB: Parry · Drag: Look',
     collapseDock: 'Collapse Dock',
     expandDock: 'Hero Controls',
     moveLabel: 'Motion',
@@ -141,6 +146,8 @@ const HERO_LAB_COPY: Record<
     katanaDrawn: 'Katana Drawn',
     katanaSheathed: 'Sheathed',
     parryHold: 'Parry Hold',
+    armFlexMode: 'Flex–extend',
+    elbowTelemetry: 'Elbow R/L',
     combatLabel: '1:1 Strikes',
     comboNext: 'Katana Combo (LMB)',
     stanceChudan: 'Chudan',
@@ -170,7 +177,7 @@ const HERO_LAB_COPY: Record<
     camClose: '视角: 近景',
     resetCamera: '视角',
     resetHero: '出生点',
-    orbitHint: 'WASD奔跑 · Alt步行 · Shift冲刺 · 左键攻击 · 右键格挡 · 拖拽旋转',
+    orbitHint: 'WASD移动 · Alt步行 · Shift冲刺 · 左键攻击 · 右键格挡 · 拖拽旋转',
     collapseDock: '收起面板',
     expandDock: '展开控制',
     moveLabel: '移动',
@@ -185,6 +192,8 @@ const HERO_LAB_COPY: Record<
     katanaDrawn: '持刀备战',
     katanaSheathed: '收刀入鞘',
     parryHold: '格挡架势',
+    armFlexMode: '屈伸',
+    elbowTelemetry: '肘角 右/左',
     combatLabel: '1:1 招式',
     comboNext: '武士刀连击',
     stanceChudan: '中段',
@@ -220,12 +229,13 @@ export const GameHeroLabView: React.FC<GameHeroLabViewProps> = ({
       heroVersion: save.settings.heroVersion ?? 'mocap_v2',
       suitType: save.selectedCostume ?? 'shadow',
       outfitMode: save.activeOutfit ?? 'latex',
-      activeWeapon: save.activeWeapon?.type ?? null,
+      activeWeapon: null,
       speedMultiplier: getSpeedMultiplier(save.skills),
       cameraPreset: 'game',
       moveMode: 'idle',
       katanaDrawn: false,
       isParryingHold: false,
+      armFlexMode: false,
       lastComboStep: 4,
       actionRequest: null,
     };
@@ -240,6 +250,8 @@ export const GameHeroLabView: React.FC<GameHeroLabViewProps> = ({
     isAttacking: false,
     comboStep: 0,
     speedMps: 0,
+    rightElbowDeg: 0,
+    leftElbowDeg: 0,
   });
 
   const handleUserManualMove = useCallback(() => {
@@ -269,12 +281,13 @@ export const GameHeroLabView: React.FC<GameHeroLabViewProps> = ({
       heroVersion: save.settings.heroVersion ?? 'mocap_v2',
       suitType: save.selectedCostume ?? 'shadow',
       outfitMode: save.activeOutfit ?? 'latex',
-      activeWeapon: save.activeWeapon?.type ?? null,
+      activeWeapon: null,
       speedMultiplier: getSpeedMultiplier(save.skills),
       cameraPreset: prev.cameraPreset,
       moveMode: 'idle',
       katanaDrawn: false,
       isParryingHold: false,
+      armFlexMode: false,
       lastComboStep: 4,
       actionRequest: null,
     }));
@@ -353,6 +366,10 @@ export const GameHeroLabView: React.FC<GameHeroLabViewProps> = ({
             <span className="text-slate-600" aria-hidden="true">·</span>
             <span className="text-emerald-300">{telemetry.speedMps.toFixed(1)} м/с</span>
             <span className="text-slate-600" aria-hidden="true">·</span>
+            <span className="text-cyan-200">
+              {copy.elbowTelemetry} {Math.round(telemetry.rightElbowDeg)}°/{Math.round(telemetry.leftElbowDeg)}°
+            </span>
+            <span className="text-slate-600" aria-hidden="true">·</span>
             <span className={telemetry.mocapReady || labState.heroVersion === 'classic_v1' ? 'text-amber-200' : 'text-amber-400'}>
               {telemetry.mocapReady || labState.heroVersion === 'classic_v1'
                 ? copy.readyLabel
@@ -406,7 +423,7 @@ export const GameHeroLabView: React.FC<GameHeroLabViewProps> = ({
       </div>
 
       {/* Bottom Collapsible 1:1 Game Hero Control Dock */}
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-24px)] max-w-5xl">
+      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-24px)] max-w-6xl">
         {dockCollapsed ? (
           <div className="flex justify-center">
             <button
@@ -420,7 +437,7 @@ export const GameHeroLabView: React.FC<GameHeroLabViewProps> = ({
           </div>
         ) : (
           <div className="shinobi-panel bg-[#070b16]/92 border border-amber-500/30 px-4 py-2.5 shadow-[0_20px_60px_rgba(0,0,0,0.85)] flex flex-col gap-2">
-            {/* Row 1: Locomotion + Katana Draw/Sheath + Parry Hold + Collapse */}
+            {/* Row 1: Locomotion + Katana Draw/Sheath + Parry Hold + Arm Flex + Collapse */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-amber-500/15">
               <div className="flex items-center gap-1.5 overflow-x-auto shinobi-no-scrollbar">
                 <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1 mr-0.5 whitespace-nowrap shrink-0">
@@ -485,6 +502,25 @@ export const GameHeroLabView: React.FC<GameHeroLabViewProps> = ({
                 >
                   <Shield className="w-3 h-3 shrink-0" />
                   <span>{copy.parryHold}</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={labState.armFlexMode}
+                  onClick={() =>
+                    setLabState((p) => ({
+                      ...p,
+                      armFlexMode: !p.armFlexMode,
+                    }))
+                  }
+                  className={`px-2.5 py-1 shinobi-bevel-sm border text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    labState.armFlexMode
+                      ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                      : 'bg-[#0c1326] border-white/10 text-slate-300 hover:border-cyan-400/45'
+                  }`}
+                >
+                  <Activity className="w-3 h-3 shrink-0" />
+                  <span>{copy.armFlexMode}</span>
                 </button>
 
                 <button

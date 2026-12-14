@@ -1,0 +1,16 @@
+{
+  "checkpointName": "pre-github-ninja-archive",
+  "createdAt": "2026-12-11T21:44:11.989Z",
+  "note": "Full snapshot before applying 7 files from github.com/uiuxuuliyalia-ops/ninja (includes Character Lab 2 Сгиб↔Разгиб update)",
+  "items": [
+    "src",
+    "public",
+    "docs",
+    "index.html",
+    "package.json",
+    "tsconfig.json",
+    "vite.config.ts",
+    "metadata.json",
+    "STORY_AND_CAMPAIGN.md"
+  ]
+}

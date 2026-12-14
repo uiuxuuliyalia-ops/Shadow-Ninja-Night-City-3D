@@ -654,6 +654,7 @@ export class MocapNinjaRig {
   private eyeGroupR = new THREE.Group();
   private shadowSenseAlertMesh = new THREE.Group();
 
+  private scabbardGroup: THREE.Group | null = null;
   private scabbardHilt = new THREE.Group();
   private katanaHandGroup = new THREE.Group();
   private katanaPivotGroup = new THREE.Group();
@@ -1485,6 +1486,7 @@ export class MocapNinjaRig {
       scabbardGroup.position.set(0.02, -0.02, -0.158);
       scabbardGroup.rotation.set(-0.04, -0.08, 0.65);
       thoraxSocket.add(scabbardGroup);
+      this.scabbardGroup = scabbardGroup;
 
       const saya = new THREE.Mesh(
         createContouredPlateGeometry(0.034, 0.72, 0.016, 0.96, 0.88, 0.004),
@@ -2168,6 +2170,24 @@ export class MocapNinjaRig {
 
   public getLastKenjutsuDebugReport(): KenjutsuDebugReport | null {
     return this.lastKenjutsuDebugReport;
+  }
+
+  public getKatanaRigRefs(): {
+    scabbardGroup: THREE.Group | null;
+    scabbardHilt: THREE.Group;
+    katanaHandGroup: THREE.Group;
+    katanaPivotGroup: THREE.Group;
+  } {
+    return {
+      scabbardGroup: this.scabbardGroup,
+      scabbardHilt: this.scabbardHilt,
+      katanaHandGroup: this.katanaHandGroup,
+      katanaPivotGroup: this.katanaPivotGroup,
+    };
+  }
+
+  public getRightFingerGrips(): readonly { bone: THREE.Object3D; curledQuat: THREE.Quaternion }[] {
+    return this.rightFingerGrips;
   }
 
   /**

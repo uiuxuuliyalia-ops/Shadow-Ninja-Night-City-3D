@@ -44,6 +44,7 @@ export interface HeroLabControlState {
   moveMode: HeroLabMoveMode;
   katanaDrawn: boolean;
   isParryingHold: boolean;
+  armFlexMode: boolean;
   lastComboStep: number;
   actionRequest: HeroLabActionRequest | null;
 }
@@ -54,4 +55,6 @@ export interface HeroLabTelemetry {
   isAttacking: boolean;
   comboStep: number;
   speedMps: number;
+  rightElbowDeg: number;
+  leftElbowDeg: number;
 }
