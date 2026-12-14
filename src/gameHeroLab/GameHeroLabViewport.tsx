@@ -633,63 +633,17 @@ export const GameHeroLabViewport: React.FC<GameHeroLabViewportProps> = ({
       bladeBasisMat.makeBasis(bladeAxisX, bladeAxisY, bladeAxisZ);
       return out.setFromRotationMatrix(bladeBasisMat);
     };
-    type KesaKeyframe = {
-      u: readonly [number, number, number];
-      bend: number;
-      blade: readonly [number, number, number];
-      leanDeg: number;
-    };
-    const KESA_KEYFRAMES: Record<'ready' | 'windup' | 'earlyCut' | 'contact' | 'follow', KesaKeyframe> = {
-      ready: {
-        u: [0.56, 0.08, -0.82],
-        bend: 64,
-        blade: [0.78, 0.04, 0.62],
-        leanDeg: 1,
-      },
-      windup: {
-        u: [0.54, 0.08, 0.84],
-        bend: 86,
-        blade: [-0.28, 0.04, 0.96],
-        leanDeg: -3,
-      },
-      earlyCut: {
-        u: [0.88, 0.08, 0.46],
-        bend: 56,
-        blade: [0.62, 0.04, 0.78],
-        leanDeg: 2,
-      },
-      contact: {
-        u: [0.99, 0.06, 0.04],
-        bend: 18,
-        blade: [0.98, 0.04, 0.18],
-        leanDeg: 6,
-      },
-      follow: {
-        u: [0.78, 0.06, -0.62],
-        bend: 22,
-        blade: [0.84, 0.04, -0.54],
-        leanDeg: 5,
-      },
-    };
-    const sampleKesaBasis = (
-      out: THREE.Vector3,
-      a: readonly [number, number, number],
-      b: readonly [number, number, number],
-      t: number,
-      fwd: THREE.Vector3,
-      right: THREE.Vector3,
-      up: THREE.Vector3
-    ) => {
-      const f = a[0] + (b[0] - a[0]) * t;
-      const r = a[1] + (b[1] - a[1]) * t;
-      const u = a[2] + (b[2] - a[2]) * t;
-      return out
-        .set(0, 0, 0)
-        .addScaledVector(fwd, f)
-        .addScaledVector(right, r)
-        .addScaledVector(up, u)
-        .normalize();
-    };
+    const armBladePlaneNormal = new THREE.Vector3();
+    const RIBS_PLANE_LOW_RAD = THREE.MathUtils.degToRad(42);
+    const RIBS_PLANE_HIGH_RAD = THREE.MathUtils.degToRad(-14);
+    const BLADE_PLANE_LOW_RAD = THREE.MathUtils.degToRad(42);
+    const BLADE_PLANE_HIGH_RAD = THREE.MathUtils.degToRad(-40);
+    const RIBS_OUT_RAD = THREE.MathUtils.degToRad(12);
+    const RIBS_FWD_RAD = THREE.MathUtils.degToRad(8);
+    const RIBS_CYCLE_SEC = 1.6;
+    const RIBS_MIN_BEND_DEG = 24;
+    const RIBS_MAX_BEND_DEG = 122;
+    const RIBS_READY_BEND_DEG = 64;
     let gestureSpine02: THREE.Object3D | null = null;
     let gestureSpine03: THREE.Object3D | null = null;
     let gestureClavicle: THREE.Object3D | null = null;
@@ -2055,9 +2009,9 @@ export const GameHeroLabViewport: React.FC<GameHeroLabViewportProps> = ({
           );
         }
       } else if (calmKatanaHoldBlend > 0.001 && !isActiveCombat && isCalmLocomotion) {
-        // Calm idle/walk carry OR full coordinated 4-phase diagonal katana strike (kesa-giri)
-        // against an opponent straight ahead (+Z): torso coil -> subtle clavicle -> shoulder swing ->
-        // strict 1-DOF anatomical elbow hinge [12°, 112°] -> clenched fist & tangent blade arc.
+        // Calm idle/walk carry OR ribs-anchored forearm strike inside a clean 45° outward-right
+        // diagonal plane: torso, clavicle, and upper arm stay calmly pinned beside the right ribs,
+        // and ONLY the forearm bends/extends [24°, 108°] with the katana locked rigidly to the wrist.
         if (katanaRefs.katanaHandGroup) katanaRefs.katanaHandGroup.visible = true;
         if (katanaRefs.scabbardHilt) katanaRefs.scabbardHilt.visible = false;
 
@@ -2074,75 +2028,56 @@ export const GameHeroLabViewport: React.FC<GameHeroLabViewportProps> = ({
 
         if (combatWeight > 0.001 && upperArm && lowerArm && upperArm.parent && lowerArm.parent) {
           combatBladeActive = true;
-          const cyclePhase = (armFlexElapsed % SLASH_FLEX_CYCLE_SEC) / SLASH_FLEX_CYCLE_SEC;
+          const cyclePhase = (armFlexElapsed % RIBS_CYCLE_SEC) / RIBS_CYCLE_SEC;
 
-          let kfA: KesaKeyframe = KESA_KEYFRAMES.ready;
-          let kfB: KesaKeyframe = KESA_KEYFRAMES.windup;
-          let segU = 0;
+          let activeBendDeg = RIBS_READY_BEND_DEG;
           if (cyclePhase < 0.28) {
-            kfA = KESA_KEYFRAMES.ready;
-            kfB = KESA_KEYFRAMES.windup;
-            segU = THREE.MathUtils.smoothstep(cyclePhase, 0, 0.28);
-          } else if (cyclePhase < 0.36) {
-            kfA = KESA_KEYFRAMES.windup;
-            kfB = KESA_KEYFRAMES.earlyCut;
-            const raw = (cyclePhase - 0.28) / 0.08;
-            segU = raw * raw;
+            const u = THREE.MathUtils.smoothstep(cyclePhase, 0, 0.28);
+            activeBendDeg = THREE.MathUtils.lerp(RIBS_READY_BEND_DEG, RIBS_MAX_BEND_DEG, u);
           } else if (cyclePhase < 0.44) {
-            kfA = KESA_KEYFRAMES.earlyCut;
-            kfB = KESA_KEYFRAMES.contact;
-            const raw = (cyclePhase - 0.36) / 0.08;
-            segU = 1 - (1 - raw) * (1 - raw);
-          } else if (cyclePhase < 0.54) {
-            kfA = KESA_KEYFRAMES.contact;
-            kfB = KESA_KEYFRAMES.follow;
-            segU = THREE.MathUtils.smoothstep(cyclePhase, 0.44, 0.54);
-          } else if (cyclePhase < 0.68) {
-            kfA = KESA_KEYFRAMES.follow;
-            kfB = KESA_KEYFRAMES.follow;
-            segU = 0;
+            // Crisp diagonal downward-right strike acceleration
+            const raw = (cyclePhase - 0.28) / 0.16;
+            const eased = raw < 0.5 ? 2 * raw * raw : 1 - Math.pow(-2 * raw + 2, 2) / 2;
+            activeBendDeg = THREE.MathUtils.lerp(RIBS_MAX_BEND_DEG, RIBS_MIN_BEND_DEG, eased);
+          } else if (cyclePhase < 0.58) {
+            // Brief settled finish hold at the bottom of the 45° line
+            activeBendDeg = RIBS_MIN_BEND_DEG;
           } else {
-            kfA = KESA_KEYFRAMES.follow;
-            kfB = KESA_KEYFRAMES.ready;
-            segU = THREE.MathUtils.smoothstep(cyclePhase, 0.68, 1);
+            // Smooth controlled lift back to ready stance
+            const u = THREE.MathUtils.smoothstep(cyclePhase, 0.58, 1);
+            activeBendDeg = THREE.MathUtils.lerp(RIBS_MIN_BEND_DEG, RIBS_READY_BEND_DEG, u);
           }
+          activeBendDeg = THREE.MathUtils.clamp(activeBendDeg, RIBS_MIN_BEND_DEG, RIBS_MAX_BEND_DEG);
 
-          // Reset right arm back to base before solving the coordinated strike chain cleanly
+          // Reset right arm back to base (torso, spine & clavicle stay 100% untouched!)
           upperArm.quaternion.copy(gestureBaseUpper);
           lowerArm.quaternion.copy(gestureBaseLower);
 
-          // Hero orthonormal basis locked strictly to facing direction (zero idle-clip yaw drift)
+          // Orthonormal hero basis locked to facing direction (zero idle-clip yaw drift)
           gameHero.mesh.updateMatrixWorld(true);
           armForward.set(0, 0, 1).applyQuaternion(gameHero.mesh.quaternion).normalize();
           armRightDir.crossVectors(armForward, armWorldUp).normalize();
-          armLeftAxis.crossVectors(armWorldUp, armForward).normalize();
 
-          // 1. Subtle straight forward-back torso lean ONLY (ZERO yaw twist left or right!)
-          const leanRad =
-            THREE.MathUtils.degToRad(THREE.MathUtils.lerp(kfA.leanDeg, kfB.leanDeg, segU)) *
-            combatWeight;
-          if (spine02 && spine02.parent) {
-            rotateBoneWorld(spine02, armLeftAxis, leanRad * 0.45);
-          }
-          if (spine03 && spine03.parent) {
-            rotateBoneWorld(spine03, armLeftAxis, leanRad * 0.55);
-          }
-
-          // 2. Upper arm straight vertical combat swing directly toward opponent ahead (+Z)
-          gameHero.mesh.updateMatrixWorld(true);
+          // 1. Anchor upper arm calmly beside the right ribs (16° outward right, 6° forward)
+          //    Zero shoulder lifting, zero flaring, zero torso twist!
+          armDesiredDir
+            .copy(armWorldUp)
+            .multiplyScalar(-Math.cos(RIBS_OUT_RAD) * Math.cos(RIBS_FWD_RAD))
+            .addScaledVector(armRightDir, Math.sin(RIBS_OUT_RAD))
+            .addScaledVector(armForward, Math.cos(RIBS_OUT_RAD) * Math.sin(RIBS_FWD_RAD))
+            .normalize();
           upperArm.getWorldPosition(armShoulderPos);
           lowerArm.getWorldPosition(armElbowPos);
           armUpperDir.subVectors(armElbowPos, armShoulderPos).normalize();
-          sampleKesaBasis(armSlashDir, kfA.u, kfB.u, segU, armForward, armRightDir, armWorldUp);
 
-          armWorldDelta2.setFromUnitVectors(armUpperDir, armSlashDir);
+          armWorldDelta2.setFromUnitVectors(armUpperDir, armDesiredDir);
           upperArm.parent.getWorldQuaternion(armParentWorld);
           armParentWorldInv.copy(armParentWorld).invert();
           armLocalDelta.copy(armParentWorldInv).multiply(armWorldDelta2).multiply(armParentWorld);
           upperArm.quaternion.premultiply(armLocalDelta).normalize();
 
-          // 3. Strict 1-DOF anatomical elbow hinge locked to constant horizontal right axis
-          //    (unit-length everywhere, mathematically zero lateral drift left or right, [12°, 112°])
+          // 2. ONLY the forearm hinges: tucked closer to right chest at top (-14° plane, 122° bend)
+          //    and opening smoothly outward-right at the bottom (+42° plane, 24° bend).
           gameHero.mesh.updateMatrixWorld(true);
           upperArm.getWorldPosition(armShoulderPos);
           lowerArm.getWorldPosition(armElbowPos);
@@ -2150,18 +2085,21 @@ export const GameHeroLabViewport: React.FC<GameHeroLabViewportProps> = ({
           armUpperDir.subVectors(armElbowPos, armShoulderPos).normalize();
           armLowerDir.subVectors(armHandPos, armElbowPos).normalize();
 
-          armHingeAxis.copy(armRightDir);
+          const bendT = (activeBendDeg - RIBS_MIN_BEND_DEG) / (RIBS_MAX_BEND_DEG - RIBS_MIN_BEND_DEG);
+          const forearmPlaneRad = THREE.MathUtils.lerp(RIBS_PLANE_LOW_RAD, RIBS_PLANE_HIGH_RAD, bendT);
+          armSlashDir
+            .copy(armForward)
+            .multiplyScalar(Math.cos(forearmPlaneRad))
+            .addScaledVector(armRightDir, Math.sin(forearmPlaneRad))
+            .normalize();
+          armHingeAxis.crossVectors(armUpperDir, armSlashDir).normalize();
           armSlashPole.crossVectors(armHingeAxis, armUpperDir).normalize();
-          const combatBendDeg = THREE.MathUtils.clamp(
-            THREE.MathUtils.lerp(kfA.bend, kfB.bend, segU),
-            12,
-            112
-          );
-          const combatBendRad = THREE.MathUtils.degToRad(combatBendDeg);
+
+          const bendRad = THREE.MathUtils.degToRad(activeBendDeg);
           armDesiredDir
             .copy(armUpperDir)
-            .multiplyScalar(Math.cos(combatBendRad))
-            .addScaledVector(armSlashPole, Math.sin(combatBendRad))
+            .multiplyScalar(Math.cos(bendRad))
+            .addScaledVector(armSlashPole, Math.sin(bendRad))
             .normalize();
           armWorldDelta2.setFromUnitVectors(armLowerDir, armDesiredDir);
           lowerArm.parent.getWorldQuaternion(armParentWorld);
@@ -2169,19 +2107,32 @@ export const GameHeroLabViewport: React.FC<GameHeroLabViewportProps> = ({
           armLocalDelta.copy(armParentWorldInv).multiply(armWorldDelta2).multiply(armParentWorld);
           lowerArm.quaternion.premultiply(armLocalDelta).normalize();
 
-          // Smoothly blend from calm carry pose during toggle transitions (zero dip or pop!)
+          // Smooth transition from calm carry pose when toggling mode on/off (zero dip or pop)
           if (katanaSlashFlexBlend < 0.999) {
             upperArm.quaternion.slerp(carryUpperQuat, 1 - katanaSlashFlexBlend).normalize();
             lowerArm.quaternion.slerp(carryLowerQuat, 1 - katanaSlashFlexBlend).normalize();
           }
 
-          // Sample matching tangent blade vector along the kesa-giri strike arc
-          sampleKesaBasis(armSlashBladeDir, kfA.blade, kfB.blade, segU, armForward, armRightDir, armWorldUp);
+          // Blade rises higher (16° -> 82°) and tilts inward toward the head (+42° -> -40°) at peak
+          const bladePlaneRad = THREE.MathUtils.lerp(BLADE_PLANE_LOW_RAD, BLADE_PLANE_HIGH_RAD, bendT);
+          const bladeElevRad = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(16, 82, bendT));
+          armSlashDir
+            .copy(armForward)
+            .multiplyScalar(Math.cos(bladePlaneRad))
+            .addScaledVector(armRightDir, Math.sin(bladePlaneRad))
+            .normalize();
+          armSlashBladeDir
+            .copy(armSlashDir)
+            .multiplyScalar(Math.cos(bladeElevRad))
+            .addScaledVector(armWorldUp, Math.sin(bladeElevRad))
+            .normalize();
+          // Orthonormal plane normal: bladePlaneFwd x up matches right-hand edge orientation
+          armBladePlaneNormal.crossVectors(armSlashDir, armWorldUp).normalize();
         }
 
         gameHero.mesh.updateMatrixWorld(true);
         armForward.set(0, 0, 1).applyQuaternion(gameHero.mesh.quaternion).normalize();
-        if (upperArm && leftShoulder) {
+        if (!combatBladeActive && upperArm && leftShoulder) {
           upperArm.getWorldPosition(armShoulderPos);
           leftShoulder.getWorldPosition(armLeftShoulderPos);
           armRightDir.subVectors(armShoulderPos, armLeftShoulderPos).normalize();
@@ -2191,7 +2142,7 @@ export const GameHeroLabViewport: React.FC<GameHeroLabViewportProps> = ({
 
         // Lock katana RIGIDLY to the right wrist (hand_r) and inner palm pocket:
         // rotating the WRIST drives the exact 3-axis orthonormal blade orientation
-        // (+Y blade tip, -Z sharp edge forward, +X flat right) with 0° slip inside the fist!
+        // (+Y blade tip in 45° plane, -Z sharp edge forward-down, +X normal perpendicular to 45° plane)
         const holdKatana = katanaRefs.katanaHandGroup;
         if (holdKatana && holdKatana.parent) {
           savedKatanaHand = holdKatana;
@@ -2210,8 +2161,13 @@ export const GameHeroLabViewport: React.FC<GameHeroLabViewportProps> = ({
             katanaCarryDir.lerp(armSlashBladeDir, katanaSlashFlexBlend).normalize();
           }
 
-          // Orthonormal target blade orientation (edge -Z strictly leads forward along the cut!)
-          computeBladeBasisQuat(katanaCarryWorldQuat, katanaCarryDir, armRightDir);
+          // Use exact 45° plane normal during strike so sharp edge (-Z) slices cleanly along the red line!
+          if (combatBladeActive) {
+            armLeftAxis.copy(armRightDir).lerp(armBladePlaneNormal, katanaSlashFlexBlend).normalize();
+            computeBladeBasisQuat(katanaCarryWorldQuat, katanaCarryDir, armLeftAxis);
+          } else {
+            computeBladeBasisQuat(katanaCarryWorldQuat, katanaCarryDir, armRightDir);
+          }
 
           // Rotate the right wrist joint so the rigidly mounted katana matches target orientation
           if (hand && hand.parent) {
